@@ -23,3 +23,8 @@ off-chain/.env
 # OS
 .DS_Store
 Thumbs.db
+
+# Yaci DevKit runtime files (written by the devnet test and `just dev`)
+devnet/.yaci-devnet.log
+devnet/logs/
+devnet/yaci-cli.history
