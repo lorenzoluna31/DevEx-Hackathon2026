@@ -1,0 +1,514 @@
+# OneSign — design specification
+
+Direct debit for Cardano: a merchant pulls a capped amount each period from the
+user's wallet, and the user revokes with one signature.
+
+This document is the specification the code is reviewed against. Sections 1–8
+state the intended design. Section 9 lists the points where ContractsLibrary
+v0.2.0 forces a change, each with a proposal; those proposals are not yet part
+of the rules above them. Section 10 records what was checked in the library and
+where.
+
+Status: `pull_permissions` is not implemented yet.
+
+## 1. Security rationale
+
+Each rule in this design exists to close one attack or problem.
+
+| # | Attack or problem | Rule |
+|---|---|---|
+| 1 | The merchant collects past periods by backdating the `lower_bound` | Both bounds of the validity range are finite and fall **in the same period**. Since the ledger requires `lower ≤ now < upper`, the only chargeable period is the current one |
+| 2 | An owner-mode "sign-up" that accepts any transition can drain the wallet | Owner mode is split into redeemers with rules: `AddPermission` and `Revoke` move no value and validate the fields; `OwnerSpend` moves value but does not touch the state. The sign-up transaction is built by our dApp, never by the merchant |
+| 3 | If `pull_permissions` is removed while merchants are still in `members`, any of them can drain the wallet | `publish` rejects deregistration while `members ≠ [owner]`. The dApp never removes the script without first removing the merchants, and on revocation it also proposes removing the merchant from `members` |
+| 4 | Double satisfaction: a bot batches the charges of several wallets into one transaction | The output to the `payee` carries an **inline datum with the `OutputReference` of the charged wallet**, and the script requires that tag |
+| 5 | A 1% on-chain fee competes against something free and cannot be enforced | **There is no on-chain fee.** The contract is open and free. The business is the hosted collector for merchants (monthly subscription). This also removes the fee output and its min-UTxO from every charge |
+| 6 | Anyone can consume the wallet with an empty `Deposit` | `depositors` requires the owner's signature |
+| 7 | Unbounded state | Maximum number of permissions per wallet (a parameter; 10 in the demo) |
+| 8 | Pay-per-use and agents (the territory of Subbit and x402) | Out of scope. Flat-rate plans only |
+
+## 2. Components
+
+- **ContractsLibrary Smart Wallet (used as is, no fork).** The user's wallet.
+  - `admin` = the user's key.
+  - `spenders` = [`pull_permissions`].
+  - `depositors` = the user's signature (see [D1](#d1-deposits-gated-by-the-owners-signature)).
+- **ContractsLibrary Settings (used as is).** The wallet's M-of-N floor.
+  - `members` = [user, merchants…], threshold 1.
+  - `propose_auth` and `apply_auth` = the user's key.
+  - `apply_delay` = 60 s in the demo.
+  - Being a member gives a merchant no power of its own: `pull_permissions`
+    decides everything.
+- **`pull_permissions` (our own validator, Aiken).** A withdraw-0 + publish
+  script, delegated by the Smart Wallet. It keeps its state in the delegate's
+  `Data`, using the `contracts_library/smart_wallet/withdrawal` helpers.
+- **tUSDM.** A test token minted by the team, for preprod and Yaci.
+
+## 3. `pull_permissions`
+
+### 3.1 Parameters (one instance is compiled per wallet)
+
+| Parameter | Purpose |
+|---|---|
+| `wallet_credential` | Script hash of this user's Smart Wallet |
+| `wallet_nft` | Policy and name of the NFT that identifies the wallet UTxO |
+| `owner_vkh` | The user's key. The script cannot see the wallet's `admin`, so it is passed again here |
+| `settings_nft` | Policy of the NFT of this user's Settings, to read it as a reference input |
+| `min_period_ms` | Minimum period of a permission. 60,000 in the demo; hours in production |
+| `max_permissions` | Cap on the list. 10 in the demo |
+
+See [D3](#d3-parameter-shapes) for the exact shapes the library helpers need.
+
+### 3.2 State
+
+A list of permissions:
+
+```
+Permission {
+  puller: VerificationKeyHash,   -- who may charge
+  payee: Address,                -- where the money goes
+  asset: (PolicyId, AssetName),  -- which token (tUSDM in the demo)
+  amount: Int,                   -- how much per period, in base units
+  period_ms: Int,
+  start: POSIXTime,
+  end: Option<POSIXTime>,
+  last_period: Int,              -- -1 if it has never been charged
+}
+```
+
+### 3.3 Withdraw redeemers
+
+**`Pull { index }`: the merchant charges. The user does not sign.**
+
+1. `owner_vkh` did **not** sign.
+2. The `puller` of permission `index` is among the signers.
+3. There is exactly one wallet input (the one holding `wallet_nft`).
+4. Validity range: `lower` and `upper` are finite, `lower ≥ start`, and both
+   lie in the same period: `p = (lower − start) / period_ms` and
+   `upper ≤ start + (p+1)·period_ms`. If there is an `end`, `upper ≤ end`.
+   (See [D5](#d5-inclusive-upper-bound).)
+5. `p > last_period`.
+6. The new state is identical except for `last_period := p` in that permission.
+7. The wallet continuation holds exactly `input − amount` of the asset.
+   Everything else (lovelace included) stays the same. The transaction fee is
+   paid by the merchant from its own inputs.
+8. There is an output to `payee` with at least `amount` of the asset and an
+   inline datum equal to the `OutputReference` of the wallet input.
+
+**`AddPermission`: the user adds a permission.**
+
+1. `owner_vkh` signed.
+2. The wallet continuation holds exactly the same value as the input.
+3. The new state is the old one plus one permission appended at the end, which
+   satisfies:
+   - `amount > 0` and `period_ms ≥ min_period_ms`;
+   - `start ≥ lower − 10 min`;
+   - `end`, if present, `> start`;
+   - `last_period = -1`;
+   - the asset is neither `wallet_nft` nor ADA;
+   - `payee` is not the wallet;
+   - the `puller` has no other permission.
+4. The length of the new list is `≤ max_permissions`.
+
+**`Revoke { index }`: the user revokes.**
+
+1. `owner_vkh` signed.
+2. The wallet continuation holds the same value as the input.
+3. The new state is the old one without permission `index`.
+
+**`OwnerSpend`: the user uses the wallet normally.**
+
+1. `owner_vkh` signed.
+2. The state does not change.
+3. Value may move freely.
+
+### 3.4 Publish
+
+- **Registration:** the initial state is the empty list.
+- **Deregistration:** only if the Settings, read as a reference input, has
+  `members == [owner]` and no pending change. (See
+  [D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet).)
+
+### 3.5 Invariants (each one is a test)
+
+1. No charge takes more than `amount` per period and per permission.
+2. No charge leaves the current period: there is no accumulation, and no charge
+   before `start` or after `end`.
+3. A charge moves only the permission's asset, only to `payee`, and only from
+   one wallet per transaction.
+4. Without the owner's signature, the state changes only in the `last_period`
+   of the charged permission.
+5. After `Revoke`, the revoked `puller` cannot charge anything.
+6. Adding or revoking a permission moves no funds.
+7. The script cannot be deregistered while merchants are in `members`.
+
+## 4. Transactions
+
+1. **Create account** (user):
+   1. `launch` the Settings with members = [user], threshold 1.
+   2. Mint the Smart Wallet with `registerScripts: [pull_permissions]`.
+   3. Deposit tUSDM and ADA.
+2. **Subscribe** (user, built by the dApp):
+   1. `propose` members = [user, merchant] + `AddPermission`, in one
+      transaction. (See [D2](#d2-subscribe-and-revoke-in-one-transaction).)
+   2. Once `apply_delay` has passed, `apply`.
+3. **Charge** (merchant): `Pull`.
+4. **Revoke** (user): `Revoke` + `propose` to remove the merchant from
+   `members`. The permission dies immediately; the removal from `members` is
+   applied after the delay. (See
+   [D2](#d2-subscribe-and-revoke-in-one-transaction).)
+5. **Pay a third party** (user): `OwnerSpend`.
+
+## 5. Demo (preprod, three team wallets: user A, merchant B, merchant C)
+
+1. A creates an account and deposits 100 tUSDM.
+2. A subscribes to B's plan, "20 tUSDM every 5 minutes".
+3. B charges period 0 from the merchant view. A signs nothing. The wallet is
+   left with 80.
+4. Attacks rejected on screen:
+   - B charges twice in the same period;
+   - B charges 25;
+   - B charges to another address;
+   - B pays the transaction fee with the wallet's ADA;
+   - B sets the clock back to charge an old period;
+   - B batches two wallets into one transaction;
+   - C, a member without a permission, tries to charge.
+5. A also subscribes to C. Both merchants charge from the same wallet.
+6. A revokes B. B tries to charge the next period and fails.
+7. A pays 10 tUSDM to a third party with their own signature.
+
+## 6. Business (for the pitch)
+
+- **The contract is open and free,** like Coinbase's Spend Permissions and the
+  Solana Foundation's Subscriptions.
+- **What is charged for is the hosted collector for merchants,** at a
+  subscription of USD 49–199 per month. It includes:
+  - triggering the charges;
+  - retrying when there is no balance;
+  - the accounting;
+  - webhooks;
+  - cutting access when the user revokes.
+- **Pilot to pursue: Demeter (TxPipe), Pro I plan in USDM.** There is no signal
+  today. Getting a message before 15 December is the only thing that
+  strengthens the business case and does not depend on the code.
+
+## 7. Out of scope
+
+- Pay-per-use and agents.
+- Several assets per permission.
+- Reference scripts shared between wallets.
+- Mainnet.
+
+## 8. Third-party code
+
+- The Smart Wallet and Settings validators, their Aiken library
+  (`input-output-hk/contracts-library-aiken` v0.2.0) and their MeshJS builders
+  (`@contracts-library/meshjs` 0.2.0) are IOG's
+  [ContractsLibrary](https://github.com/input-output-hk/contracts-library),
+  used unmodified.
+- The project scaffold (Justfiles, devnet scripts, the gift-card example) was
+  generated by [cardano-init](https://github.com/input-output-hk/cardano-init).
+
+## 9. Deviations
+
+Points where ContractsLibrary v0.2.0 does not allow the rule as written above.
+Each entry gives the original rule, what the library does, and a proposal.
+Source references are explained in [section 10](#10-library-verification-contractslibrary-v020).
+
+### D1. Deposits gated by the owner's signature
+
+- **Original rule.** `depositors` = the user's signature (section 2; attack 6
+  in section 1).
+- **Library.** `depositors` is not a credential. It is a map of withdraw-0
+  scripts, `Pairs<ScriptHash, Data>` (**[A]** `smart_wallet/types.ak:28`), and
+  a `Deposit` only checks that each of them was invoked
+  (**[A]** `smart_wallet/checks.ak:417`). With an empty map anyone can deposit,
+  including a no-op deposit that only replaces the wallet UTxO
+  (**[A]** `smart_wallet/checks.ak:380-381`; **[C]**
+  `docs/smart-wallet/usage.md:270-274`). The only reference depositor scripts
+  are `asset_deposit_allow_list` and `asset_deposit_deny_list`; none checks a
+  signature.
+- **Proposal.** Add a second, minimal validator of our own, `owner_deposit`
+  (withdraw-0 + publish), with parameters `wallet`, `wallet_token_name` and
+  `owner_vkh`. It is stateless (`Data = 0`) and is built from the library's
+  own helpers: `withdrawal.reference_publish(.., Depositor,
+  stateless_data_valid)` and `withdrawal.reference_withdraw(.., Depositor,
+  rule)` where `rule` is "`owner_vkh` signed" (**[A]**
+  `smart_wallet/withdrawal.ak:332-366`). The wallet is minted with
+  `depositors = [owner_deposit]` and `registerScripts: [pull_permissions,
+  owner_deposit]`. Cost: one more stake-credential deposit (2 ADA on preprod
+  and Yaci) and one more script in deposit transactions only.
+- **Alternative considered.** Listing `pull_permissions` itself in both maps
+  with an extra redeemer. The library allows a hash in both maps but warns
+  that a single-role `publish` leaves the other side's initial `Data`
+  unvalidated (**[C]** `docs/smart-wallet/spec.md:95-103`), and it would make
+  our main validator larger and its `publish` more complex.
+
+### D2. Subscribe and revoke in one transaction
+
+- **Original rule.** Subscribe: `propose` of the new `members` plus
+  `AddPermission` in one transaction. Revoke: `Revoke` plus `propose` in one
+  transaction (section 4, transactions 2 and 4).
+- **Library.** `AddPermission` and `Revoke` run inside a wallet `Spend`, which
+  reads the Settings UTxO as a **reference input** (**[C]**
+  `onchain/validators/smart_wallet/smart_wallet.ak:51` → **[A]**
+  `smart_wallet/checks.ak:31-42` → `smart_wallet/utils.ak:18-30` →
+  `settings/utils.ak:32-38`). `propose` **spends** that same UTxO (**[A]**
+  `settings/spend.ak:30-61`; **[C]**
+  `offchain/meshjs/lib/src/settings/settings.ts:158-181`). So the single
+  transaction needs one UTxO both as an input and as a reference input. The
+  ledger rejected that overlap under protocol versions 9 and 10. Both targets
+  now run protocol version 11 (the Yaci devnet genesis and preprod, epoch 330,
+  both checked on 10 December 2026), where that check may no longer apply.
+  Neither the ledger behaviour nor the MeshJS builder's handling of one UTxO
+  in both roles has been verified by running a transaction.
+- **Proposal.** Use separate transactions until a Yaci test proves the
+  single-transaction form:
+  - Subscribe = `AddPermission`, then `propose`, then `apply` after the delay.
+  - Revoke = `Revoke` (takes effect immediately), then `propose`, then `apply`.
+
+  Splitting is safe in either order. A permission whose `puller` is not yet a
+  member cannot be charged, because the wallet's M-of-N floor fails. A member
+  without a permission cannot charge, because `pull_permissions` rejects it.
+  If the Yaci test passes, the single-transaction form can be restored as an
+  optimisation without changing any on-chain rule.
+
+### D3. Parameter shapes
+
+- **Original rule.** `wallet_credential` (script hash) plus `wallet_nft`
+  (policy and name); `settings_nft` (policy only).
+- **Library.** The delegate helpers take `wallet: Credential` and
+  `wallet_token_name: AssetName` and derive the NFT policy from the credential
+  (**[A]** `smart_wallet/withdrawal.ak:39-44`, `236-261`), because the wallet
+  NFT policy is the wallet script hash itself (**[A]**
+  `smart_wallet/mint.ak:68`). Reading the Settings needs both the policy and
+  the token name (**[A]** `settings/utils.ak:27-31`).
+- **Proposal.** Parameters become `wallet: Credential`,
+  `wallet_token_name: AssetName`, `owner_vkh`, `settings_policy: PolicyId`,
+  `settings_token_name: AssetName`, `min_period_ms`, `max_permissions`. No rule
+  changes.
+
+### D4. Deregistration must also be a removal from the wallet
+
+- **Original rule.** Deregistration is allowed only if the Settings has
+  `members == [owner]` and no pending change (section 3.4).
+- **Library.** A delegate's `publish` is expected to accept
+  `UnregisterCredential` only when the script is actually leaving the wallet
+  in that transaction (**[A]** `smart_wallet/withdrawal.ak:73-93`; **[C]**
+  `docs/smart-wallet/spec.md:242-249`, `363-366`). With the original rule
+  alone, whenever `members == [owner]` anyone could deregister
+  `pull_permissions` in a transaction that does not touch the wallet. The
+  wallet could then no longer spend (the ledger rejects a withdrawal from an
+  unregistered credential), and the 2 ADA stake deposit would be refunded to
+  whoever sent that transaction.
+- **Proposal.** Deregistration requires **both** conditions:
+  `withdrawal.own_withdrawal_removed(self, wallet, wallet_token_name,
+  own_hash)` is true, and the Settings read as a reference input has
+  `current.members == [owner_vkh]` and `next == None` (**[A]**
+  `settings/types.ak:14-18`). Our `publish` is written by hand, because
+  `reference_publish` offers a hook for registration only (**[A]**
+  `smart_wallet/withdrawal.ak:332-350`).
+
+### D5. Inclusive upper bound
+
+- **Original rule.** `upper ≤ start + (p+1)·period_ms` (`Pull`, rule 4).
+- **Library.** The reference period script distinguishes an inclusive upper
+  bound from an exclusive one and requires a strict `<` when it is inclusive
+  (**[A]**
+  `smart_wallet/withdrawal_scripts/lovelace_spending_period_limit_logic.ak:86-91`).
+- **Proposal.** Do the same: `upper < period_end` when
+  `upper_bound.is_inclusive`, `upper ≤ period_end` otherwise. The same applies
+  to `upper ≤ end`.
+
+## 10. Library verification (ContractsLibrary v0.2.0)
+
+Source references:
+
+- **[A]** = `input-output-hk/contracts-library-aiken` at tag `v0.2.0`, paths
+  under `lib/contracts_library/`. After `just build` the same files are in
+  `on-chain/build/packages/input-output-hk-contracts-library-aiken/lib/contracts_library/`.
+- **[C]** = `input-output-hk/contracts-library` at tag `v0.2.0`. Its
+  `offchain/meshjs/lib/src/` is shipped in
+  `off-chain/node_modules/@contracts-library/meshjs/src/`. Both local copies
+  were compared with the tags and are identical.
+
+### Q1. On which wallet redeemers do delegated `spenders` run?
+
+Only on `Spend`.
+
+- `Spend` requires the M-of-N floor, every `spenders` script invoked, and a
+  valid continuation (**[C]**
+  `onchain/validators/smart_wallet/smart_wallet.ak:50-61`; the invocation
+  check is line 52).
+- `UpdatePermissions` requires only the `admin` (same file, `63-64` and
+  `99-160`).
+- `Deposit` invokes the `depositors`, not the `spenders` (**[A]**
+  `smart_wallet/checks.ak:417`; **[C]** `docs/smart-wallet/spec.md:213`).
+- `Close` requires the `admin`, the NFT burn and the deregistration of every
+  delegate (**[A]** `smart_wallet/checks.ak:347-372`).
+
+A delegate's `publish` handler does run on mint, on `UpdatePermissions` when
+it is added or removed, and on `Close`.
+
+### Q2. How does a delegate read and write its own `Data`?
+
+- Current state, from the wallet input:
+  `withdrawal.own_withdrawal_data_in(self: Transaction, wallet: Credential,
+  wallet_token_name: AssetName, own_hash: ScriptHash) -> Data` (**[A]**
+  `smart_wallet/withdrawal.ak:58-71`).
+- Next state, from the wallet output: `withdrawal.own_withdrawal_data(..)`
+  with the same signature (**[A]** `smart_wallet/withdrawal.ak:39-52`).
+- The state changes **inside a wallet `Spend`**: the core only fixes the
+  `spenders` key set and leaves each `Data` to its own script (**[A]**
+  `smart_wallet/checks.ak:281-282`, `323`). Usage example: **[A]**
+  `smart_wallet/withdrawal_scripts/spending_window_logic.ak:53-66`.
+- It **cannot** change through `UpdatePermissions`: a kept script must carry
+  byte-identical `Data` (**[A]** `smart_wallet/checks.ak:229-242`; **[C]**
+  `onchain/validators/smart_wallet/smart_wallet.ak:143`,
+  `docs/smart-wallet/spec.md:187-188`).
+
+### Q3. How are `depositors` configured? Can a deposit require the owner's signature?
+
+They are entries of the wallet datum, set at mint (**[A]**
+`smart_wallet/mint.ak:72-82`) or by the `admin` through `UpdatePermissions`
+(**[C]** `onchain/validators/smart_wallet/smart_wallet.ak:144-152`). Each one
+must be invoked on every `Deposit` (**[A]** `smart_wallet/checks.ak:417`). A
+signature can be required only by a depositor script that checks it; the
+library ships none. See [D1](#d1-deposits-gated-by-the-owners-signature).
+
+### Q4. Exact types
+
+```aiken
+// [A] smart_wallet/types.ak:21-29
+pub type WalletDatum {
+  spenders: Pairs<ScriptHash, Data>,
+  depositors: Pairs<ScriptHash, Data>,
+}
+
+// [A] smart_wallet/types.ak:32-46
+pub type SpendRedeemer {
+  Spend                              // Constr 0 []
+  UpdatePermissions { out_ix: Int }  // Constr 1 [out_ix]
+  Deposit { out_ix: Int }            // Constr 2 [out_ix]
+  Close                              // Constr 3 []
+}
+
+// [A] smart_wallet/types.ak:11-16, stored in the Settings `current` field
+pub type WalletConfig {
+  members: List<VerificationKeyHash>,
+  threshold: Int,
+}
+```
+
+The redeemer of a withdraw-0 delegate has no type imposed by the wallet. The
+core only checks that a withdrawal keyed by the script exists (**[A]**
+`smart_wallet/checks.ak:78-86`); the reference delegates declare
+`_redeemer: Data` and ignore it (**[C]**
+`onchain/validators/smart_wallet/withdrawal_scripts/spending_window.ak:31`).
+The delegate defines its own redeemer type, and whoever builds the transaction
+chooses the value. The library's builders always send `Constr 0 []` (**[C]**
+`offchain/meshjs/lib/src/smart_wallet/withdrawal_scripts.ts:212-218`).
+
+### Q5. Can a delegate's `publish` read reference inputs such as the Settings?
+
+Yes. `publish` receives the whole `Transaction` (**[C]**
+`onchain/validators/smart_wallet/withdrawal_scripts/spending_window.ak:20`),
+and `get_settings_datum(self, settings_policy, settings_token_name)` reads
+`self.reference_inputs` (**[A]** `settings/utils.ak:27-42`). Neither
+`UpdatePermissions` nor `Close` restricts reference inputs. The read fails the
+transaction if the Settings UTxO is missing, so the deregistering transaction
+must add it as a reference input.
+
+### Q6. What type are the Settings `members`?
+
+Verification key hashes only: `members: List<VerificationKeyHash>` (**[A]**
+`smart_wallet/types.ak:13`; **[C]** `docs/smart-wallet/spec.md:73-75`). The
+Settings contract itself stores opaque `Data` (**[A]**
+`settings/types.ak:14-18`); the wallet casts `current` to `WalletConfig`
+(**[A]** `smart_wallet/utils.ak:28`).
+
+### Q7. How does the `spending_window` e2e handle time on Yaci?
+
+- Slot config is derived from the devnet tip: 1,000 ms slots, `zeroSlot = 0`,
+  `zeroTime = tip.time·1000 − tip.slot·1000` (**[C]**
+  `offchain/meshjs/e2e/src/devnet.ts:255-262`). "Now" is the tip's block time
+  (`247-249`).
+- The builder is created with `customNetwork({ systemStart: zeroTime,
+  slotLengthMs, .. })`, so millisecond bounds convert to the devnet's slots
+  (`419-432`).
+- The test converts between slots and time with `startMs(slot) = zeroTime +
+  (slot − zeroSlot)·slotLength` (**[C]**
+  `offchain/meshjs/e2e/test/smart_wallet.e2e.test.ts:515-517`), takes
+  `slot1 = unixTimeToEnclosingSlot(now)` (`559`), and builds the spend with
+  `validFrom: startMs(slot1)` and `validUntil: startMs(slot1 + 30)`
+  (`575-576`). The new state written to the datum is that same
+  `startMs(slot1 + 30)` (`561`): bounds sit on slot starts so that the value
+  the validator sees equals the value in the datum.
+- Waiting for chain time is a poll on the tip (**[C]**
+  `offchain/meshjs/e2e/src/devnet.ts:268-282`).
+
+This project's scaffold already derives the same devnet clock in
+`off-chain/src/node.ts:128-156` (`resolveNetwork`).
+
+### Q8. Which MeshJS builders can be used as they are?
+
+Usable as they are (all in **[C]** `offchain/meshjs/lib/src/`):
+
+| Need | Builder |
+|---|---|
+| Settings script and launch | `settingsScript`, `launchParts` (`settings/settings.ts:49-52`, `90-109`) |
+| Propose and apply | `proposeParts`, `applyParts`, `proposalTiming` (`settings/settings.ts:134-225`) |
+| Wallet script and mint, registering delegates | `smartWalletScript`, `walletMintParts` with `registerScripts` (`smart_wallet/smart_wallet.ts:53-62`, `129-156`) |
+| Deposit | `walletDepositParts` with `depositorScripts` (`smart_wallet/smart_wallet.ts:173-191`) |
+| Remove a delegate, close | `walletUpdatePermissionsParts`, `walletCloseParts` (`smart_wallet/smart_wallet.ts:271-336`), plus a `referenceInput` for the Settings |
+| Register, deregister, invoke with a unit redeemer | `registerWithdrawalScript`, `deregisterWithdrawalScript` (`withdraw_zero.ts:37-60`), `invokeWithdrawalScript` (`smart_wallet/withdrawal_scripts.ts:212-218`) |
+| Encoders | `walletDatumToData`, `walletConfigToData`, `walletSpendRedeemer` (`smart_wallet/datum.ts:52-72`), `addressToData`, `slotStart` (`common.ts:36-98`) |
+
+To be written by hand:
+
+- Applying parameters to `pull_permissions` (and `owner_deposit`) from this
+  project's own blueprint, and the encoders for `Permission`, the state list
+  and the withdraw redeemers.
+- The parts for `Pull`, `AddPermission` and `Revoke`. `walletSpendParts`
+  invokes every spender with the fixed redeemer `Constr 0 []` and emits a
+  single payout output with no datum (`smart_wallet/smart_wallet.ts:223-244`),
+  so it cannot send `Pull { index }` or tag the `payee` output. The parts are
+  plain lists, so the hand-written ones reuse the library's encoders and the
+  MeshJS primitives (`spend.plutus`, `withdrawal.plutus`, `referenceInput`,
+  `output`, `guard.pubKey`, `validity`).
+- `OwnerSpend` can use `walletSpendParts` unchanged **if** it is declared as
+  the first constructor of our redeemer type, so that it encodes as
+  `Constr 0 []`.
+
+### Q9. Compiled size of `smart_wallet`
+
+5,780 bytes unparameterised (`smartWalletCode` in **[C]**
+`offchain/meshjs/lib/src/smart_wallet/blueprint.ts:14`, and the same value for
+`smart_wallet.smart_wallet.spend` in **[C]** `onchain/plutus.json`); 5,926
+bytes after applying sample parameters with `smartWalletScript`. The Settings
+script is 2,495 bytes. The transaction size limit on preprod and Yaci is
+16,384 bytes.
+
+### Implementation notes from the review
+
+These do not change any rule, but the off-chain code has to respect them.
+
+- **ADA headroom in the wallet.** A wallet `Spend` cannot add value to the
+  continuation (**[A]** `smart_wallet/checks.ak:324`). `AddPermission` grows
+  the datum and `Pull` can grow it by a few bytes, which raises the min-UTxO.
+  The wallet must therefore already hold enough ADA for a full list of
+  `max_permissions` entries. ADA can be added only by a `Deposit` or by the
+  top-up of `UpdatePermissions` (**[C]**
+  `onchain/validators/smart_wallet/smart_wallet.ak:132-135`).
+- **A new proposal overwrites a pending one** without warning (**[A]**
+  `settings/spend.ak:25-29`). When a change is already pending, the dApp must
+  build the next `members` list from `next`, not from `current`.
+- **`apply_delay` is in milliseconds** and counts from the upper bound of the
+  proposing transaction (**[A]** `settings/spend.ak:52`): 60,000 in the demo.
+- **Use the plain `settings` validator**, not `settings_typed`: the typed fork
+  accepts only single-field values (**[A]** `settings/typed.ak:15-21`) and
+  `WalletConfig` has two fields.
+- **Never close the Settings before the wallet.** Every wallet `Spend` and the
+  deregistration of `pull_permissions` read it; without it the funds are
+  stranded (**[A]** `settings/spend.ak:106-112`).
+- **A merchant can charge only after `apply`.** Until the merchant is in
+  `members`, the wallet's floor rejects its signature.
