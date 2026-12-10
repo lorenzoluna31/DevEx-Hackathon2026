@@ -23,4 +23,11 @@ name = "input-output-hk/contracts-library-aiken"
 version = "v0.2.0"
 source = "github"
 
+# Test-only: property tests (`use aiken/fuzz`). No validator imports it, so it
+# never reaches the compiled scripts. Same version the contracts-library uses.
+[[dependencies]]
+name = "aiken-lang/fuzz"
+version = "v3.0.0"
+source = "github"
+
 [config]
