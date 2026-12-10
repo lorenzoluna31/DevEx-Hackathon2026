@@ -5,11 +5,12 @@ user's wallet, and the user revokes with one signature.
 
 This document is the specification the code is reviewed against. Sections 1–8
 state the intended design. Section 9 lists the points where ContractsLibrary
-v0.2.0 forces a change, each with a proposal; those proposals are not yet part
-of the rules above them. Section 10 records what was checked in the library and
+v0.2.0 forces a change. Every deviation there is approved: where a deviation
+and sections 1–8 disagree, the deviation is the rule. Section 10 lists the
+known limitations. Section 11 records what was checked in the library and
 where.
 
-Status: `pull_permissions` is not implemented yet.
+Status: deviations D1–D5 are approved. `pull_permissions` is being implemented.
 
 ## 1. Security rationale
 
@@ -47,16 +48,17 @@ Each rule in this design exists to close one attack or problem.
 
 ### 3.1 Parameters (one instance is compiled per wallet)
 
-| Parameter | Purpose |
-|---|---|
-| `wallet_credential` | Script hash of this user's Smart Wallet |
-| `wallet_nft` | Policy and name of the NFT that identifies the wallet UTxO |
-| `owner_vkh` | The user's key. The script cannot see the wallet's `admin`, so it is passed again here |
-| `settings_nft` | Policy of the NFT of this user's Settings, to read it as a reference input |
-| `min_period_ms` | Minimum period of a permission. 60,000 in the demo; hours in production |
-| `max_permissions` | Cap on the list. 10 in the demo |
+In this order, with the shapes approved in [D3](#d3-parameter-shapes):
 
-See [D3](#d3-parameter-shapes) for the exact shapes the library helpers need.
+| Parameter | Type | Purpose |
+|---|---|---|
+| `wallet` | `Credential` | Script credential of this user's Smart Wallet. The policy of the wallet NFT is this same script hash |
+| `wallet_token_name` | `AssetName` | Name of the NFT that identifies the wallet UTxO. `wallet_nft` below means this name under the wallet's policy |
+| `owner_vkh` | `VerificationKeyHash` | The user's key. The script cannot see the wallet's `admin`, so it is passed again here |
+| `settings_policy` | `PolicyId` | Policy of the NFT of this user's Settings, to read it as a reference input |
+| `settings_token_name` | `AssetName` | Name of that NFT |
+| `min_period_ms` | `Int` | Minimum period of a permission. Must be positive. 60,000 in the demo; hours in production |
+| `max_permissions` | `Int` | Cap on the list. 10 in the demo |
 
 ### 3.2 State
 
@@ -76,6 +78,20 @@ Permission {
 ```
 
 ### 3.3 Withdraw redeemers
+
+The redeemer type has four constructors, in this order:
+
+| Constructor | Redeemer | Signed by |
+|---|---|---|
+| 0 | `OwnerSpend` | the user |
+| 1 | `Pull { index }` | the merchant |
+| 2 | `AddPermission` | the user |
+| 3 | `Revoke { index }` | the user |
+
+`OwnerSpend` is constructor 0 so that it encodes as `Constr 0 []`, the fixed
+redeemer that the library's `walletSpendParts` builder sends to every spender
+(see [Q8](#q8-which-meshjs-builders-can-be-used-as-they-are)). The user can
+therefore pay from the wallet with the library builder unchanged.
 
 **`Pull { index }`: the merchant charges. The user does not sign.**
 
@@ -211,11 +227,15 @@ Permission {
 ## 9. Deviations
 
 Points where ContractsLibrary v0.2.0 does not allow the rule as written above.
-Each entry gives the original rule, what the library does, and a proposal.
-Source references are explained in [section 10](#10-library-verification-contractslibrary-v020).
+Each entry gives the original rule, what the library does, and the change that
+was proposed. All five were approved on 10 December 2026, so each proposal is
+now the rule. Source references are explained in
+[section 11](#11-library-verification-contractslibrary-v020).
 
 ### D1. Deposits gated by the owner's signature
 
+- **Status.** Approved. `owner_deposit` is built after `pull_permissions` and
+  its tests pass.
 - **Original rule.** `depositors` = the user's signature (section 2; attack 6
   in section 1).
 - **Library.** `depositors` is not a credential. It is a map of withdraw-0
@@ -245,6 +265,8 @@ Source references are explained in [section 10](#10-library-verification-contrac
 
 ### D2. Subscribe and revoke in one transaction
 
+- **Status.** Approved. It changes the off-chain transactions only; no on-chain
+  rule depends on it.
 - **Original rule.** Subscribe: `propose` of the new `members` plus
   `AddPermission` in one transaction. Revoke: `Revoke` plus `propose` in one
   transaction (section 4, transactions 2 and 4).
@@ -274,6 +296,7 @@ Source references are explained in [section 10](#10-library-verification-contrac
 
 ### D3. Parameter shapes
 
+- **Status.** Approved. Section 3.1 lists the parameters in their final order.
 - **Original rule.** `wallet_credential` (script hash) plus `wallet_nft`
   (policy and name); `settings_nft` (policy only).
 - **Library.** The delegate helpers take `wallet: Credential` and
@@ -289,6 +312,7 @@ Source references are explained in [section 10](#10-library-verification-contrac
 
 ### D4. Deregistration must also be a removal from the wallet
 
+- **Status.** Approved.
 - **Original rule.** Deregistration is allowed only if the Settings has
   `members == [owner]` and no pending change (section 3.4).
 - **Library.** A delegate's `publish` is expected to accept
@@ -310,6 +334,7 @@ Source references are explained in [section 10](#10-library-verification-contrac
 
 ### D5. Inclusive upper bound
 
+- **Status.** Approved.
 - **Original rule.** `upper ≤ start + (p+1)·period_ms` (`Pull`, rule 4).
 - **Library.** The reference period script distinguishes an inclusive upper
   bound from an exclusive one and requires a strict `<` when it is inclusive
@@ -319,7 +344,33 @@ Source references are explained in [section 10](#10-library-verification-contrac
   `upper_bound.is_inclusive`, `upper ≤ period_end` otherwise. The same applies
   to `upper ≤ end`.
 
-## 10. Library verification (ContractsLibrary v0.2.0)
+## 10. Known limitations
+
+### L1. `pull_permissions` cannot veto an `UpdatePermissions`
+
+Delegated `spenders` run on a wallet `Spend` only
+([Q1](#q1-on-which-wallet-redeemers-do-delegated-spenders-run)). An
+`UpdatePermissions` needs the `admin` alone, so the `withdraw` handler never
+sees the owner taking `pull_permissions` out of `spenders`. If that happens
+while merchants are still in `members`, the wallet is left with nothing but
+its M-of-N floor, and any of those merchants can drain it.
+
+The only hook the script has on its own removal is `publish`. The wallet core
+demands an `UnregisterCredential` certificate for every script that leaves
+**both** of its maps (**[C]**
+`onchain/validators/smart_wallet/smart_wallet.ak:153-157`), and `publish`
+rejects that certificate while `members ≠ [owner]`
+([D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet)). That covers
+the removal as the dApp builds it. It does not cover a wallet whose datum also
+lists the `pull_permissions` hash in `depositors`: there the hash can leave
+`spenders` with no certificate, no code of ours runs, and nothing on-chain
+stops the transaction.
+
+The dApp never lists `pull_permissions` in `depositors`, and it never builds
+the removal while `members ≠ [owner]`: it first proposes and applies
+`members = [owner]`.
+
+## 11. Library verification (ContractsLibrary v0.2.0)
 
 Source references:
 
