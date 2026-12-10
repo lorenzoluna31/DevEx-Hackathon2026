@@ -49,4 +49,4 @@ just build    # build everything (on-chain first)
 just test     # run all tests
 ```
 
-Built with [cardano-init](https://github.com/input-output-hk/cardano-init) (Aiken, MeshJS, Yaci DevKit) and IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library) (Smart Wallet and Settings, used as is, not forked). Developer details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Built with [cardano-init](https://github.com/input-output-hk/cardano-init) (Aiken, MeshJS, Yaci DevKit) and IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library) (Smart Wallet and Settings, used as is, not forked). Design: [docs/design.md](docs/design.md). Developer details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
