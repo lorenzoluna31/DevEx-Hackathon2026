@@ -538,6 +538,20 @@ test pull_rejects_two_wallet_inputs() fail {
   )
 }
 
+test pull_rejects_two_wallet_outputs() fail {
+  let scenario = charge_period_0()
+  withdraw(
+    Pull { index: 0 },
+    Scenario {
+      ..scenario,
+      payments: [
+        wallet_utxo(scenario.state_out, scenario.value_out),
+        ..scenario.payments
+      ],
+    },
+  )
+}
+
 // ---- time
 
 test pull_rejects_a_range_across_two_periods() fail {

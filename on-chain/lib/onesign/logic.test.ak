@@ -236,14 +236,14 @@ test prop_a_range_reaching_past_its_period_is_never_charged(
   ) == None
 }
 
-test prop_a_range_starting_before_start_is_never_charged(
-  (early, width) via fuzz.both(
-    fuzz.int_between(1, 86_400_000),
-    fuzz.int_between(1, 86_400_000),
-  ),
+// Before `start`, floor division yields the periods -1, -2… A range inside one
+// of them fits its bounds perfectly and must still be rejected.
+test prop_a_range_inside_a_period_before_start_is_never_charged(
+  (period_ms, periods_back, from, until) via range_inside_a_period(),
 ) {
-  let lower = start - early
-  charge_period(plan(), range(lower, lower + width)) == None
+  let permission = Permission { ..plan(), period_ms }
+  let period_start = start - ( periods_back + 1 ) * period_ms
+  charge_period(permission, range(period_start + from, period_start + until)) == None
 }
 
 test prop_a_range_inside_a_period_is_never_charged_past_end(
