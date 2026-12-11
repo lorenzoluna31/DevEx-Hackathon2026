@@ -55,7 +55,10 @@ start: _install
 #
 # It is not part of `test`: it needs those keys, funds on preprod and about
 # twenty minutes. It needs ./.env, a blueprint and Google Chrome (CHROME_PATH
-# names another Chromium). Arguments go to e2e/preprod.mjs, e.g. `--headed`.
+# names another Chromium). Arguments go to e2e/preprod.mjs: `--headed`,
+# `--fresh`, `--only step,step`, `--shots folder`, `--preview`. `--only demo`
+# charges the demo account once with MNEMONIC_MERCHANT_B and tries the three
+# attacks on it.
 e2e-preprod *args: _install
     @node e2e/preprod.mjs {{args}}
 

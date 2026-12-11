@@ -10,6 +10,11 @@
 //   7. C charges after the revoke   (must fail)
 //   8. pay a third party            (USER)
 //
+// One more step runs on request only, `--only demo`: merchant B charges the
+// demo account of deployments/preprod.json once and tries the three attacks
+// on it (it needs MNEMONIC_MERCHANT_B, and takes a charge out of that
+// account).
+//
 // The page is the app as it is served by Vite, untouched. What stands in for
 // a wallet extension is a CIP-30 provider injected by this script: an object
 // under `window.cardano` whose every call is answered here, in Node, by a
@@ -831,38 +836,61 @@ async function main() {
 
     // The third attack needs a period that was just charged: a charge, and
     // then the same charge again while the period lasts. With periods of one
-    // minute there is not always time; it is tried, and said when there is not.
+    // minute there is little of it left once the charge is in a block, so the
+    // page is on the security view by then, and the attack follows at once.
+    // It is tried in two periods, and said when neither left the time.
     await step("cheat-twice", "MERCHANT C charges, then charges the same period again", async () => {
-      await asMerchant();
-      const before = await balance();
-      await chargeOnce();
-      await goTo(page, "/security");
-      const ready = await page
-        .waitForFunction(
-          () => {
-            const found = document.querySelector('[data-cheat-button="chargeTwice"]');
-            return found !== null && !found.disabled;
-          },
-          { timeout: 20_000, polling: 250 },
-        )
-        .then(
-          () => true,
-          () => false,
-        );
-      if (!ready) {
-        const why = await page.evaluate(
-          () => document.querySelector('[data-cheat-button="chargeTwice"]')?.parentElement?.innerText ?? "",
-        );
-        return `charged, but the period closed before the second charge could be tried: ${why.replace(/\s+/g, " ")}`;
+      const twice = '[data-cheat-button="chargeTwice"]';
+      let note = "";
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        await asMerchant();
+        const before = await balance();
+        await clearToasts(page);
+        await click(page, "Cobrar 10 tUSDM", { timeout: 6 * MINUTE });
+        // The charge goes on while the page changes view.
+        await goTo(page, "/security");
+        try {
+          await outcome(
+            page,
+            async () => (await toasts(page)).some((toast) => toast.text.includes("Cobro confirmado")),
+            { what: "the charge" },
+          );
+        } catch (error) {
+          const text = String(error.message);
+          if (!/no entró en un bloque|le queda muy poco|fuera de su ventana/.test(text)) throw error;
+          note = `attempt ${attempt}: ${text}`;
+          continue;
+        }
+        const ready = await page
+          .waitForFunction(
+            (css) => document.querySelector(css) !== null && !document.querySelector(css).disabled,
+            { timeout: 6_000, polling: 200 },
+            twice,
+          )
+          .then(
+            () => true,
+            () => false,
+          );
+        if (!ready) {
+          const why = await page.evaluate(
+            (css) => document.querySelector(css)?.parentElement?.innerText ?? "",
+            twice,
+          );
+          note = `charged, but the period closed before the second charge could be tried: ${why.replace(/\s+/g, " ")}`;
+          log(`    attempt ${attempt}: ${note}`);
+          continue;
+        }
+        const result = await cheat("chargeTwice");
+        if (result.verdict !== "refused") throw new Error(`chargeTwice was ${result.verdict}: ${result.text}`);
+        const after = await balance();
+        if (before - after !== tusdm(10)) {
+          throw new Error(`The account went from ${before} to ${after} base units`);
+        }
+        log(`    chargeTwice: ${result.text}`);
+        log(`      node: ${brief(result.sent[0]?.body ?? "").slice(0, 900)}`);
+        return `${result.toast} | one charge only: ${before / 1_000_000n} → ${after / 1_000_000n} tUSDM`;
       }
-      const result = await cheat("chargeTwice");
-      if (result.verdict !== "refused") throw new Error(`chargeTwice was ${result.verdict}: ${result.text}`);
-      const after = await balance();
-      if (before - after !== tusdm(10)) {
-        throw new Error(`The account went from ${before} to ${after} base units`);
-      }
-      log(`      node: ${brief(result.sent[0]?.body ?? "").slice(0, 900)}`);
-      return `${result.toast} | one charge only: ${before / 1_000_000n} → ${after / 1_000_000n} tUSDM`;
+      return note;
     });
 
     // 6. Revoke. The permission dies with the first transaction.
@@ -909,14 +937,25 @@ async function main() {
     await step("charge-after-revoke", "MERCHANT C tries to charge after the revocation", async () => {
       await asMerchant();
       const before = await balance();
-      await seeText(page, "Esta wallet no tiene un permiso en esta cuenta");
+      // The merchant's view says why there is nothing to charge: this wallet
+      // holds no permission here, or the account gave none to anyone.
+      const why = await page
+        .waitForFunction(
+          () =>
+            [
+              "Esta wallet no tiene un permiso en esta cuenta",
+              "Esta cuenta todavía no le dio un permiso a nadie",
+            ].find((text) => document.body.innerText.includes(text)) ?? false,
+          { timeout: 30_000, polling: 500 },
+        )
+        .then((found) => found.jsonValue());
       const offered = await page.evaluate(() =>
         [...document.querySelectorAll("button")].some((each) => each.textContent.includes("Cobrar")),
       );
       if (offered) throw new Error("The merchant is still offered a charge");
       if (flags.preview) {
         // The production bundle has no modules to call one by one.
-        return 'no charge is offered: "Esta wallet no tiene un permiso en esta cuenta"';
+        return `no charge is offered: "${why}"`;
       }
       // The charge itself, as the button would run it, with the page's own
       // modules and the merchant's wallet: what a screen that had not caught
@@ -962,7 +1001,7 @@ async function main() {
       }
       const after = await balance();
       if (after !== before) throw new Error(`The account went from ${before} to ${after} base units`);
-      return `no charge is offered ("Esta wallet no tiene un permiso en esta cuenta"), and the charge itself refuses with ${attempt.code}: "${attempt.said}"; the account still holds ${after / 1_000_000n} tUSDM`;
+      return `no charge is offered ("${why}"), and the charge itself refuses with ${attempt.code}: "${attempt.said}"; the account still holds ${after / 1_000_000n} tUSDM`;
     });
 
     // 8. The owner pays a third party.
@@ -982,10 +1021,75 @@ async function main() {
         throw new Error(`The account went from ${before} to ${after}; the third party holds ${received}`);
       }
       await clearToasts(page);
-      await wait(1_500);
+      // The history is read again once the account is: wait for its new row.
+      await seeText(page, "Pago a ", 30_000).catch(() => {});
       await shot(page, "wallet-after", { whole: true });
       return `${thirdPartyAddress.slice(0, 24)}… received ${PAYMENT_TUSDM} tUSDM; the account holds ${after / 1_000_000n}`;
     });
+
+    // On request only (--only demo): merchant B charges the DEMO account of
+    // deployments/preprod.json once, and then tries the three attacks on it.
+    // Its plan has periods of five minutes, so a second charge of the period
+    // can always be tried. It takes one charge out of the demo account, which
+    // is why it is not part of a run that names no step.
+    if (only !== null && only.has("demo")) {
+      const merchantB = await testWallet("onesigne2emerchantb", "E2E MERCHANT B", "MNEMONIC_MERCHANT_B");
+      wallets.push(merchantB);
+      await step("demo", "MERCHANT B charges the demo account, then tries the three attacks", async () => {
+        // The wallet is injected when a document loads: load it again.
+        await page.evaluateOnNewDocument(injectWallets, [{ id: merchantB.id, name: merchantB.name }]);
+        await page.reload({ waitUntil: "networkidle2" });
+        await seeText(page, "Preprod · En vivo", 60_000);
+        await connect(page, merchantB);
+        await goTo(page, "/merchant");
+        await page.waitForSelector("select");
+        const listed = await page.evaluate((demo) => {
+          const stored = JSON.parse(window.localStorage.getItem("onesign.accounts.v1") ?? "null");
+          return stored?.accounts?.some((each) => each.address === demo) ?? false;
+        }, DEMO_ADDRESS);
+        if (!listed) {
+          // A browser that kept other accounts: the demo's is pasted in, as a person would.
+          await page.evaluate((text) => {
+            const area = document.querySelector("textarea");
+            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+            setter.call(area, text);
+            area.dispatchEvent(new Event("input", { bubbles: true }));
+          }, JSON.stringify(deployed));
+          await click(page, "Leer cuenta");
+        }
+        await page.select("select", DEMO_ADDRESS);
+        const held = () => holding(DEMO_ADDRESS, TUSDM_UNIT);
+        const before = await held();
+        await clearToasts(page);
+        await click(page, "Cobrar 20 tUSDM", { timeout: 6 * MINUTE });
+        await outcome(
+          page,
+          async () => (await toasts(page)).some((toast) => toast.text.includes("Cobro confirmado")),
+          { what: "the charge of the demo account" },
+        );
+        const charged = await held();
+        if (before - charged !== tusdm(20)) {
+          throw new Error(`The demo account went from ${before} to ${charged} base units`);
+        }
+        await goTo(page, "/security");
+        const notes = [];
+        for (const id of ["chargeTwice", "charge25", "chargeElsewhere"]) {
+          const result = await cheat(id);
+          if (result.verdict !== "refused") throw new Error(`${id} was ${result.verdict}: ${result.text}`);
+          log(`    ${id}: ${result.text}`);
+          log(`      node: ${brief(result.sent[0]?.body ?? "").slice(0, 700)}`);
+          notes.push(`${id}: ${result.text}`);
+        }
+        const after = await held();
+        if (after !== charged) throw new Error(`The demo account went from ${charged} to ${after}`);
+        await page.evaluate(() =>
+          document.querySelector("[data-cheat-button]")?.scrollIntoView({ block: "start" }),
+        );
+        await wait(400);
+        await shot(page, "security-cheat-demo");
+        return `charged once (${before / 1_000_000n} → ${charged / 1_000_000n} tUSDM); ${notes.join(" | ")}`;
+      });
+    }
 
     // Every transaction the app said was confirmed is on chain.
     for (const entry of report) {
