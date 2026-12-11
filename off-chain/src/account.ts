@@ -36,6 +36,14 @@ import { OneSignError } from "./errors.js";
 /** The asset name of the NFT that identifies an account's wallet UTxO. */
 export const WALLET_TOKEN_NAME = stringToHex("OneSign");
 
+/**
+ * The cap on a wallet's permission list that the CLI and the demo create
+ * accounts with. The cap is a parameter of each account, and any positive
+ * number is accepted: `docs/design.md`, section 12.4, says what a longer list
+ * costs, and why 10 is the most that is practical.
+ */
+export const DEFAULT_MAX_PERMISSIONS = 3;
+
 /** A transaction output, by the transaction that made it and its position. */
 export type OutRef = {
   txHash: string;

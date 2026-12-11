@@ -65,7 +65,7 @@ if (missingForDevnet !== null) {
 // no delay between proposing members and applying them.
 const PERIOD_MS = 20_000;
 const APPLY_DELAY_MS = 0;
-const MAX_PERMISSIONS = 10;
+const MAX_PERMISSIONS = 3;
 /** How long a proposal stays valid: the apply has to wait for this window. */
 const PROPOSE_TTL_MS = 8_000;
 /** Period 0 starts this long after the sign-up, once B is a member. */

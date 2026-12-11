@@ -29,7 +29,7 @@ Each rule in this design exists to close one attack or problem.
 | 4 | Double satisfaction: a bot batches the charges of several wallets into one transaction | The output to the `payee` carries an **inline datum with the `OutputReference` of the charged wallet**, and the script requires that tag |
 | 5 | A 1% on-chain fee competes against something free and cannot be enforced | **There is no on-chain fee.** The contract is open and free. The business is the hosted collector for merchants (monthly subscription). This also removes the fee output and its min-UTxO from every charge |
 | 6 | Anyone can consume the wallet with an empty `Deposit` | `depositors` requires the owner's signature |
-| 7 | Unbounded state | Maximum number of permissions per wallet (a parameter; 10 in the demo) |
+| 7 | Unbounded state | Maximum number of permissions per wallet (a parameter; 3 in the demo, and 10 at most in practice: [section 12.4](#124-what-the-transactions-cost)) |
 | 8 | Pay-per-use and agents (the territory of Subbit and x402) | Out of scope. Flat-rate plans only |
 
 ## 2. Components
@@ -70,7 +70,7 @@ In this order, with the shapes approved in [D3](#d3-parameter-shapes):
 | `settings_policy` | `PolicyId` | Policy of the NFT of this user's Settings, to read it as a reference input |
 | `settings_token_name` | `AssetName` | Name of that NFT |
 | `min_period_ms` | `Int` | Minimum period of a permission. Must be positive. 60,000 in the demo; hours in production |
-| `max_permissions` | `Int` | Cap on the list. 10 in the demo |
+| `max_permissions` | `Int` | Cap on the list. 3 in the demo; 10 is the practical ceiling ([section 12.4](#124-what-the-transactions-cost)) |
 
 ### 3.2 State
 
@@ -714,9 +714,10 @@ These do not change any rule, but the off-chain code has to respect them.
   top-up of `UpdatePermissions` (**[C]**
   `onchain/validators/smart_wallet/smart_wallet.ak:132-135`). The library
   mints the wallet with 1.5 ADA, so the first deposit also brings that ADA:
-  `lovelaceForPermissions` works out how much (about 9.7 ADA more for a list
-  of 10, each permission counted at its largest), and `AddPermission` and
-  `Pull` refuse, with the missing amount, when the wallet is short.
+  `lovelaceForPermissions` works out how much (about 2.8 ADA more for a list
+  of 3 and 9.7 ADA more for a list of 10, each permission counted at its
+  largest), and `AddPermission` and `Pull` refuse, with the missing amount,
+  when the wallet is short.
 - **ADA headroom in the Settings.** The library's `proposeParts` and
   `applyParts` keep the value of the Settings UTxO, and its datum grows with
   every member and holds a second list while a change is pending. The launch
@@ -842,7 +843,7 @@ run to the next, with the hashes involved.
 |---|---|---|---|---|
 | Create account 1/2: launch the Settings | 3,251 | 308,189 | 115,919 | 42,645,299 |
 | Create account 2/2: mint the wallet | 13,654 | 800,427 | 548,803 | 174,809,957 |
-| Deposit | 8,506 | 579,122 | 606,393 | 200,944,630 |
+| Deposit | 8,506 | 577,782 | 593,314 | 192,814,815 |
 | Add a permission | 12,062 | 758,468 | 886,030 | 294,522,372 |
 | Propose members | 3,330 | 313,383 | 133,113 | 52,719,499 |
 | Apply members | 3,278 | 309,226 | 112,288 | 43,457,798 |
@@ -856,6 +857,42 @@ its size. The mint of the wallet also pays two stake deposits of 2 ADA, one
 per delegate. These figures are for a wallet that holds one permission; each
 further permission adds its own bytes to the wallet datum, which every wallet
 transaction carries once, in its output.
+
+**How many permissions a wallet can hold.** `max_permissions` is a parameter
+of each account. The CLI, the demo and the preprod deployment use 3
+(`DEFAULT_MAX_PERMISSIONS`), and 10 is the most that is practical. What
+bounds it is the size of a transaction: every transaction that spends the
+wallet carries the two scripts it runs (11,119 of the 16,384 bytes it may
+take) and writes the whole list back, in the inline datum of the wallet's
+continuation. Measured on 11 December 2026 with the builder of the unit tests
+(no network, a payer with a single input, one signature):
+
+| Permissions in the wallet | Charge, permissions like the demo's | Add one, permissions at their largest |
+|---|---|---|
+| 1 | 12,232 bytes | 12,122 bytes |
+| 3 | 12,583 bytes | 12,564 bytes |
+| 10 | 13,808 bytes | 14,111 bytes |
+| 19 | 15,383 bytes | 16,100 bytes |
+| 24 | 16,258 bytes | does not fit |
+
+- A permission like the demo's (a base address as `payee`, tUSDM, no `end`)
+  adds 175 bytes to every wallet transaction; one at its largest (an asset
+  name of 32 bytes, an `end`, amounts and times of 8 bytes) adds 221.
+- The limit is hit at the 25th permission of the first kind (a charge would
+  take 16,437 bytes) and at the 20th of the second (a payment by the owner
+  would take 16,428).
+- With 10 permissions a charge takes about 14 KB. The 2 KB left are for what a
+  real payer adds and these measurements do not have: more inputs, tokens in
+  its change, a second signature. That margin is why 10, and not 19, is the
+  ceiling to stay under without reference scripts.
+- Execution units are not what bounds the list: adding the 24th permission
+  uses 3.2 M of the 16.5 M memory units a transaction may use.
+- The wallet also has to hold the ADA of its largest datum: about 4.3 ADA for
+  a list of 3 and 11.2 ADA for a list of 10
+  ([section 11](#implementation-notes-from-the-review)).
+
+A longer list calls for reference scripts, which take the two scripts out of
+every transaction. They are out of scope (section 7).
 
 ### 12.5 Tests
 

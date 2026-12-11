@@ -12,6 +12,7 @@ import {
   buildProposeMembers,
   buildPull,
   buildRevoke,
+  DEFAULT_MAX_PERMISSIONS,
   fetchAccountState,
   getBundledValidators,
   hasBundledBlueprint,
@@ -277,8 +278,11 @@ async function printStatus(): Promise<void> {
 }
 
 async function accountCreate(args: string[]): Promise<void> {
-  const [applyDelayMs = 60_000, minPeriodMs = 60_000, maxPermissions = 10] =
-    args.map(Number);
+  const [
+    applyDelayMs = 60_000,
+    minPeriodMs = 60_000,
+    maxPermissions = DEFAULT_MAX_PERMISSIONS,
+  ] = args.map(Number);
   if (![applyDelayMs, minPeriodMs, maxPermissions].every(Number.isSafeInteger)) {
     throw new Error("usage: account-create [applyDelayMs] [minPeriodMs] [maxPermissions]");
   }

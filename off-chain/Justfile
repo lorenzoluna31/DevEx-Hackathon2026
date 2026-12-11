@@ -50,8 +50,9 @@ status: _install
 # Create the user's account: launch its Settings, then mint its Smart Wallet
 # with pull_permissions and owner_deposit. Saves it to account.json. <delay> is
 # the minimum ms between proposing members and applying them, <min-period> the
-# shortest period a permission may have, <max-permissions> the cap on the list.
-account-create delay="60000" min-period="60000" max-permissions="10": _install
+# shortest period a permission may have, <max-permissions> the cap on the list
+# (3 by default; see docs/design.md, section 12.4, before going past 10).
+account-create delay="60000" min-period="60000" max-permissions="3": _install
     npx tsx src/cli.ts account-create {{delay}} {{min-period}} {{max-permissions}}
 
 # Mint <amount> tUSDM (the test token) with the team key, for <to>: user,
