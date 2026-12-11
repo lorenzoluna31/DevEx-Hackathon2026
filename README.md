@@ -29,7 +29,7 @@ The same model already runs on other chains: Coinbase's Spend Permissions on Bas
 | Piece | Status |
 |---|---|
 | Project scaffold (`cardano-init --contracts-library`) | ✅ Done |
-| `pull_permissions` validator and tests | 🚧 In progress |
+| `pull_permissions` and `owner_deposit` validators, with unit and property tests | ✅ Done |
 | Off-chain transaction builders | ⏳ Planned |
 | End-to-end tests on a local devnet (Yaci) | ⏳ Planned |
 | Preprod deployment | ⏳ Planned |
@@ -49,4 +49,10 @@ just build    # build everything (on-chain first)
 just test     # run all tests
 ```
 
-Built with [cardano-init](https://github.com/input-output-hk/cardano-init) (Aiken, MeshJS, Yaci DevKit) and IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library) (Smart Wallet and Settings, used as is, not forked). Design: [docs/design.md](docs/design.md). Developer details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Design: [docs/design.md](docs/design.md). Developer details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Third-party code
+
+- **[cardano-init](https://github.com/input-output-hk/cardano-init)** generated the project scaffold: the Justfiles, the devnet scripts and the gift-card example (Aiken, MeshJS, Yaci DevKit).
+- **IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library)** v0.2.0 provides the Smart Wallet and Settings validators, their Aiken library and their MeshJS builders. They are used as is, not forked.
+- **[aiken-lang/stdlib](https://github.com/aiken-lang/stdlib)** v4.0.0 is the Aiken standard library, and **[aiken-lang/fuzz](https://github.com/aiken-lang/fuzz)** v3.0.0 drives the property tests. No validator imports the latter.

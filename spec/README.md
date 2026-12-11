@@ -21,5 +21,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
+- [`../docs/design.md`](../docs/design.md): the OneSign specification
+  (`pull_permissions` and `owner_deposit`). It lives under `docs/`.
 - [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+  generated project.

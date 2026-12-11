@@ -39,6 +39,12 @@ just build-on-chain
 just test-on-chain
 ```
 
+- `validators/pull_permissions.ak` and `validators/owner_deposit.ak` are the OneSign validators. `validators/giftcard.ak` is the scaffold's example.
+- `lib/onesign/` holds the permission types and the rules that need no transaction.
+- Tests live next to the code, in `*.test.ak` files. To run one module, from `on-chain/`: `aiken check -m "onesign/logic"`.
+
+The specification is [design.md](design.md).
+
 ## Off-chain: MeshJS
 
 The `off-chain/` directory contains the transaction building and submission logic written in TypeScript.
