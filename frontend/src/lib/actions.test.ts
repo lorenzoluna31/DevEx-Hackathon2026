@@ -300,7 +300,7 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     // The latest block is three seconds before the start; the screen is past it.
     now = permission.start - 3_000;
     const { session, phases } = sessionOf(merchant);
-    const result = await charge(session, record, permission.start + 2_000);
+    const result = await charge(session, record, () => permission.start + 2_000);
 
     expect(phases).toContain("waitingChain");
     expect(result).toMatchObject({ period: 0, amount: PLAN_AMOUNT });
@@ -310,16 +310,16 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
 
   it("refuses a second charge of the period before building anything", async () => {
     const sent = confirmed.length;
-    await expect(charge(sessionOf(merchant).session, record, now)).rejects.toSatisfy((error) =>
-      isOneSignError(error, "PERIOD_ALREADY_CHARGED"),
+    await expect(charge(sessionOf(merchant).session, record, () => now)).rejects.toSatisfy(
+      (error) => isOneSignError(error, "PERIOD_ALREADY_CHARGED"),
     );
     expect(confirmed).toHaveLength(sent);
     expect(held()).toBe(80n * ONE_TUSDM);
   });
 
   it("refuses a charge by a wallet that holds no permission", async () => {
-    await expect(charge(sessionOf(thirdParty).session, record, now)).rejects.toSatisfy((error) =>
-      isOneSignError(error, "NO_PERMISSION"),
+    await expect(charge(sessionOf(thirdParty).session, record, () => now)).rejects.toSatisfy(
+      (error) => isOneSignError(error, "NO_PERMISSION"),
     );
   });
 
@@ -416,6 +416,40 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     });
   });
 
+  it("charges the period the screen is in, not one the chain has yet to leave", async () => {
+    const permission = permissionOf(state(), plan.puller);
+    // The latest block is 20 seconds into period 1, which nobody charged: by
+    // the chain's clock alone it can be charged for 40 seconds more. But that
+    // block is old, and the screen is already in period 2: no block to come
+    // will be in period 1.
+    now = permission.start + PERIOD_MS + 20_000;
+    const screen = permission.start + 2 * PERIOD_MS + 4_000;
+    const { session, phases } = sessionOf(merchant);
+    const result = await charge(session, record, () => screen);
+
+    // It waited for the chain to open period 2, and charged that one.
+    expect(phases).toContain("waitingChain");
+    expect(result.period).toBe(2);
+    expect(permissionOf(state(), plan.puller).lastPeriod).toBe(2);
+    // Period 1 went by uncharged: it is lost, not collected later.
+    expect(held()).toBe(60n * ONE_TUSDM);
+  });
+
+  it("refuses a charge when the screen's clock leaves too little of the period", async () => {
+    const permission = permissionOf(state(), plan.puller);
+    // The latest block is 5 seconds into period 3; the screen is 50 seconds
+    // into it: a charge sent now would not reach a block in time.
+    now = permission.start + 3 * PERIOD_MS + 5_000;
+    const screen = permission.start + 3 * PERIOD_MS + 50_000;
+    const sent = confirmed.length;
+    await expect(charge(sessionOf(merchant).session, record, () => screen)).rejects.toSatisfy(
+      (error) =>
+        isOneSignError(error, "PERIOD_ENDING") &&
+        error.details.chargeableFrom === permission.start + 4 * PERIOD_MS,
+    );
+    expect(confirmed).toHaveLength(sent);
+  });
+
   it("goes on with a revocation from the step the chain is at", async () => {
     // The page is closed right after `Revoke` is confirmed: the proposal that
     // follows is never sent.
@@ -436,8 +470,8 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     // The permission is gone at once, and the merchant cannot charge...
     expect(state().permissions).toEqual([]);
     expect(state().members).toContain(plan.puller);
-    await expect(charge(sessionOf(merchant).session, record, now)).rejects.toSatisfy((error) =>
-      isOneSignError(error, "NO_PERMISSION"),
+    await expect(charge(sessionOf(merchant).session, record, () => now)).rejects.toSatisfy(
+      (error) => isOneSignError(error, "NO_PERMISSION"),
     );
 
     // ...and what is left is picked up from there: no second `Revoke`.
@@ -450,7 +484,7 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     expect(confirmed.length - sent).toBe(2);
     expect(state().members).toEqual([record.params.owner]);
     expect(state().pendingMembers).toBeNull();
-    expect(held()).toBe(80n * ONE_TUSDM);
+    expect(held()).toBe(60n * ONE_TUSDM);
   });
 
   it("goes on with a subscription from the step the chain is at", async () => {

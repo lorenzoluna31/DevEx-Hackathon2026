@@ -246,7 +246,7 @@ export function MerchantView() {
   const toasts = useToasts();
   const tx = useTx();
   const wallet = useWallet();
-  const { problem, hasBlueprint } = useChain();
+  const { problem, hasBlueprint, skew } = useChain();
   const saved = useSavedAccounts();
   const record =
     saved.accounts.find((account) => account.address === saved.selected.merchant) ?? null;
@@ -272,7 +272,8 @@ export function MerchantView() {
     const amount = format.token({ token: permission.token, quantity: permission.amount });
     const result = await tx.run(
       { key: `charge:${permission.puller}`, title: words.charging(amount), record },
-      (session) => sendCharge(session, record, now),
+      // The present on the chain's clock, each time the operation asks.
+      (session) => sendCharge(session, record, () => Date.now() + skew),
     );
     if (result.ok) {
       toasts.push({

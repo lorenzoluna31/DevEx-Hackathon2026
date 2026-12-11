@@ -12,10 +12,10 @@ import {
   instantiateSettings,
   type OutRef,
 } from "@off-chain/account.js";
-import { type AssetId, NEVER_CHARGED, unitOf } from "@off-chain/codec.js";
+import { type AssetId, NEVER_CHARGED, type Permission, unitOf } from "@off-chain/codec.js";
 import { isOneSignError, OneSignError } from "@off-chain/errors.js";
 import { type AccountState, findSettingsUtxo, type PermissionState } from "@off-chain/state.js";
-import { type PullWindow, pullWindow, requirePullWindow } from "@off-chain/time.js";
+import { periodStart, type PullWindow, requirePullWindow } from "@off-chain/time.js";
 import {
   buildLaunchSettings,
   buildMintWallet,
@@ -82,37 +82,92 @@ const tokenOf = (record: AccountRecord): AssetId => record.tusdm ?? TUSDM;
 
 export type ChargeResult = { txHash: string; period: number; amount: bigint };
 
+/** How often the chain is waited for to enter the period the screen shows. */
+const PERIOD_ROUNDS = 3;
+
+/**
+ * The account at a moment when the chain itself is in the period the present
+ * falls in, with the merchant's permission and the range a charge of that
+ * period carries.
+ *
+ * Two clocks are at play. A builder counts from the time of the chain's
+ * latest block, since a node takes a transaction whose range starts at the
+ * slot after its tip at the latest. But that block can be a minute old, and
+ * the period it falls in over: no block to come will be in it, so a charge
+ * built for it is refused, or expires. The later of the two clocks says which
+ * period this is; when the chain is not in it yet, its first block is waited
+ * for, and the account read again.
+ *
+ * @param now The present as the screen shows it, POSIX ms.
+ * @param asIf How the permission is looked at: as it is, for a charge, or as
+ *   if it had never been charged, for an attack on a period that was.
+ * @throws OneSignError when no charge of the present period can be made:
+ *   already charged, not started, ended, or too little of it left
+ */
+async function inPresentPeriod(
+  tx: TxSession,
+  record: AccountRecord,
+  now: () => number,
+  options: {
+    ttlMs?: number;
+    minWindowMs?: number;
+    asIf?(permission: PermissionState): Permission;
+  } = {},
+): Promise<{ state: AccountState; permission: PermissionState; window: PullWindow }> {
+  const asIf = options.asIf ?? ((permission) => permission);
+  for (let round = 1; ; round++) {
+    tx.progress({ phase: "preparing", txHash: null });
+    const state = await tx.state(record);
+    const permission = permissionOf(state, tx.keyHash);
+    const range = {
+      ttlMs: options.ttlMs,
+      minWindowMs: options.minWindowMs ?? minPullWindowMs(permission.periodMs),
+    };
+    // Is there a charge to make at all, by the later clock?
+    const present = requirePullWindow(
+      asIf(permission),
+      Math.max(state.now, now()),
+      tx.chain.builder,
+      range,
+    );
+    const opens = periodStart(permission, present.period);
+    if (state.now >= opens) {
+      // The chain is in that period: the range starts at its latest block.
+      const window = requirePullWindow(asIf(permission), state.now, tx.chain.builder, range);
+      return { state, permission, window };
+    }
+    if (round >= PERIOD_ROUNDS) {
+      // Each wait ended in a later period: the periods are shorter than blocks.
+      const next = present.period + 1;
+      throw new OneSignError(
+        "PERIOD_ENDING",
+        "The chain did not reach the current period while it lasted",
+        { nextPeriod: next, chargeableFrom: periodStart(permission, next) },
+      );
+    }
+    await tx.untilChain(opens);
+  }
+}
+
 /**
  * The merchant charges the current period of its permission (`buildPull`).
  *
- * Whether it can is decided first, by `pullWindow`. The screen counts on the
- * local clock and the chain's own is the time of its latest block: a period
- * that has just opened on screen opens on chain with its first block, which
- * is waited for.
+ * Whether it can is decided first, by `pullWindow`, on the later of the two
+ * clocks (`inPresentPeriod`): a period that has just opened on screen opens on
+ * chain with its first block, which is waited for.
  *
- * @param now POSIX ms, the present as the screen shows it
+ * @param now The present as the screen shows it, POSIX ms.
  */
 export async function charge(
   tx: TxSession,
   record: AccountRecord,
-  now: number,
+  now: () => number,
 ): Promise<ChargeResult> {
-  tx.progress({ phase: "preparing", txHash: null });
-  let state = await tx.state(record);
-  const permission = permissionOf(state, tx.keyHash);
-  const minWindowMs = minPullWindowMs(permission.periodMs);
-
-  const window = pullWindow(permission, state.now, tx.chain.builder, { minWindowMs });
-  if (!window.chargeable && window.chargeableFrom !== null && window.chargeableFrom <= now) {
-    await tx.untilChain(window.chargeableFrom);
-    tx.progress({ phase: "preparing", txHash: null });
-    state = await tx.state(record);
-  }
-
+  const { state, permission } = await inPresentPeriod(tx, record, now);
   const built = await buildPull(tx.chain.builder, {
     state,
     payer: await tx.payer(),
-    minWindowMs,
+    minWindowMs: minPullWindowMs(permission.periodMs),
   });
   const txHash = await tx.send(built, { seenAt: [state.instance.wallet.address, tx.address] });
   return { txHash, period: built.period, amount: built.permission.amount };
@@ -450,6 +505,14 @@ const ROOMY: Budget = { mem: 3_000_000, steps: 1_500_000_000 };
 /** How long an attack stays valid, in ms; never past the end of the period. */
 const CHEAT_TTL_MS = 120_000;
 
+/**
+ * The least of a period that must be left to send an attack, in ms. An attack
+ * is not meant to land: it only has to reach the node while the period lasts,
+ * so it needs far less than a charge does. A second charge of a period can
+ * then be tried in what is left of it after the first one landed.
+ */
+export const CHEAT_MIN_WINDOW_MS = 5_000;
+
 /** Why an attack cannot be tried right now. */
 export type CheatBlocker =
   /** "Charge twice" needs the current period to be charged already. */
@@ -486,22 +549,6 @@ export function keyAddress(keyHash: string): string {
  */
 export function otherAddressThan(payee: string, candidates: readonly string[]): string | null {
   return candidates.find((candidate) => candidate !== payee) ?? null;
-}
-
-/**
- * The range a charge of the current period would carry, whether or not that
- * period was charged already: `pullWindow`, asked as if it had not been.
- *
- * @throws OneSignError when the permission has not started, has ended, or too
- *   little of the period is left
- */
-function currentWindow(tx: TxSession, permission: PermissionState, now: number): PullWindow {
-  return requirePullWindow(
-    { ...permission, lastPeriod: NEVER_CHARGED },
-    now,
-    tx.chain.builder,
-    { ttlMs: CHEAT_TTL_MS, minWindowMs: minPullWindowMs(permission.periodMs) },
-  );
 }
 
 /** What an attack tried: what to take and where to, against what is allowed. */
@@ -600,14 +647,28 @@ export type CheatResult = {
  * refuses it there: nothing reaches a block, and no fee or collateral is
  * taken.
  *
- * @throws CheatNotReadyError when the attack has nothing to try yet
+ * It is sent at a moment when the chain is in the present period, with the
+ * range a charge of that period would carry, whether or not the period was
+ * charged already: what refuses it is then a script, not the clock.
+ *
+ * @param now The present as the screen shows it, POSIX ms.
+ * @throws CheatNotReadyError when the attack has nothing to try yet;
+ *   OneSignError when the permission has not started, has ended, or too
+ *   little of the period is left
  */
-export async function cheat(tx: TxSession, record: AccountRecord, id: CheatId): Promise<CheatResult> {
-  tx.progress({ phase: "preparing", txHash: null });
-  const state = await tx.state(record);
-  const permission = permissionOf(state, tx.keyHash);
+export async function cheat(
+  tx: TxSession,
+  record: AccountRecord,
+  id: CheatId,
+  now: () => number,
+): Promise<CheatResult> {
+  const { state, permission, window } = await inPresentPeriod(tx, record, now, {
+    ttlMs: CHEAT_TTL_MS,
+    minWindowMs: CHEAT_MIN_WINDOW_MS,
+    asIf: (each) => ({ ...each, lastPeriod: NEVER_CHARGED }),
+  });
   const unit = unitOf(permission.asset);
-  const { parts, tried } = cheatParts(state, permission, currentWindow(tx, permission, state.now), id, [
+  const { parts, tried } = cheatParts(state, permission, window, id, [
     tx.address,
     keyAddress(tx.keyHash),
     keyAddress(state.instance.params.owner),

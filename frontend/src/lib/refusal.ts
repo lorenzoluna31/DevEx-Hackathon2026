@@ -105,6 +105,9 @@ export function clip(text: string, limit = 1_200): string {
   const flat = text
     .replace(/[\w-]+(\.cardano-\w+\.blockfrost-m1\.demeter\.run)/g, "<key>$1")
     .replace(/\b(mainnet|preprod|preview)[0-9A-Za-z]{24,}\b/g, "$1<key>")
+    // A node quotes the script it ran and its arguments, in base64 or hex,
+    // thousands of characters each: they say nothing to a reader.
+    .replace(/[A-Za-z0-9+/=]{160,}/g, (blob) => `${blob.slice(0, 12)}…(${blob.length} characters)`)
     .replace(/\s+/g, " ")
     .trim();
   return flat.length <= limit ? flat : `${flat.slice(0, limit)}…`;

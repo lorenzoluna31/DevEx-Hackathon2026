@@ -4,13 +4,14 @@ import { useState } from "react";
 import { type CheatId, CHEATS } from "@/config/attacks";
 import { explorerTxUrl, NETWORK_ID } from "@/config/network";
 import { useAccount } from "@/hooks/useAccount";
+import { useChain } from "@/hooks/useChain";
 import { useFormat } from "@/hooks/useFormat";
 import { useNow } from "@/hooks/useNow";
 import { useSavedAccounts } from "@/hooks/useSavedAccounts";
 import { useTx } from "@/hooks/useTx";
 import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
-import { cheat, type CheatResult, minPullWindowMs, overchargeOf } from "@/lib/actions";
+import { cheat, CHEAT_MIN_WINDOW_MS, type CheatResult, overchargeOf } from "@/lib/actions";
 import { describeRefusal } from "@/lib/errors";
 import { formatCountdown, shorten } from "@/lib/format";
 import { chargeStatus, tokenOf } from "@/lib/onesign";
@@ -39,7 +40,7 @@ function cheatBlocker(
   // The range of the attack is the one a charge of the current period would
   // carry: asked as if the period had not been charged.
   const current = chargeStatus({ ...permission, lastPeriod: -1 }, now, undefined, {
-    minWindowMs: minPullWindowMs(permission.periodMs),
+    minWindowMs: CHEAT_MIN_WINDOW_MS,
   });
   if (current.status === "ended") return t.errors.PERMISSION_ENDED;
   if (current.status === "waiting") {
@@ -135,6 +136,7 @@ export function CheatCard() {
   const tx = useTx();
   const toasts = useToasts();
   const wallet = useWallet();
+  const { skew } = useChain();
   const saved = useSavedAccounts();
   const record =
     saved.accounts.find((account) => account.address === saved.selected.merchant) ?? null;
@@ -166,7 +168,7 @@ export function CheatCard() {
   const attempt = async (id: CheatId) => {
     if (record === null) return;
     const result = await tx.run({ key: `cheat:${id}`, title: words.running[id], record }, (session) =>
-      cheat(session, record, id),
+      cheat(session, record, id, () => Date.now() + skew),
     );
     if (!result.ok) return;
     const outcome = result.value;
