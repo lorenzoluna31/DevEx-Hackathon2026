@@ -18,7 +18,7 @@ import {
   hasBundledBlueprint,
   instantiate,
   buildMintWallet,
-  lovelaceForPermissions,
+  lovelaceToDeposit,
   membersWith,
   membersWithout,
   mintRefusedAsRegistered,
@@ -29,6 +29,7 @@ import {
   tusdm,
   TUSDM_DECIMALS,
   type UnsignedTx,
+  type Value,
 } from "./index.js";
 import {
   ACCOUNT_FILE,
@@ -367,22 +368,19 @@ async function deposit(args: string[]): Promise<void> {
   const token = await tusdmOf(session);
   const state = await readState(session, instance);
 
-  // By default, top the wallet up to the ADA a full permission list needs.
-  const needed = await lovelaceForPermissions(session.builder, state);
+  const quantity = parseTusdm(amount);
+  const tokens: Value = quantity > 0n ? { [token.unit]: quantity } : {};
+  // By default, top the wallet up to the ADA a full permission list needs
+  // once this deposit is in: the tokens it brings make the wallet's UTxO
+  // larger too, above all a token the wallet does not hold yet.
   const lovelace =
     ada !== undefined
       ? BigInt(Math.round(Number(ada) * 1e6))
-      : needed > state.lovelace
-        ? needed - state.lovelace
-        : 0n;
-  const quantity = parseTusdm(amount);
+      : await lovelaceToDeposit(session.builder, state, tokens);
   const tx = await buildDeposit(session.builder, {
     state,
     payer: await payerOf(session.builder, user),
-    deposit: {
-      ...(lovelace > 0n ? { lovelace } : {}),
-      ...(quantity > 0n ? { [token.unit]: quantity } : {}),
-    },
+    deposit: { ...(lovelace > 0n ? { lovelace } : {}), ...tokens },
   });
   await send(
     session,

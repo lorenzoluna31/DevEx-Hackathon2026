@@ -28,7 +28,7 @@ import {
   type CreateAccountTxs,
   fetchAccountState,
   isCredentialRegistered,
-  lovelaceForPermissions,
+  lovelaceToDeposit,
   membersWith,
   mintRefusedAsRegistered,
   NEVER_CHARGED,
@@ -170,7 +170,7 @@ import {
   it("D2: the Settings UTxO cannot be spent and read by one transaction", async () => {
     // Room in the wallet for a permission.
     let state: AccountState = await fetchAccountState(provider, instance, builder);
-    const ada = (await lovelaceForPermissions(builder, state)) - state.lovelace;
+    const ada = await lovelaceToDeposit(builder, state);
     await submit(
       await buildDeposit(builder, {
         state,

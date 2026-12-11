@@ -15,7 +15,7 @@ import {
   buildRevoke,
   buildUnsigned,
   fetchAccountState,
-  lovelaceForPermissions,
+  lovelaceToDeposit,
   membersWith,
   membersWithout,
   ONE_TUSDM,
@@ -233,11 +233,12 @@ type Measure = {
     await submit("mint tUSDM", minted, [team], [ownerAddress]);
 
     const before = await readState();
-    const ada = (await lovelaceForPermissions(builder, before)) - before.lovelace;
+    const tokens = { [token.unit]: 100n * ONE_TUSDM };
+    const ada = await lovelaceToDeposit(builder, before, tokens);
     const deposit = await buildDeposit(builder, {
       state: before,
       payer: await payerOf(ownerAddress),
-      deposit: { lovelace: ada, [token.unit]: 100n * ONE_TUSDM },
+      deposit: { lovelace: ada, ...tokens },
     });
     await submit("deposit", deposit, [owner], [instance.wallet.address, ownerAddress]);
 

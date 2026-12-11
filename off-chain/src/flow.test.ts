@@ -18,7 +18,7 @@ import {
   buildUnsigned,
   decodeAccountState,
   hasBundledBlueprint,
-  lovelaceForPermissions,
+  lovelaceToDeposit,
   membersWith,
   membersWithout,
   mintRefusedAsRegistered,
@@ -277,12 +277,13 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
 
   it("takes a deposit from its owner: tUSDM, and ADA for a full list", async () => {
     const before = state();
-    const ada = (await lovelaceForPermissions(builder, before)) - before.lovelace;
+    const tokens = { [token.unit]: 100n * ONE_TUSDM };
+    const ada = await lovelaceToDeposit(builder, before, tokens);
     expect(ada).toBeGreaterThan(0n);
     const deposit = await buildDeposit(builder, {
       state: before,
       payer: payerOf(owner),
-      deposit: { lovelace: ada, [token.unit]: 100n * ONE_TUSDM },
+      deposit: { lovelace: ada, ...tokens },
     });
     expect(deposit.requiredSigners).toEqual([instance.params.owner]);
     settle(deposit, owner);

@@ -23,7 +23,7 @@ import {
 import { OneSignError } from "../errors.js";
 import type { AccountState, PermissionState } from "../state.js";
 import { MAX_BACKDATING_MS, slotStart } from "../time.js";
-import { assetsOf, subtractValue, type Value } from "../value.js";
+import { addValue, assetsOf, quantityOf, subtractValue, type Value } from "../value.js";
 import {
   buildUnsigned,
   type Payer,
@@ -86,15 +86,19 @@ export async function buildDeposit(
 }
 
 /**
- * The ADA (lovelace) the wallet needs to hold `count` permissions, with the
- * tokens it holds now: the minimum of its UTxO with a datum of that size.
- * Each permission is counted at the largest it can be. Deposit the difference
- * before adding permissions, since a spend cannot add ADA to the wallet.
+ * The ADA (lovelace) the wallet needs to hold `count` permissions: the minimum
+ * of its UTxO with a datum of that size. Each permission is counted at the
+ * largest it can be.
+ *
+ * The minimum also grows with every token the UTxO holds, so it is worked out
+ * for `value`: by default what the wallet holds now. For what a deposit has to
+ * bring, which depends on the tokens it brings too, see `lovelaceToDeposit`.
  */
 export async function lovelaceForPermissions(
   builder: TxBuilder,
   state: AccountState,
   count: number = state.instance.params.maxPermissions,
+  value: Value = state.value,
 ): Promise<bigint> {
   const largest = permissionToData({
     puller: state.instance.params.owner,
@@ -115,7 +119,32 @@ export async function lovelaceForPermissions(
     Array.from({ length: count }, () => largest),
   );
   const { params } = await builder.chain();
-  return minCoin(walletOutput(state, state.value, datum), params);
+  return minCoin(walletOutput(state, value, datum), params);
+}
+
+/**
+ * The ADA (lovelace) to add to a deposit of `deposit`, so that the wallet can
+ * hold `count` permissions once the deposit is in: 0 when it will hold enough
+ * anyway. Deposit it before adding permissions, since a spend cannot add ADA
+ * to the wallet.
+ *
+ * What the deposit brings is counted, not only what the wallet holds now: a
+ * token the wallet does not hold yet makes its UTxO larger by a policy id, a
+ * name and a quantity, and more of a token it holds can make that quantity
+ * take more bytes. Any ADA in `deposit` counts towards what is needed.
+ *
+ * @throws OneSignError INVALID_ARGUMENT for a negative quantity
+ */
+export async function lovelaceToDeposit(
+  builder: TxBuilder,
+  state: AccountState,
+  deposit: Value = {},
+  count: number = state.instance.params.maxPermissions,
+): Promise<bigint> {
+  const after = addValue(state.value, deposit);
+  const needed = await lovelaceForPermissions(builder, state, count, after);
+  const held = quantityOf(after, "lovelace");
+  return needed > held ? needed - held : 0n;
 }
 
 // ---------------------------------------------------------- add permission

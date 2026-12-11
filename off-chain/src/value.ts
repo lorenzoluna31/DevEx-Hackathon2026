@@ -34,6 +34,18 @@ export function quantityOf(value: Value, unit: string): bigint {
   return value[unit] ?? 0n;
 }
 
+/** `value` with `added` on top: what a wallet holds once a deposit is in. */
+export function addValue(value: Value, added: Value): Value {
+  const sum: Value = { ...value };
+  for (const [unit, quantity] of Object.entries(added)) {
+    if (quantity < 0n) {
+      throw new OneSignError("INVALID_ARGUMENT", `The quantity of ${unit} is negative`);
+    }
+    if (quantity > 0n) sum[unit] = quantityOf(sum, unit) + quantity;
+  }
+  return sum;
+}
+
 /**
  * `value` less `taken`. Fails when the value does not hold what is taken: a
  * wallet cannot pay out what it does not have.

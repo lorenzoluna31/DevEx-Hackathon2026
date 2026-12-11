@@ -42,7 +42,7 @@ import {
   buildUnsigned,
   chainTime,
   fetchAccountState,
-  lovelaceForPermissions,
+  lovelaceToDeposit,
   NEVER_CHARGED,
   type NewPermission,
   ONE_TUSDM,
@@ -612,11 +612,12 @@ function chargeParts(charge: Charge): PartEntry[] {
     // 100 tUSDM in each wallet, with the ADA a full list of permissions needs.
     const deposit = async (owner: Actor, instance: AccountInstance): Promise<void> => {
       const state = await read(instance);
-      const ada = (await lovelaceForPermissions(builder, state)) - state.lovelace;
+      const tokens = { [token.unit]: 100n * ONE_TUSDM };
+      const ada = await lovelaceToDeposit(builder, state, tokens);
       const tx = await buildDeposit(builder, {
         state,
         payer: await payerOf(owner.address),
-        deposit: { lovelace: ada + SPARE_LOVELACE, [token.unit]: 100n * ONE_TUSDM },
+        deposit: { lovelace: ada + SPARE_LOVELACE, ...tokens },
       });
       await land(tx, [owner.wallet], [instance.wallet.address, owner.address]);
     };
