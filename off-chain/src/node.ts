@@ -12,9 +12,7 @@ import {
 
 import type { AccountParams } from "./account.js";
 import { demeterUrl, type Network, NETWORK_IDS } from "./network.js";
-import { signAndSubmit } from "./sign.js";
-import type { Payer, UnsignedTx } from "./tx/common.js";
-import { waitForTx } from "./wait.js";
+import type { Payer } from "./tx/common.js";
 
 // Node-only helpers: reading configuration from the environment, wiring up a
 // provider, a transaction builder and mnemonic wallets, and keeping the
@@ -216,22 +214,6 @@ export async function createWallet(
  */
 export async function payerOf(builder: TxBuilder, wallet: MeshWallet): Promise<Payer> {
   return builder.readPayer(await wallet.getChangeAddress());
-}
-
-/**
- * Sign a transaction with the given wallets, submit it, and wait until it is
- * on chain and each of `addresses` lists its outputs. Returns the tx hash.
- */
-export async function signSubmitAndWait(
-  provider: ChainProvider,
-  tx: UnsignedTx,
-  signers: MeshWallet | MeshWallet[],
-  addresses: string[] = [],
-): Promise<string> {
-  const txHash = await signAndSubmit(tx, signers);
-  await waitForTx(provider, txHash);
-  for (const address of addresses) await waitForTx(provider, txHash, address);
-  return txHash;
 }
 
 /**

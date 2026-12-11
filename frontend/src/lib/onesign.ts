@@ -77,11 +77,11 @@ export function openChain(reader: ChainReader): Chain {
 const blindBuilders = new WeakMap<Chain, TxBuilder>();
 
 /**
- * A builder that runs no script: what it builds, the node judges. Every
- * redeemer has to state its execution units, which are taken unchecked. It is
- * what the security view sends its attacks with, as the battery of attacks on
- * the devnet does: the ordinary builder would refuse them before the node
- * could.
+ * A builder that runs no script: what it builds is left for the node to
+ * accept or refuse. Every redeemer has to state its execution units, which
+ * are taken unchecked. It is what the security view sends its attacks with,
+ * as the battery of attacks on the devnet does: the ordinary builder would
+ * refuse them before the node could.
  */
 export function blindBuilder(chain: Chain): TxBuilder {
   let blind = blindBuilders.get(chain);

@@ -280,7 +280,7 @@ function chargeParts(charge: Charge): PartEntry[] {
   const rows: Row[] = [];
 
   let builder: TxBuilder;
-  /** Builds without running the scripts: what it makes, the node judges. */
+  /** Builds without running the scripts: the node accepts or refuses what it makes. */
   let blind: TxBuilder;
 
   let ownerA: Actor;
