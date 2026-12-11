@@ -121,13 +121,13 @@ while it ran, the rest from the app as it opens.
 
 | | |
 |---|---|
-| ![The merchant's view: a permission that can be charged now](screenshots/merchant.webp) The merchant's view: a period that can be charged | ![A charge being confirmed, with its hash](screenshots/charge-confirming.webp) "Confirming…", with the hash, until the charge is in a block |
-| ![The stepper of a subscription, waiting for the delay](screenshots/subscribe-stepper.webp) Subscribing: two steps done, the delay counting down | ![The revocation: the permission is gone after the first transaction](screenshots/revoke.webp) Revoking: the permission dies with the first transaction |
-| ![Three attacks refused by the node](screenshots/security-cheat.webp) Try to cheat: three attacks sent to preprod, each refused by `pull_permissions` | ![The wallet view after the whole flow](screenshots/wallet-after.webp) An account after the whole flow of the browser test |
-| ![The wallet view with the demo account](screenshots/wallet.webp) My wallet, with the demo account | ![The same view in English](screenshots/wallet-en.webp) The same, in English |
-| ![The wallet view without an account](screenshots/wallet-no-account.webp) Without an account | ![The wallet view on a phone](screenshots/wallet-mobile.webp) On a phone |
+| ![The merchant's view: a permission that can be charged now](../docs/screenshots/merchant.webp) The merchant's view: a period that can be charged | ![A charge being confirmed, with its hash](../docs/screenshots/charge-confirming.webp) "Confirming…", with the hash, until the charge is in a block |
+| ![The stepper of a subscription, waiting for the delay](../docs/screenshots/subscribe-stepper.webp) Subscribing: two steps done, the delay counting down | ![The revocation: the permission is gone after the first transaction](../docs/screenshots/revoke.webp) Revoking: the permission dies with the first transaction |
+| ![Three attacks refused by the node](../docs/screenshots/security-cheat.webp) Try to cheat: three attacks sent to preprod, each refused by `pull_permissions` | ![The wallet view after the whole flow](../docs/screenshots/wallet-after.webp) An account after the whole flow of the browser test |
+| ![The wallet view with the demo account](../docs/screenshots/wallet.webp) My wallet, with the demo account | ![The same view in English](../docs/screenshots/wallet-en.webp) The same, in English |
+| ![The wallet view without an account](../docs/screenshots/wallet-no-account.webp) Without an account | ![The wallet view on a phone](../docs/screenshots/wallet-mobile.webp) On a phone |
 
-The whole security view is in [`screenshots/security.webp`](screenshots/security.webp).
+The whole security view is in [`docs/screenshots/security.webp`](../docs/screenshots/security.webp).
 
 ## How it is put together
 
