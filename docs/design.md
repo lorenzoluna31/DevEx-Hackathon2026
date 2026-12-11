@@ -9,14 +9,16 @@ v0.2.0 forces a change. Every deviation there is approved: where a deviation
 and sections 1–8 disagree, the deviation is the rule. Section 10 lists the
 known limitations. Section 11 records what was checked in the library and
 where. Section 12 describes the off-chain code as built, with what its
-transactions cost.
+transactions cost, and the account deployed on preprod.
 
 Status: `pull_permissions` and `owner_deposit` are implemented and unit-tested
 in `on-chain/` (section 3.6). The off-chain builders are implemented in
 `off-chain/`, and the happy path runs end to end on a local devnet, next to
 the compiled Smart Wallet and Settings (section 12). So does the battery of
 attacks, each one submitted to the node and refused: [security.md](security.md)
-lists them. The preprod deployment and the frontend come next.
+lists them. One account is deployed on preprod, recorded in
+`deployments/preprod.json` and checked against the source by
+`just verify-deployment` (section 12.7). The frontend comes next.
 
 ## 1. Security rationale
 
@@ -956,9 +958,102 @@ builders: `account-create`, `mint-tusdm`, `deposit`, `subscribe`, `pull`,
 `MNEMONIC_TEAM`, the key of the tUSDM policy), which is not committed, and
 keep the account's parameters in `off-chain/account.json`.
 
-Two more recipes look after those four wallets. `wallets` makes a test-only
+`subscribe` takes an optional start for period 0 of the plan: a number of
+milliseconds from now, or a time. By default period 0 starts with the
+permission. That suits a devnet, where the apply follows in seconds, and not
+a public network: the merchant can charge only after the apply, which comes
+after the proposal's validity (two minutes there) and the delay, so a period
+of a few minutes that started with the permission is over, or nearly, before
+its first charge.
+
+Three more recipes look after those four wallets. `wallets` makes a test-only
 mnemonic for every role that has none, writes it to `off-chain/.env` once
 `git check-ignore` has confirmed that git ignores the file, and prints the
 address of each wallet, never a mnemonic. `balances` shows the ADA and the
 tUSDM each one holds on preprod, read through Demeter with the
-`DEMETER_API_KEY` of the same file.
+`DEMETER_API_KEY` of the same file. `send-ada` pays ADA from one of them to
+another: the preprod faucet funds one address a day, so the wallet it funded
+funds the others.
+
+`record-deployment` and `verify-deployment` write and check the record of an
+account on a public network ([section 12.7](#127-deployment-on-preprod)).
+
+### 12.7 Deployment on preprod
+
+One account is deployed on preprod, for the demo of
+[section 5](#5-demo-preprod-three-team-wallets-user-a-merchant-b-merchant-c).
+It was made on 11 December 2026 with the development CLI, signing with the
+four test wallets, and left where step 3 of the demo ends: merchant B has
+charged period 0 of its plan and the wallet holds 80 tUSDM. Nothing was
+revoked, and merchant C has no permission yet.
+
+| Parameter | Value |
+|---|---|
+| `apply_delay` | 60,000 ms |
+| `min_period_ms` | 60,000 |
+| `max_permissions` | 3 |
+| Merchant B's plan | 20 tUSDM every 300,000 ms (5 minutes), with no end; period 0 started on 11 December 2026 at 03:10:00 UTC |
+
+**There is no single protocol address.** `pull_permissions` and
+`owner_deposit` take the wallet's credential and the owner's key as
+parameters ([section 3.1](#31-parameters-one-instance-is-compiled-per-wallet)),
+and the Smart Wallet and its Settings are each made unique by a seed UTxO, as
+the library designs them. Every account therefore has its own four script
+hashes and its own addresses: what is deployed is an account, not a contract
+that all users share.
+
+**The record.** `deployments/preprod.json` holds the six parameters of the
+account, the hash and the reward address of its `pull_permissions` and
+`owner_deposit`, the address and the NFT of its wallet and of its Settings,
+the tUSDM policy with the key hash that signs it, the permission as it was
+added, and the hash of each transaction with a link to an explorer. It also
+holds the hash of each validator as the blueprint states it, before any
+parameter, and the compiler that made the blueprint.
+`just record-deployment` (in `off-chain/`) writes it from
+`off-chain/account.json`, after reading the account and each transaction
+from the chain. It holds public chain data only.
+
+**The check.** `just verify-deployment` builds the validators, applies the
+recorded parameters to the blueprint, and compares every script hash, policy
+and address with the recorded ones (`checkDeployment`). Once the
+dependencies are installed it uses no network, and it needs no key and no
+mnemonic, so anyone with the repository can run it, and then look the same
+values up on an explorer. It fails when a validator or a parameter is not
+the one the account was made from: after a change to a validator, the
+account has to be deployed again. It was tried both ways on 11 December
+2026: with IP networking denied by a sandbox it passes, and with one constant
+of `pull_permissions` changed it fails on that validator's hashes alone. The
+same source can compile to other bytes under another version of Aiken
+(`on-chain/aiken.toml` names v1.1.24), so on a failure the check names both
+compilers when they differ.
+
+**What the transactions cost there.** Sizes and fees as the chain records
+them, read back through Demeter. Preprod was at protocol version 11, with the
+limits of the devnet except for memory (17,500,000 units for a transaction):
+
+| Transaction | Bytes | Fee (ADA) |
+|---|---|---|
+| Mint tUSDM for one recipient | 408 to 414 | 0.173641 |
+| Create account 1/2: launch the Settings | 3,254 | 0.308629 |
+| Create account 2/2: mint the wallet | 13,661 | 0.800779 |
+| Deposit (100 tUSDM and 3.01257 ADA) | 8,513 | 0.579073 |
+| Add a permission | 12,161 | 0.763817 |
+| Propose members | 3,431 | 0.317461 |
+| Apply members | 3,377 | 0.313626 |
+| Charge (`Pull`) | 12,230 | 0.778000 |
+
+The charge used 1,033,672 memory units and 344,123,126 CPU steps, as on the
+devnet ([section 12.4](#124-what-the-transactions-cost)).
+
+**Time on a public network.** A transaction was in a block and indexed 20
+to 60 seconds after it was submitted. Subscribing took about four minutes:
+the permission was in a block at 03:00:01 UTC and the proposal at 03:00:28;
+the proposal could be applied from 03:03:11 (its two minutes of validity,
+then the delay of one), and the apply was in a block at 03:03:42. A
+five-minute period that had started with the permission would have had about
+a minute left by then, too little for a charge to be built and land. So the
+plan was given a start, 03:10:00 UTC, on a round five minutes: its periods
+open at :00, :05, :10 and so on, which is also easier to follow in a live
+demo. The charge of period 0 was in a block at 03:10:16. A dApp should do the
+same and start a plan when the merchant can first charge it, not when the
+user signs.

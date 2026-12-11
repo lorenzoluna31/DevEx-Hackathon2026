@@ -67,6 +67,7 @@ Every operation is a function that builds an **unsigned** transaction from data:
 | `sign.ts` | Signing and submitting an unsigned transaction |
 | `node.ts`, `cli.ts` | Node only: environment, provider, mnemonic wallets, and the development CLI |
 | `wallets.ts` | Node only: the test wallets of the CLI, their mnemonics in `off-chain/.env` and their balances |
+| `deployment.ts` | The record of an account deployed on a public network, and the check that the blueprint and its parameters give the same hashes |
 | `testing/` | Test support: fixtures, an in-memory chain, devnet helpers |
 
 `just test-off-chain` first type-checks everything under `src/`, the tests included (`tsconfig.test.json`; on its own: `npm run typecheck`), and a type error fails it before any test runs. The build leaves the tests out, and vitest does not check types.
@@ -111,11 +112,42 @@ Wallets without funds are topped up from the devnet's faucet. `just --list` desc
 
 `just wallets` makes the four wallets the CLI signs with (the user, merchant B, merchant C and the team key of the tUSDM policy). A role without a mnemonic in `off-chain/.env` gets a new one; the ones that are there are kept. The file is ignored by git, and the recipe checks that with `git check-ignore` before it writes: it prints the address of each wallet and never a mnemonic. The addresses are the same on preprod and on a devnet.
 
-On preprod there is no faucet to call: fund each address from the [Cardano testnet faucet](https://docs.cardano.org/cardano-testnets/tools/faucet), put a [Demeter](https://demeter.run) key for preprod in `off-chain/.env` as `DEMETER_API_KEY`, and check what arrived:
+On preprod there is no faucet to call: fund an address from the [Cardano testnet faucet](https://docs.cardano.org/cardano-testnets/tools/faucet), put a [Demeter](https://demeter.run) key for preprod in `off-chain/.env` as `DEMETER_API_KEY`, and check what arrived:
 
 ```bash
 just balances                     # ADA and tUSDM of the four wallets, on preprod
 ```
+
+The faucet funds one address a day, so the wallet it funded funds the others:
+
+```bash
+just send-ada user merchantB 1000 # a plain payment, signed by the user's wallet
+```
+
+### Deploy an account on preprod
+
+With no devnet running (`INDEXER_URL` empty in `.env`), the same recipes go to preprod through Demeter. The account of [the README](../README.md#deployed-on-preprod) was made with these, from `off-chain/`:
+
+```bash
+just mint-tusdm 1000 user
+just mint-tusdm 100 merchantB
+just mint-tusdm 100 merchantC
+just account-create 60000 60000 3                      # 60 s apply delay, 60 s minimum period, 3 permissions
+just deposit 100                                       # 100 tUSDM, plus the ADA a full list needs
+just subscribe b 20 300000 2026-12-11T03:10:00Z        # 20 tUSDM every 5 minutes, period 0 from 03:10 UTC
+just pull b                                            # merchant B charges period 0
+just status
+```
+
+A transaction takes 20 to 60 seconds to reach a block there, and `subscribe` about four minutes: the proposal that makes the merchant a member is valid for two minutes, and the apply has to wait for that and for the delay. That is why period 0 is given a start: a five-minute period that began with the permission would be over, or nearly, before the merchant could charge it.
+
+`record-deployment` then writes `deployments/preprod.json`: the account's parameters, every script hash and address that follows from them, its permissions, and the transactions named, each as `<step>=<hash>`. It reads the chain first, so the account and each transaction must be there.
+
+```bash
+just record-deployment launch-settings=<hash> mint-wallet=<hash> deposit=<hash>
+```
+
+`just verify-deployment`, from the project root, checks that record without a network: it builds the validators, applies the recorded parameters, and compares every script hash, policy and address with the recorded ones. After a change to a validator it fails until the account is deployed again, since the scripts on chain are then no longer the ones the source gives.
 
 ## contracts-library (beta)
 

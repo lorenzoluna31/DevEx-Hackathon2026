@@ -1,0 +1,113 @@
+{
+  "network": "preprod",
+  "blueprint": {
+    "compiler": "Aiken v1.1.24+unknown",
+    "pullPermissions": "401cc39b20d25bb223addde6aea79bf920a0949b772ad00be7a5dd65",
+    "ownerDeposit": "16bdf16ec0611e618fbb0ed5c02dcb6d84af14fe1ad8d3d21f6e687f"
+  },
+  "parameters": {
+    "owner": "f4495c36dc155afb17766c890734d72d5e946a1a7073a18e8410c6fd",
+    "settingsSeed": {
+      "txHash": "193583c5e013da0d255fca989f2693a1919cdf0e758cf10c60c0957464f79386",
+      "outputIndex": 1
+    },
+    "applyDelayMs": 60000,
+    "walletSeed": {
+      "txHash": "21505ee5950ac92509327ec5cbd6396994946aeab0f854db01e8e6e663e23d34",
+      "outputIndex": 1
+    },
+    "minPeriodMs": 60000,
+    "maxPermissions": 3
+  },
+  "scripts": {
+    "pullPermissions": {
+      "scriptHash": "3499b4a74f0452539c44d766e000b909ba749460bd3f592435063950",
+      "rewardAddress": "stake_test17q6fnd98fuz9y5uugntkdcqqhyym5ay5vz7n7kfyx5rrj5q4x2707"
+    },
+    "ownerDeposit": {
+      "scriptHash": "38ed60d561e815c4342e87a063586c5862b28b2e72ee63f90786285d",
+      "rewardAddress": "stake_test17quw6cx4v85pt3p596r6qc6cd3vx9v5t9eewucleq7rzshgtueygm"
+    }
+  },
+  "wallet": {
+    "address": "addr_test1wrk9tdq5zv2ykfyhpdekmfv8z5h2szug8crmmhxke8xyr0sprkl55",
+    "policyId": "ec55b41413144b24970b736da587152ea80b883e07bddcd6c9cc41be",
+    "tokenName": "4f6e655369676e"
+  },
+  "settings": {
+    "address": "addr_test1wzzzway4v6fc5pt2xvkcq0qm8jzna7c3p7wdjcfmf5e4kuq5gqmcq",
+    "policyId": "8427749566938a056a332d803c1b3c853efb110f9cd9613b4d335b70",
+    "tokenName": "73657474696e6773"
+  },
+  "tusdm": {
+    "teamKeyHash": "0741151db3c50c02ed3f228319c34724510e47683868b52d0ef1a51c",
+    "policyId": "daaa0a6cd66f8284863bb404e5a07599dc08b6df85a8cdf441f6c246",
+    "assetName": "745553444d"
+  },
+  "permissions": [
+    {
+      "puller": "7bc99ed4079fbd5a47c773b5229f5502644721459a0b207aa67e07f6",
+      "payee": "addr_test1qpaun8k5q70m6kj8caem2g5l25pxg3epgkdqkgr65elq0anpl638lfwc45ckjlwtmw8a5ak3m3pmmtv0krr5rlqr3xdsy99sld",
+      "asset": {
+        "policyId": "daaa0a6cd66f8284863bb404e5a07599dc08b6df85a8cdf441f6c246",
+        "assetName": "745553444d"
+      },
+      "amount": "20000000",
+      "periodMs": 300000,
+      "start": 1796958600000,
+      "end": null
+    }
+  ],
+  "transactions": [
+    {
+      "step": "mint-tusdm-user",
+      "txHash": "b55e6e0e816fe32ccf6f9c551b488a130da2fd288fb6b3d560f908d32285cfb3",
+      "explorer": "https://preprod.cexplorer.io/tx/b55e6e0e816fe32ccf6f9c551b488a130da2fd288fb6b3d560f908d32285cfb3"
+    },
+    {
+      "step": "mint-tusdm-merchant-b",
+      "txHash": "6928092f9a52c844174c21b48dac6663818dfef6a42535fe67296779f662cb45",
+      "explorer": "https://preprod.cexplorer.io/tx/6928092f9a52c844174c21b48dac6663818dfef6a42535fe67296779f662cb45"
+    },
+    {
+      "step": "mint-tusdm-merchant-c",
+      "txHash": "79386b61d0c244420c6f415c9dd0b5149ea99a3601b39626eacf6481d42b8663",
+      "explorer": "https://preprod.cexplorer.io/tx/79386b61d0c244420c6f415c9dd0b5149ea99a3601b39626eacf6481d42b8663"
+    },
+    {
+      "step": "launch-settings",
+      "txHash": "21505ee5950ac92509327ec5cbd6396994946aeab0f854db01e8e6e663e23d34",
+      "explorer": "https://preprod.cexplorer.io/tx/21505ee5950ac92509327ec5cbd6396994946aeab0f854db01e8e6e663e23d34"
+    },
+    {
+      "step": "mint-wallet",
+      "txHash": "1b36dec6e2bca5b4235ae56e0cd9dc84f521450830597c0db079f13ff2a148e5",
+      "explorer": "https://preprod.cexplorer.io/tx/1b36dec6e2bca5b4235ae56e0cd9dc84f521450830597c0db079f13ff2a148e5"
+    },
+    {
+      "step": "deposit",
+      "txHash": "f9e92afc1b39923b549a19223351e107c81153fce8b32fd860f1e42b01ddf3c3",
+      "explorer": "https://preprod.cexplorer.io/tx/f9e92afc1b39923b549a19223351e107c81153fce8b32fd860f1e42b01ddf3c3"
+    },
+    {
+      "step": "add-permission",
+      "txHash": "66a74e1458cda43634ea09e641fe95eee2b9d5a09270eb80c2461226ab678803",
+      "explorer": "https://preprod.cexplorer.io/tx/66a74e1458cda43634ea09e641fe95eee2b9d5a09270eb80c2461226ab678803"
+    },
+    {
+      "step": "propose-members",
+      "txHash": "df8c662f8be14387313a1d19d0821e58561c0d17d5ad0cdcde0c1d13df9a9a9c",
+      "explorer": "https://preprod.cexplorer.io/tx/df8c662f8be14387313a1d19d0821e58561c0d17d5ad0cdcde0c1d13df9a9a9c"
+    },
+    {
+      "step": "apply-members",
+      "txHash": "68567ba40ff91c9df4c2edc97929d2a5bf2a0bdb2590e317d65d8e0384b0c744",
+      "explorer": "https://preprod.cexplorer.io/tx/68567ba40ff91c9df4c2edc97929d2a5bf2a0bdb2590e317d65d8e0384b0c744"
+    },
+    {
+      "step": "pull-period-0",
+      "txHash": "b4228e51cbdfd4b33ba158ee964ef5d8d4a3f6cefa59c279f1cf26096b60af3a",
+      "explorer": "https://preprod.cexplorer.io/tx/b4228e51cbdfd4b33ba158ee964ef5d8d4a3f6cefa59c279f1cf26096b60af3a"
+    }
+  ]
+}
