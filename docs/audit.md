@@ -16,7 +16,7 @@ An independent review of OneSign as it stands at the tag `v1.1-hackathon`: the t
 
 **Versions.** Aiken v1.1.24; `aiken-lang/stdlib` v4.0.0; `input-output-hk/contracts-library-aiken` v0.2.0; `aiken-lang/fuzz` v3.0.0; `@contracts-library/meshjs` 0.2.0; `@meshsdk/core` 2.0.1; Node 24.22; Vitest 2.1.9 (off-chain) and 5.1.2 (frontend); Vite 8.4.2.
 
-**Method.** One auditor per area: A, the validators and the library under them; B, the off-chain code; C, the frontend; D, the repository and the supply chain. A fifth read the battery of attacks against security.md. Every finding was then handed to a second reviewer whose task was to refute it with the code; what this report states is what survived, with the severity the two readings support. Proofs of concept are regression tests: files named `audit_…`, which pass while the protection they test holds. Where an attack or a fault works, no failing test was committed; the finding gives its reproduction instead.
+**Method.** One auditor per area: A, the validators and the library under them; B, the off-chain code; C, the frontend; D, the repository and the supply chain. A fifth read the battery of attacks against security.md. Every finding was then handed to a second reviewer whose task was to refute it with the code; what this report states is what survived, with the severity the two readings support. Three informational notes were read once only: OS-31, OS-32, and the second paragraph of OS-14. Proofs of concept are regression tests: files named `audit_…`, which pass while the protection they test holds. Where an attack or a fault works, no failing test was committed; the finding gives its reproduction instead.
 
 **Severity.**
 
