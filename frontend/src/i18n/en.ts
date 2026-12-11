@@ -1,0 +1,517 @@
+import type { DurationPart, DurationUnit } from "@/lib/format";
+
+import type { Messages } from "./es";
+
+// Every word the app shows, in English. The keys are those of `es.ts`.
+
+const UNITS: Record<DurationUnit, [one: string, many: string]> = {
+  week: ["week", "weeks"],
+  day: ["day", "days"],
+  hour: ["h", "h"],
+  minute: ["min", "min"],
+  second: ["s", "s"],
+};
+
+const duration = (parts: readonly DurationPart[]) =>
+  parts.map(({ count, unit }) => `${count} ${UNITS[unit][count === 1 ? 0 : 1]}`).join(" ");
+
+export const en: Messages = {
+  locale: "en-US",
+
+  common: {
+    appName: "OneSign",
+    availableIn6b: "Available in 6b",
+    close: "Close",
+    cancel: "Cancel",
+    retry: "Try again",
+    loading: "Loading…",
+    refresh: "Refresh",
+    merchant: (shortKey: string) => `Merchant ${shortKey}`,
+    period: (number: number) => `Period ${number}`,
+    viewInExplorer: "View in explorer",
+  },
+
+  format: {
+    duration,
+    every: (parts: readonly DurationPart[]) => `every ${duration(parts)}`,
+    ago: (parts: readonly DurationPart[]) => `${duration(parts)} ago`,
+    justNow: "just now",
+  },
+
+  nav: {
+    label: "Sections",
+    wallet: "My wallet",
+    merchant: "Merchant",
+    security: "Security",
+    playground: "Playground",
+  },
+
+  header: {
+    language: "Language",
+    connect: "Connect wallet",
+    network: {
+      live: "Preprod · Live",
+      connecting: "Preprod · Connecting",
+      offline: "Preprod · Offline",
+      unconfigured: "Preprod · No provider",
+    },
+    block: (height: string) => `Latest block: ${height}`,
+  },
+
+  wallet: {
+    title: "Connect wallet",
+    intro:
+      "Pick a wallet installed in this browser. OneSign reads your address and your balance; this version does not sign anything yet.",
+    none: "No wallet was found in this browser. Install Lace, Eternl or Nami, switch it to preprod and look again.",
+    rescan: "Look again",
+    connecting: (name: string) => `Approve the connection in ${name}…`,
+    connected: (name: string) => `Wallet connected: ${name}`,
+    disconnected: "Wallet disconnected",
+    wrongNetwork: "That wallet is on mainnet. Switch it to preprod and connect it again.",
+    menu: "Connected wallet",
+    copyAddress: "Copy address",
+    addressCopied: "Address copied",
+    copyFailed: "Could not copy. Select the text and copy it by hand.",
+    disconnect: "Disconnect",
+    balance: "Balance",
+  },
+
+  setup: {
+    providerTitle: "The chain reader is not set up",
+    missingKey:
+      "Copy frontend/.env.example to frontend/.env, fill in VITE_PROVIDER_API_KEY with a preprod key and restart npm run dev.",
+    unknownProvider: (value: string) =>
+      `VITE_PROVIDER says "${value}". The providers this app knows are demeter and blockfrost.`,
+    wrongNetwork:
+      "The Blockfrost key is not for preprod: a preprod project id starts with \"preprod\".",
+    blueprintTitle: "This build has no validators",
+    blueprintBody:
+      "Without the on-chain blueprint the addresses of an account cannot be derived. Run just build at the root of the repository and reload the page.",
+  },
+
+  noAccount: {
+    title: "You do not have a OneSign account yet",
+    pitch:
+      "OneSign is direct debit for Cardano: you let a merchant charge you up to an amount each period, and you revoke it with one signature.",
+    create: "Create account",
+    haveOne: "Already have an account?",
+    saved: "Accounts you already loaded in this browser",
+    paste: "Paste the account's data",
+  },
+
+  accountForm: {
+    label: "Account data",
+    placeholder: '{ "owner": "…", "settingsSeed": { … }, "walletSeed": { … }, … }',
+    help: "The account's parameters as JSON, or the whole of deployments/preprod.json. They are public chain data: no key is in them.",
+    submit: "Read account",
+    saved: "Account loaded",
+    problems: {
+      notJson: "That is not JSON. Paste the whole file, from the first brace to the last.",
+      notAnAccount:
+        "The parameters of an account are missing: owner, settingsSeed, walletSeed, applyDelayMs, minPeriodMs and maxPermissions.",
+      wrongNetwork: "That record is for another network. This app reads preprod.",
+      addressMismatch:
+        "The record's address is not the one its parameters give with this build's validators. The record was made from other validators.",
+      invalidParameters: "The account's parameters are not valid.",
+      blueprintMissing:
+        "This build has no validators, so the account cannot be derived. Run just build and reload.",
+    },
+  },
+
+  createAccount: {
+    title: "Create your OneSign account",
+    intro: "Two transactions, both signed by you. Neither gives anyone a permission.",
+    steps: {
+      settings: {
+        title: "Create the settings",
+        body: "Launches your account's Settings: the list of who may sign a spend, which starts with you alone.",
+      },
+      wallet: {
+        title: "Create the Smart Wallet",
+        body: "Creates your wallet with its two rules: pull_permissions decides who charges, how much and when; owner_deposit lets only you deposit.",
+      },
+    },
+    after: "Then you deposit tUSDM and ADA, and you can subscribe to a plan.",
+    submit: "Create account",
+  },
+
+  account: {
+    label: "OneSign account",
+    active: "Active",
+    address: "Smart Wallet",
+    copyAddress: "Copy the Smart Wallet address",
+    forget: "Use another account",
+    notFoundTitle: "That account is not on preprod",
+    notFoundBody:
+      "The chain was read and no Smart Wallet has these parameters. The account may belong to another network, or it was closed.",
+    errorTitle: "The account could not be read",
+    stale: "The refresh failed. This is the last reading.",
+  },
+
+  balance: {
+    title: "Total balance",
+    ada: "ADA in the account",
+    permissions: "Permissions",
+    permissionsOf: (count: number, max: number) => `${count} of ${max}`,
+    deposit: "Deposit",
+    pay: "Pay someone",
+    updated: (ago: string) => `Updated ${ago}`,
+  },
+
+  deposit: {
+    title: "Deposit into your account",
+    amount: "Amount in tUSDM",
+    ada: "ADA for the account (optional)",
+    help: "Only you can deposit: owner_deposit requires your signature.",
+    submit: "Deposit",
+  },
+
+  pay: {
+    title: "Pay someone",
+    recipient: "Recipient address",
+    amount: "Amount in tUSDM",
+    help: "It leaves your account with your signature. The permissions do not change.",
+    submit: "Pay",
+    available: (amount: string) => `Your account holds ${amount} tUSDM.`,
+    notAnAmount: "Type an amount, for example 12.5.",
+    tooMuch: "That is more than the account holds.",
+    notAnAddress: "That does not look like a Cardano address.",
+  },
+
+  permissions: {
+    title: "Charge permissions",
+    empty: "Nobody can charge you yet. When you subscribe to a plan, its permission shows up here.",
+    amountEvery: (amount: string, every: string) => `${amount} ${every}`,
+    nextCharge: "Next charge",
+    lastCharge: "Last charge",
+    status: {
+      chargeable: "The merchant can charge now",
+      closesIn: (countdown: string) => `The period closes in ${countdown}`,
+      opensIn: (countdown: string) => `In ${countdown}`,
+      startsIn: (countdown: string) => `Starts in ${countdown}`,
+      ended: "The permission has ended",
+      notMember: "Cannot charge yet",
+      notMemberHint: "The change of members has to be applied",
+    },
+    lastNever: "Not charged yet",
+    revoke: "Revoke",
+    badges: {
+      active: "Active",
+      charged: "Charged",
+      pending: "Pending",
+      ended: "Ended",
+      revoked: "Revoked",
+    },
+    pending: {
+      title: "A change of members is pending",
+      adds: (name: string) => `${name} will be able to charge once it is applied.`,
+      removes: (name: string) => `${name} stops being a member once it is applied.`,
+      appliesIn: (countdown: string) => `Can be applied in ${countdown}`,
+      ready: "Ready to apply",
+      apply: "Apply",
+    },
+  },
+
+  revoke: {
+    title: (name: string) => `Revoke the permission of ${name}`,
+    body: (name: string) =>
+      `With your signature, ${name} can no longer charge you, at once. Then its removal from your account's members is proposed.`,
+    steps: {
+      revoke: {
+        title: "Revoke the permission",
+        body: "It holds from the block it lands in. No money moves.",
+      },
+      propose: {
+        title: "Propose the change of members",
+        body: "Proposes the list of members without the merchant.",
+      },
+      wait: (delay: string) => ({
+        title: `Wait ${delay}`,
+        body: "It is your account's safety delay.",
+      }),
+      apply: {
+        title: "Apply the change",
+        body: "The merchant stops being a member of your account.",
+      },
+    },
+    submit: "Revoke",
+  },
+
+  plans: {
+    title: "Available plans",
+    subscribe: "Subscribe",
+    subscribed: "Active",
+    merchant: "Merchant",
+    payee: "Paid to",
+    needAccount: "You need a OneSign account to subscribe.",
+  },
+
+  subscribe: {
+    title: (name: string) => `Subscribe to ${name}`,
+    summary: (amount: string, every: string) =>
+      `${amount} ${every}. The merchant charges by itself, up to that amount each period, and you revoke it whenever you want.`,
+    steps: {
+      addPermission: {
+        title: "Give the permission",
+        body: "AddPermission adds the permission to your account. No money moves.",
+      },
+      propose: {
+        title: "Propose the merchant as a member",
+        body: "propose asks to add the merchant's key to your account's members.",
+      },
+      wait: (delay: string) => ({
+        title: `Wait ${delay}`,
+        body: "It is your account's safety delay. Until it passes, the merchant cannot charge.",
+      }),
+      apply: {
+        title: "Apply the change",
+        body: "apply makes the merchant a member. From here on it can charge the current period.",
+      },
+    },
+    submit: "Start",
+  },
+
+  stepper: {
+    done: "Done",
+    active: "In progress",
+    pending: "Pending",
+    failed: "Failed",
+  },
+
+  history: {
+    title: "History",
+    empty: "This account has no transactions yet.",
+    latest: (count: number) => `Showing the latest ${count} transactions.`,
+    error: "The history could not be read.",
+    openTx: "View the transaction in the explorer",
+    kinds: {
+      created: "Account created",
+      deposit: "Deposit",
+      charge: (name: string) => `Charge by ${name}`,
+      payment: "Payment",
+      paymentTo: (address: string) => `Payment to ${address}`,
+      permissionAdded: (name: string) => `Permission for ${name}`,
+      permissionRevoked: (name: string) => `Permission of ${name} revoked`,
+      other: "Account transaction",
+    },
+  },
+
+  chart: {
+    title: "Charges per period",
+    subtitle: (name: string) => `${name}: what was charged against the permission's limit`,
+    charged: "Charged",
+    limit: "Limit",
+    empty: "Once a merchant holds a permission, every period and what it charged shows up here.",
+    choose: "Permission",
+    period: "Period",
+    summary: (charged: string, limit: string, symbol: string) =>
+      `Charged ${charged} of a possible ${limit} ${symbol}`,
+  },
+
+  merchant: {
+    customer: {
+      title: "Customer",
+      label: "The customer's Smart Wallet",
+      choose: "Pick an account",
+      pasteLabel: "Address or account data",
+      pastePlaceholder: "addr_test1…  or the account's JSON",
+      help: "Paste the address of a customer you already loaded, or the public data of their account.",
+      submit: "Read account",
+      unknownAddress:
+        "The data of that account is not here. Ask the customer for their account's parameters and paste them.",
+      empty: "Pick or paste a customer's account to see your permission.",
+      remove: "Remove this account from the list",
+    },
+    permission: {
+      title: "Your permission",
+      all: "Permissions of this account",
+      connect: "Connect the merchant's wallet to see your permission and charge it.",
+      none: "This wallet holds no permission on this account.",
+      noneAtAll: "This account has not given anyone a permission yet.",
+      payee: "Paid to",
+      balance: "Account balance",
+      chargeableNow: "Chargeable now",
+      closesIn: (countdown: string) => `Closes in ${countdown}`,
+      nextIn: (countdown: string) => `Next in ${countdown}`,
+      charge: (amount: string) => `Charge ${amount}`,
+    },
+    reasons: {
+      connect: "Connect the merchant's wallet.",
+      notMember:
+        "You are not a member of this account yet: the customer has to apply the change of members.",
+      insufficient: (held: string) =>
+        `The account cannot cover this charge: it holds ${held}.`,
+    },
+    charges: {
+      title: "Charges made",
+      empty: "This permission has not been charged yet.",
+    },
+  },
+
+  security: {
+    intro: {
+      title: "What protects a wallet",
+      body: "The money never leaves the payer's Smart Wallet until the moment it is charged. A merchant holds a permission, not the money: once per period it may move one capped amount of one token to one address. Three layers check every transaction, and each of them refuses on its own.",
+      cast: "In the examples, A is the one who pays, B and C are merchants and D has nothing to do with the wallet.",
+    },
+    layers: {
+      ours: {
+        name: "pull_permissions and owner_deposit",
+        owner: "This project's",
+        body: "Who may move how much, when and where to, and how the list of permissions may change.",
+      },
+      library: {
+        name: "Smart Wallet and Settings",
+        owner: "IOG's ContractsLibrary v0.2.0",
+        body: "That a member of the wallet signed, and that every delegated script was run.",
+      },
+      ledger: {
+        name: "The ledger",
+        owner: "Cardano",
+        body: "Signatures, the validity interval against the current slot, and that every input exists and is spent once.",
+      },
+    },
+    attacksTitle: "Attacks tried against a node",
+    attacksNote:
+      "Each one is a whole transaction, signed and submitted to a devnet. The node refuses it and says who did.",
+    attackLabel: "Attack",
+    ruleLabel: "Closed by",
+    refusedLabel: "Refused by",
+    refusers: {
+      pullPermissions: "pull_permissions",
+      ownerDeposit: "owner_deposit",
+      smartWallet: "Smart Wallet",
+      ledger: "The ledger",
+    },
+    rejected: "Refused",
+    attacks: {
+      doubleCharge: {
+        attack: "B charges twice in the same period.",
+        rule: "The period of a charge must come after the last one charged.",
+      },
+      overcharge: {
+        attack: "B charges 25 tUSDM with a permission of 20.",
+        rule: "The wallet loses exactly the amount of the permission, not one unit more.",
+      },
+      otherAddress: {
+        attack: "B sends the charge to its own address instead of the agreed one.",
+        rule: "The payment goes to the address written in the permission.",
+      },
+      untaggedPayment: {
+        attack: "The payment does not carry the tag of the wallet charged, or carries another's.",
+        rule: "The payment's datum is the reference of the wallet UTxO it was taken from.",
+      },
+      feeFromWallet: {
+        attack: "B pays the transaction fee with the wallet's ADA.",
+        rule: "Everything but the amount stays in the wallet, ADA included.",
+      },
+      pastPeriod: {
+        attack: "B sets the clock back to charge a period it let pass.",
+        rule: "Both bounds of the validity range fall in one period, and the ledger accepts the transaction only while that range holds the current slot.",
+      },
+      rewritePermission: {
+        attack: "B raises its amount or changes the payment address inside its own charge.",
+        rule: "A charge changes the last period charged and nothing else of the permission.",
+      },
+      doubleSatisfaction: {
+        attack: "B charges two wallets in one transaction and makes a single payment.",
+        rule: "Each wallet needs a payment tagged with its own UTxO.",
+      },
+      otherMember: {
+        attack: "C, a member of the wallet, charges B's permission.",
+        rule: "The merchant that permission was given to has to sign.",
+      },
+      ownerRedeemers: {
+        attack: "B adds a permission, removes C's or pays itself everything, without A's signature.",
+        rule: "Adding a permission, revoking one and spending all need A's signature.",
+      },
+      stranger: {
+        attack: "D, who is not a member, tries to charge.",
+        rule: "A spend from the wallet needs a member's signature, and a charge needs a permission too.",
+      },
+      strangerDeposit: {
+        attack: "D deposits, or makes an empty deposit to replace the wallet's UTxO.",
+        rule: "A deposit needs A's signature.",
+      },
+      deregister: {
+        attack: "D deregisters pull_permissions in a transaction that does not touch the wallet.",
+        rule: "The deregistration holds only while the script leaves the wallet, and only if no merchant is left among the members.",
+      },
+      afterRevoke: {
+        attack: "B charges after A revoked its permission.",
+        rule: "No permission, no charge; and a charge built before the revocation spends a UTxO that is gone.",
+      },
+      afterEnd: {
+        attack: "C charges after the end of its plan.",
+        rule: "The validity of a charge ends before the end of the permission.",
+      },
+    },
+    allowed: {
+      badge: "Allowed",
+      title: "Two merchants, one wallet",
+      body: "B and C charge in the same period, each its own permission. The wallet goes from 100 to 80 to 70 tUSDM and keeps all its ADA.",
+    },
+    cheat: {
+      title: "Try to cheat",
+      body: "Each button will build the cheating transaction with the merchant's wallet, submit it to preprod and show who refuses it.",
+      buttons: {
+        chargeTwice: "Charge twice",
+        charge25: "Charge 25",
+        chargeElsewhere: "Charge another address",
+      },
+    },
+  },
+
+  toasts: {
+    region: "Notifications",
+    dismiss: "Dismiss",
+  },
+
+  errors: {
+    BLUEPRINT_MISSING:
+      "This build has no validators. Run just build at the root of the repository and reload.",
+    ACCOUNT_NOT_FOUND: "That account is not on preprod: no Smart Wallet has those parameters.",
+    UNEXPECTED_DATUM:
+      "The Smart Wallet is not laid out as OneSign makes it, so it is left alone rather than broken.",
+    CREDENTIAL_ALREADY_REGISTERED:
+      "Someone registered one of your account's scripts first. Try again: it is created from another UTxO and gets a new address.",
+    NO_SEED_UTXO: "Your wallet has no UTxO to create the account from. Fund it with some test ADA.",
+    INVALID_PERMISSION: "That permission is not valid and the contract would refuse it.",
+    INSUFFICIENT_WALLET_ADA: (missing: string | null) =>
+      missing === null
+        ? "The account lacks the ADA to hold the change. Deposit a little more."
+        : `The account lacks ${missing} tADA to hold the change. Deposit it first.`,
+    INSUFFICIENT_WALLET_FUNDS: "The account does not hold enough.",
+    NO_PERMISSION: "That wallet holds no permission on this account.",
+    PERMISSION_NOT_STARTED: (countdown: string | null) =>
+      countdown === null
+        ? "The permission has not started yet."
+        : `The permission has not started yet. It starts in ${countdown}.`,
+    PERMISSION_ENDED: "The permission has ended: it cannot be charged any more.",
+    PERIOD_ALREADY_CHARGED: (countdown: string | null) =>
+      countdown === null
+        ? "This period was already charged, and it was the last one."
+        : `This period was already charged. The next one starts in ${countdown}.`,
+    PERIOD_ENDING: (countdown: string | null) =>
+      countdown === null
+        ? "Too little of this period is left, and it was the last one."
+        : `Too little of this period is left for the charge to reach a block. The next one starts in ${countdown}.`,
+    NOT_A_MEMBER:
+      "The merchant is not a member of the account yet: the change of members has to be applied.",
+    MEMBERS_UNCHANGED: "Those are already the account's members: there is nothing to propose.",
+    NO_PENDING_CHANGE: "No change of members is waiting to be applied.",
+    TOO_EARLY_TO_APPLY: (countdown: string | null) =>
+      countdown === null
+        ? "The change cannot be applied yet."
+        : `The change cannot be applied yet. ${countdown} to go.`,
+    INVALID_ARGUMENT: "Some of the data is not valid.",
+    providerUnreachable: "The preprod provider cannot be reached. Check your connection and the key in frontend/.env, then try again.",
+    providerRejectedKey:
+      "The provider refused the key. Check VITE_PROVIDER_API_KEY in frontend/.env: it must be a preprod key.",
+    providerRateLimited: "The provider is limiting requests. Wait a few seconds.",
+    providerFailed: (status: number) => `The provider answered with an error (${status}).`,
+    walletDeclined: "You declined the request in the wallet.",
+    walletFailed: "The wallet did not answer as expected. Open it and try again.",
+    unknown: "Something failed and it is not clear what. Try again.",
+  },
+};

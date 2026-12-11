@@ -1,0 +1,59 @@
+import { ONE_TUSDM } from "@off-chain/tx/tusdm.js";
+
+// The plans of the demo's merchants: what a person can subscribe to from the
+// wallet view. A plan is what `AddPermission` writes to the wallet
+// (docs/design.md, section 3.2): who may charge, how much, how often and
+// where the money goes.
+//
+// The key hashes and addresses are those of the demo's merchant wallets on
+// preprod (docs/design.md, section 5: merchants B and C). They are public
+// chain data: each wallet received its test tUSDM in a mint transaction.
+
+export type Plan = {
+  id: string;
+  /** A generic name: the demo names no real company. */
+  name: string;
+  /** What one period costs, in base units of tUSDM. */
+  amount: bigint;
+  /** How long a period lasts, in ms. */
+  periodMs: number;
+  /** The merchant: the payment key hash that may charge (the `puller`). */
+  merchantKeyHash: string;
+  /** Where the charges are paid (the `payee`): the merchant's own address. */
+  payee: string;
+};
+
+const FIVE_MINUTES = 5 * 60_000;
+
+export const PLANS: readonly Plan[] = [
+  {
+    // Merchant B: "20 tUSDM every 5 minutes" (docs/design.md, section 5).
+    id: "demo-api-pro",
+    name: "Demo API Pro",
+    amount: 20n * ONE_TUSDM,
+    periodMs: FIVE_MINUTES,
+    merchantKeyHash: "7bc99ed4079fbd5a47c773b5229f5502644721459a0b207aa67e07f6",
+    payee:
+      "addr_test1qpaun8k5q70m6kj8caem2g5l25pxg3epgkdqkgr65elq0anpl638lfwc45ckjlwtmw8a5ak3m3pmmtv0krr5rlqr3xdsy99sld",
+  },
+  {
+    // Merchant C.
+    id: "demo-analytics",
+    name: "Demo Analytics",
+    amount: 10n * ONE_TUSDM,
+    periodMs: FIVE_MINUTES,
+    merchantKeyHash: "fc6fbdeeaf286fbe2ae8d88658dc7fdbe7b75607117127fa6ae9c3fb",
+    payee:
+      "addr_test1qr7xl00w4u5xl032arvgvkxu0ld70d6kqughzfl6dt5u877lewl52h0jrqvxtgc5mlmv5urulst2r9se8hwq35ufcj8srv9pf5",
+  },
+];
+
+/** The demo plan of a merchant, by the key that charges. */
+export function planOfMerchant(keyHash: string): Plan | undefined {
+  return PLANS.find((plan) => plan.merchantKeyHash === keyHash);
+}
+
+/** A demo plan by its id. */
+export function planById(id: string | null): Plan | undefined {
+  return id === null ? undefined : PLANS.find((plan) => plan.id === id);
+}

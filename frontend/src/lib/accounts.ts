@@ -1,0 +1,124 @@
+import type { AccountRecord } from "@/types";
+
+// The accounts this browser knows, kept in its local storage: the one shown
+// in "My wallet" and the customers of the merchant view. What is kept is
+// public chain data (the six parameters of each account), never a key.
+
+/** The two places an account is chosen for. */
+export type AccountRole = "wallet" | "merchant";
+
+export type SavedAccounts = {
+  accounts: readonly AccountRecord[];
+  /** The address of the account each view shows, or null for none. */
+  selected: Readonly<Record<AccountRole, string | null>>;
+};
+
+const EMPTY: SavedAccounts = { accounts: [], selected: { wallet: null, merchant: null } };
+
+export const STORAGE_KEY = "onesign.accounts.v1";
+
+type KeyValueStore = Pick<Storage, "getItem" | "setItem">;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** What was stored, when it still has the shape this version writes. */
+function parseStored(text: string | null): SavedAccounts {
+  if (text === null) return EMPTY;
+  try {
+    const stored: unknown = JSON.parse(text);
+    if (!isRecord(stored) || !Array.isArray(stored.accounts)) return EMPTY;
+    const accounts = stored.accounts.filter(
+      (account): account is AccountRecord =>
+        isRecord(account) && typeof account.address === "string" && isRecord(account.params),
+    );
+    const known = (address: unknown) =>
+      typeof address === "string" && accounts.some((account) => account.address === address)
+        ? address
+        : null;
+    const selected = isRecord(stored.selected) ? stored.selected : {};
+    return {
+      accounts,
+      selected: { wallet: known(selected.wallet), merchant: known(selected.merchant) },
+    };
+  } catch {
+    return EMPTY;
+  }
+}
+
+export type AccountsStore = {
+  get(): SavedAccounts;
+  subscribe(listener: () => void): () => void;
+  /** Keep an account, and show it in the view of `role` when one is given. */
+  save(record: AccountRecord, role?: AccountRole): void;
+  /** Forget an account. A view that showed it shows none. */
+  remove(address: string): void;
+  /** Choose the account a view shows; null for none. */
+  select(role: AccountRole, address: string | null): void;
+};
+
+/**
+ * A store of accounts over `storage`. Without a storage (or with one that
+ * refuses to be written) the accounts last as long as the page.
+ */
+export function createAccountsStore(storage: KeyValueStore | null): AccountsStore {
+  let state = EMPTY;
+  try {
+    state = parseStored(storage?.getItem(STORAGE_KEY) ?? null);
+  } catch {
+    // A storage that cannot be read is an empty one.
+  }
+  const listeners = new Set<() => void>();
+
+  const commit = (next: SavedAccounts) => {
+    state = next;
+    try {
+      storage?.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Kept in memory only.
+    }
+    for (const listener of listeners) listener();
+  };
+
+  return {
+    get: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    save(record, role) {
+      const others = state.accounts.filter((account) => account.address !== record.address);
+      commit({
+        accounts: [...others, record],
+        selected: role === undefined ? state.selected : { ...state.selected, [role]: record.address },
+      });
+    },
+    remove(address) {
+      const keep = (selected: string | null) => (selected === address ? null : selected);
+      commit({
+        accounts: state.accounts.filter((account) => account.address !== address),
+        selected: {
+          wallet: keep(state.selected.wallet),
+          merchant: keep(state.selected.merchant),
+        },
+      });
+    },
+    select(role, address) {
+      if (address !== null && !state.accounts.some((account) => account.address === address)) {
+        return;
+      }
+      commit({ ...state, selected: { ...state.selected, [role]: address } });
+    },
+  };
+}
+
+function browserStorage(): KeyValueStore | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** The accounts of this browser. */
+export const accountsStore = createAccountsStore(browserStorage());
