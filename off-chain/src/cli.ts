@@ -61,7 +61,7 @@ import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
 //   npx tsx src/cli.ts account-create [applyDelayMs] [minPeriodMs] [maxPermissions]
 //   npx tsx src/cli.ts mint-tusdm <amount> [user|merchantB|merchantC|team]
 //   npx tsx src/cli.ts deposit <tusdm> [ada]
-//   npx tsx src/cli.ts subscribe <b|c> <tusdm per period> <periodMs> [startInMs]
+//   npx tsx src/cli.ts subscribe <b|c> <tusdm per period> <periodMs> [start]
 //   npx tsx src/cli.ts pull <b|c>
 //   npx tsx src/cli.ts revoke <b|c>
 //   npx tsx src/cli.ts pay <address> <tusdm>
@@ -196,6 +196,21 @@ function merchantRole(name: string | undefined): Role {
     throw new Error(`"${name}" is not a merchant: use b or c`);
   }
   return role;
+}
+
+/**
+ * When period 0 of a new plan starts, POSIX ms, or `undefined` for at once.
+ * `text` is a number of ms from `now`, or a time (2026-12-11T03:10:00Z).
+ */
+function parseStart(text: string, now: number): number | undefined {
+  if (/^\d+$/.test(text)) return Number(text) === 0 ? undefined : now + Number(text);
+  const time = Date.parse(text);
+  if (Number.isNaN(time)) {
+    throw new Error(
+      `"${text}" is not a start: use ms from now (300000) or a time (2026-12-11T03:10:00Z)`,
+    );
+  }
+  return time;
 }
 
 /** Sign, submit and wait until every address in `seenAt` lists the outputs. */
@@ -461,15 +476,9 @@ async function changeMembers(
 }
 
 async function subscribe(args: string[]): Promise<void> {
-  const [merchantName, amount, periodMs, startIn = "0"] = args;
-  const startInMs = Number(startIn);
-  if (
-    amount === undefined ||
-    periodMs === undefined ||
-    !Number.isSafeInteger(startInMs) ||
-    startInMs < 0
-  ) {
-    throw new Error("usage: subscribe <b|c> <tusdm per period> <periodMs> [startInMs]");
+  const [merchantName, amount, periodMs, startText = "0"] = args;
+  if (amount === undefined || periodMs === undefined) {
+    throw new Error("usage: subscribe <b|c> <tusdm per period> <periodMs> [start]");
   }
   const session = await open();
   const instance = requireAccount(session);
@@ -493,10 +502,10 @@ async function subscribe(args: string[]): Promise<void> {
         asset: token,
         amount: parseTusdm(amount),
         periodMs: Number(periodMs),
-        // Period 0 starts at once, or `startInMs` from now: the merchant can
+        // Period 0 starts at once, or when the caller says: the merchant can
         // charge only after the apply below, and where that takes about as
         // long as a period, period 0 would be over before its first charge.
-        ...(startInMs > 0 ? { start: state.now + startInMs } : {}),
+        start: parseStart(startText, state.now),
       },
     });
     await send(

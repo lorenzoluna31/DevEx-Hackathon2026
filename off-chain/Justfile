@@ -76,11 +76,12 @@ deposit tusdm ada="": _install
 
 # Subscribe the user to <merchant> (b or c): add a permission of <tusdm> every
 # <period> ms, propose the merchant as a member, wait for the delay, apply.
-# Period 0 starts <start-in> ms from now (0: at once). The merchant can charge
-# only after the apply: where that takes about as long as a period (minutes,
-# on a public network), start period 0 then, or it is over before it is charged.
-subscribe merchant tusdm period start-in="0": _install
-    npx tsx src/cli.ts subscribe {{merchant}} {{tusdm}} {{period}} {{start-in}}
+# Period 0 starts at <start>: a number of ms from now (0: at once), or a time
+# such as 2026-12-11T03:10:00Z. The merchant can charge only after the apply:
+# where that takes about as long as a period (minutes, on a public network),
+# start period 0 then, or it is over before it is charged.
+subscribe merchant tusdm period start="0": _install
+    npx tsx src/cli.ts subscribe {{merchant}} {{tusdm}} {{period}} {{start}}
 
 # <merchant> (b or c) charges the current period of its permission.
 pull merchant: _install
