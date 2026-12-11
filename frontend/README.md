@@ -76,11 +76,11 @@ ever stored.
 ## The views
 
 - **My wallet** (`/`). Without an account: what OneSign is, and the way to get
-  one. With one: the account card, the balance, the permissions (each with a
+  one. With one: the account panel with the balance, the permissions (each with a
   countdown to its next chargeable period, from the library's `pullWindow`),
-  a pending change of members, the demo plans, the history and a chart of what
-  was charged in each period since the plan started, 24 periods at most. A
-  period that went by uncharged is lost to the merchant, and the chart says so.
+  a pending change of members, the demo plans, the history and a strip of the
+  periods since the plan started, 24 at most: charged, lost or in course. A
+  period that went by uncharged is lost to the merchant, and the strip says so.
   - **Create account**: two transactions. The second is built only once the
     first is in a block, since some wallets do not sign over outputs they have
     not seen confirmed. An account left between the two is picked up again.
@@ -97,27 +97,31 @@ ever stored.
     account's members.
 - **Merchant** (`/merchant`). The merchant picks a customer's Smart Wallet and
   sees its own permission and the charges made. **Charge** sends the charge of
-  the current period; when it cannot be made the button is disabled and says
-  why, in the builder's own terms: already charged, not started, too little of
-  the period left, not a member yet, no balance.
-- **Security** (`/security`). The attacks of
-  [`../docs/security.md`](../docs/security.md) as cards: the attempt, the rule
-  that closes it and what refused it. Under them, **Try to cheat**: with the
+  the current period, and where it stands is said next to the button, with its
+  hash; when it cannot be made the button is disabled and says why, in the
+  builder's own terms: already charged, not started, too little of the period
+  left, not a member yet, no balance. A merchant whose permission was revoked
+  is told so, with the transaction that did it.
+- **Security** (`/security`). The fact first: how many attacks were tried
+  and how many the node refused. Then **Try to cheat**, and under it the
+  attacks of [`../docs/security.md`](../docs/security.md) as a table: the
+  attempt, the rule that closes it and what refused it. Try to cheat: with the
   merchant's wallet connected, three buttons that each send a real attack to
   preprod (charge twice in a period, charge more than the permission, charge
   another address). The transaction is built without running its scripts, so
   that the node has to refuse it; the page shows who refused it, the node's
   own words, and that the account's balance did not change.
-- **Playground** (`/playground`, development builds only). Every component in
-  every state, with sample data.
+- **Playground** (`/playground`, development builds only, reached by its
+  address: nothing in the app links to it). Every component in every state,
+  with sample data.
 
-The interface is in Spanish by default and in English; the toggle is in the
-header (`src/i18n`).
+The interface is in Spanish by default and in English (`src/i18n`), and has a
+light and a dark theme; both switches are at the foot of the sidebar.
 
 ### How it looks
 
-Taken on preprod on 11 December 2026: the first five by the browser test
-while it ran, the rest from the app as it opens.
+Taken on preprod on 11 December 2026: the first six and the charge after a
+revocation by the browser test while it ran, the rest from the app as it opens.
 
 | | |
 |---|---|
@@ -126,6 +130,8 @@ while it ran, the rest from the app as it opens.
 | ![Three attacks refused by the node](../docs/screenshots/security-cheat.webp) Try to cheat: three attacks sent to preprod, each refused by `pull_permissions` | ![The wallet view after the whole flow](../docs/screenshots/wallet-after.webp) An account after the whole flow of the browser test |
 | ![The wallet view with the demo account](../docs/screenshots/wallet.webp) My wallet, with the demo account | ![The same view in English](../docs/screenshots/wallet-en.webp) The same, in English |
 | ![The wallet view without an account](../docs/screenshots/wallet-no-account.webp) Without an account | ![The wallet view on a phone](../docs/screenshots/wallet-mobile.webp) On a phone |
+
+| ![The merchant after the revocation: the button cannot be pressed, and says why](../docs/screenshots/charge-after-revoke.webp) After the revocation: the merchant's button is off, with the reason | ![The wallet view in the dark theme](../docs/screenshots/wallet-dark.webp) The dark theme |
 
 The whole security view is in [`docs/screenshots/security.webp`](../docs/screenshots/security.webp).
 
@@ -176,7 +182,8 @@ e2e/           the browser test against preprod
 - **Unit tests** (`npm test`, which `just test` at the root runs too): the
   start of a plan, the step a subscription or a revocation stands at, the
   reading of a node's refusal and of a wallet's errors, the wait for a
-  confirmation, the chart, the history, the formats and both dictionaries.
+  confirmation, the periods of the strip, the history, the formats, both
+  dictionaries and the contrast of both themes.
 - **The operations on a chain in memory** (`src/lib/actions.test.ts`, part of
   the unit tests): creating an account, depositing, subscribing, charging,
   revoking and paying run against the off-chain library's in-memory chain,
@@ -192,13 +199,14 @@ e2e/           the browser test against preprod
 
 ## Design system
 
-Liquid Glass with 3D reliefs, in `src/ui/tokens.ts`: translucent cards with a
-bright bevel, buttons lit from above that sink a pixel when pressed. Blue
-(`#0033AD`) is the brand and the main action; pink (`#EC4899`) marks what is
-alive (active, charged, live); what was revoked or refused is dark with a red
-edge; solid red is kept for real errors. `src/ui/contrast.test.ts` computes the
-WCAG contrast of the palette: white on the pink passes AA for large text only,
-which is why the pink button has no small size.
+A ledger, not a showcase: flat panels on a pale canvas, one brand colour
+(Cardano blue, `#0033AD`), numbers set large in tabular figures, and technical
+text folded under "Technical detail". Green, amber and red say how something
+stands and nothing else. There is a light and a dark theme over the same
+tokens. The tokens are theme variables in `src/index.css`, the recipes built
+from them are in `src/ui/tokens.ts`, and `src/ui/contrast.test.ts` computes
+the WCAG contrast of both palettes. The whole of it is described in
+[`../docs/design-system.md`](../docs/design-system.md).
 
 ## Third-party code
 
@@ -209,11 +217,11 @@ which is why the pink button has no small size.
 | [Tailwind CSS](https://tailwindcss.com) 4 | Styles | MIT |
 | [MeshJS](https://meshjs.dev) (`@meshsdk/core` 2.0.1) | The provider, the CIP-30 wallet (`BrowserWallet`), and everything the off-chain library builds on | Apache-2.0 |
 | [ContractsLibrary](https://github.com/input-output-hk/contracts-library) (`@contracts-library/meshjs` 0.2.0) | The Smart Wallet and Settings the off-chain library uses | Apache-2.0 |
-| [Recharts](https://recharts.org) 3 | The chart of charges | MIT |
 | [Lucide](https://lucide.dev) | Icons | ISC |
-| [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) (via Fontsource) | The typeface, bundled with the app | OFL-1.1 |
+| [IBM Plex Sans](https://github.com/IBM/plex) (via Fontsource) | The typeface, bundled with the app | OFL-1.1 |
 | [vite-plugin-node-polyfills](https://github.com/davidmyersdev/vite-plugin-node-polyfills) | `buffer`, `crypto`, `events`, `process`, `stream` and `util` for MeshJS in the browser | MIT |
 | [Puppeteer](https://pptr.dev) (`puppeteer-core`) | Driving Chrome in the browser test; not part of the app | Apache-2.0 |
 
 No logo or trademark of a third party is used: merchants are shown by the
-initials of generic plan names, and wallets by their names.
+initials of generic plan names, and wallets by their names. OneSign's own mark
+was drawn for this project (`src/ui/Logo.tsx`).
