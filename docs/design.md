@@ -139,14 +139,22 @@ therefore pay from the wallet with the library builder unchanged.
 3. The new state is the old one plus one permission appended at the end, which
    satisfies:
    - `amount > 0` and `period_ms ≥ min_period_ms`;
-   - `start ≥ lower − 10 min`, where `lower` is the lower bound of the
-     validity range, which must be finite;
+   - `start ≥ upper − 10 min`, where `upper` is the upper bound of the
+     validity range, which must be finite. The ledger accepts the transaction
+     only while `now < upper`, so `start` is never more than 10 minutes in the
+     past. The lower bound plays no part;
    - `end`, if present, `> start`;
    - `last_period = -1`;
    - the asset is neither `wallet_nft` nor ADA;
    - `payee` is not the wallet;
    - the `puller` has no other permission.
 4. The length of the new list is `≤ max_permissions`.
+
+The `start` rule was `start ≥ lower − 10 min` until 11 December 2026. The
+ledger lets `lower` be as old as the sender likes, so that rule did not tie
+`start` to the present: with a backdated `start`, the end of the first period
+could fall minutes after the sign-up, and the merchant could charge twice in a
+row.
 
 **`Revoke { index }`: the user revokes.**
 
@@ -165,7 +173,8 @@ therefore pay from the wallet with the library builder unchanged.
 
 - **Registration:** the initial state is the empty list. It is read from the
   wallet output of the registering transaction, which must list the script in
-  `spenders`.
+  `spenders` and must not list it in `depositors`
+  (see [L1](#l1-pull_permissions-cannot-veto-an-updatepermissions)).
 - **Deregistration:** only if the Settings, read as a reference input, has
   `members == [owner]` and no pending change. (See
   [D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet).) The
@@ -184,7 +193,9 @@ therefore pay from the wallet with the library builder unchanged.
    of the charged permission.
 5. After `Revoke`, the revoked `puller` cannot charge anything.
 6. Adding or revoking a permission moves no funds.
-7. The script cannot be deregistered while merchants are in `members`.
+7. The script cannot be deregistered while merchants are in `members`, and it
+   is never registered in a wallet that also lists it in `depositors`, so
+   taking it out of `spenders` always needs that deregistration.
 
 The tests that hold each invariant, all in
 `on-chain/validators/pull_permissions.test.ak`:
@@ -197,7 +208,7 @@ The tests that hold each invariant, all in
 | 4 | `pull_rejects_raising_the_amount_of_the_permission`, `pull_rejects_redirecting_the_payee_of_the_permission`, `pull_rejects_dropping_the_permission_of_another_merchant`, `pull_rejects_leaving_the_state_as_it_was`, `pull_rejects_a_signer_who_is_not_the_puller`, `pull_rejects_a_member_charging_the_permission_of_another`, `add_permission_rejects_a_missing_owner_signature`, `revoke_rejects_a_missing_owner_signature`, `owner_spend_rejects_a_missing_owner_signature` |
 | 5 | `revoke_removes_the_permission`, `pull_rejects_a_puller_whose_permission_was_revoked` |
 | 6 | `add_permission_rejects_moving_value`, `revoke_rejects_moving_value` |
-| 7 | `deregister_rejects_a_merchant_still_in_members`, `deregister_rejects_members_without_the_owner`, `deregister_rejects_a_pending_settings_change`, `deregister_rejects_a_wallet_that_keeps_the_script`, `deregister_rejects_a_transaction_that_does_not_spend_the_wallet` |
+| 7 | `deregister_rejects_a_merchant_still_in_members`, `deregister_rejects_members_without_the_owner`, `deregister_rejects_a_pending_settings_change`, `deregister_rejects_a_wallet_that_keeps_the_script`, `deregister_rejects_a_transaction_that_does_not_spend_the_wallet`, `register_rejects_a_wallet_that_also_lists_the_script_as_a_depositor`, `register_rejects_the_script_among_other_depositors`, `register_rejects_being_added_as_a_depositor_later` |
 
 ### 3.6 Implementation
 
@@ -222,7 +233,7 @@ transaction limit and the 5,926 bytes of the wallet script
 
 | Script | Unparameterised | With sample parameters |
 |---|---|---|
-| `pull_permissions` | 4,912 bytes | 5,057 bytes |
+| `pull_permissions` | 5,047 bytes | 5,193 bytes |
 | `owner_deposit` | 1,689 bytes | 1,774 bytes |
 
 ## 4. Transactions
@@ -423,23 +434,40 @@ now the rule. Source references are explained in
 Delegated `spenders` run on a wallet `Spend` only
 ([Q1](#q1-on-which-wallet-redeemers-do-delegated-spenders-run)). An
 `UpdatePermissions` needs the `admin` alone, so the `withdraw` handler never
-sees the owner taking `pull_permissions` out of `spenders`. If that happens
-while merchants are still in `members`, the wallet is left with nothing but
-its M-of-N floor, and any of those merchants can drain it.
+sees the owner taking `pull_permissions` out of `spenders`. If that happened
+while merchants were still in `members`, the wallet would be left with nothing
+but its M-of-N floor, and any of those merchants could drain it.
 
-The only hook the script has on its own removal is `publish`. The wallet core
-demands an `UnregisterCredential` certificate for every script that leaves
-**both** of its maps (**[C]**
-`onchain/validators/smart_wallet/smart_wallet.ak:153-157`), and `publish`
-rejects that certificate while `members ≠ [owner]`
-([D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet)). That covers
-the removal as the dApp builds it. It does not cover a wallet whose datum also
-lists the `pull_permissions` hash in `depositors`: there the hash can leave
-`spenders` with no certificate, no code of ours runs, and nothing on-chain
-stops the transaction.
+The only hook the script has on its own removal is `publish`. It uses it
+twice:
 
-The dApp never lists `pull_permissions` in `depositors`, and it never builds
-the removal while `members ≠ [owner]`: it first proposes and applies
+- **On the way out.** The wallet core demands an `UnregisterCredential`
+  certificate for every script that leaves **both** of its maps, on an
+  `UpdatePermissions` (**[C]**
+  `onchain/validators/smart_wallet/smart_wallet.ak:153-157`) and on a `Close`
+  (**[A]** `smart_wallet/checks.ak:369-370`). `publish` rejects that
+  certificate while `members ≠ [owner]`
+  ([D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet)).
+- **On the way in.** A script listed in `depositors` as well could leave
+  `spenders` with no certificate, and no code of ours would run. So `publish`
+  refuses to register the script in a wallet whose output lists it in
+  `depositors`. The wallet core has every script that is added to either map
+  registered in the same transaction, with its `publish` handler run, both at
+  mint (**[A]** `smart_wallet/mint.ak:77-78`) and on an `UpdatePermissions`
+  (**[C]** `onchain/validators/smart_wallet/smart_wallet.ak:138-148`; **[A]**
+  `smart_wallet/checks.ak:112-127`, `250-269`). The script can therefore never
+  sit in `depositors`: not at mint, and not through a later update.
+
+Together: while merchants are in `members`, no transaction that the wallet
+accepts takes `pull_permissions` out of `spenders`. The second rule was added
+on 11 December 2026; until then the dApp was trusted never to list the script
+in `depositors`.
+
+What is left of the limitation is where the protection lives: in the
+certificate rules of the wallet core, not in a check of our own on the
+`UpdatePermissions`. It holds for the reference `smart_wallet` validator of
+ContractsLibrary v0.2.0, which is the one the dApp deploys. The dApp still
+removes the script in order: it first proposes and applies
 `members = [owner]`.
 
 ### L2. A credential registered ahead of the wallet blocks its creation
@@ -459,6 +487,11 @@ deregistration only while leaving a wallet
 is to mint from another seed UTxO, which changes the wallet hash and with it
 the hash of both delegates. No funds are at risk: the wallet does not exist
 yet.
+
+Decided on 11 December 2026: this stays a known limitation and
+`pull_permissions` is not changed for it. The off-chain builder checks both
+credentials before it builds the mint, and refuses with an error that says to
+create the account again from another seed UTxO.
 
 ## 11. Library verification (ContractsLibrary v0.2.0)
 

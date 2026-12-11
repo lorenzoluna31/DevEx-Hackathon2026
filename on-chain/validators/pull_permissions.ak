@@ -17,6 +17,7 @@
 //// its own state may change.
 
 use aiken/collection/list
+use aiken/collection/pairs
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use cardano/address.{Credential, Script}
 use cardano/assets.{AssetName, PolicyId}
@@ -25,7 +26,8 @@ use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction,
 }
 use contracts_library/settings/utils.{get_settings_datum}
-use contracts_library/smart_wallet/types.{WalletConfig} as wallet_types
+use contracts_library/smart_wallet/types.{WalletConfig,
+  WalletDatum} as wallet_types
 use contracts_library/smart_wallet/withdrawal
 use onesign/logic
 use onesign/types.{
@@ -96,7 +98,7 @@ validator pull_permissions(
           wallet_token_name,
         )
         and {
-          !owner_signed?,
+          (!owner_signed)?,
           list.has(self.extra_signatories, permission.puller)?,
           // At most one charge per period, and no going back.
           (period > permission.last_period)?,
@@ -151,16 +153,30 @@ validator pull_permissions(
   // only hook is on registration (deviation D4).
   publish(_redeemer: Data, certificate: Certificate, self: Transaction) {
     when certificate is {
-      // Registration: the wallet starts with no permissions.
-      RegisterCredential { credential: Script(own_hash), .. } ->
-        logic.initial_state_valid(
-          withdrawal.own_withdrawal_data(
-            self,
-            wallet,
-            wallet_token_name,
-            own_hash,
-          ),
-        )?
+      // Registration: the wallet starts with no permissions, and lists this
+      // script as a spender only. A script listed in `depositors` as well
+      // could later leave `spenders` without a certificate, so without this
+      // handler having a say (limitation L1).
+      RegisterCredential { credential: Script(own_hash), .. } -> {
+        expect Script(wallet_hash) = wallet
+        let spender_only = !listed_as_depositor(
+          self,
+          wallet_hash,
+          wallet_token_name,
+          own_hash,
+        )
+        and {
+          logic.initial_state_valid(
+            withdrawal.own_withdrawal_data(
+              self,
+              wallet,
+              wallet_token_name,
+              own_hash,
+            ),
+          )?,
+          spender_only?,
+        }
+      }
 
       // Deregistration: only while leaving the wallet, and only once the owner
       // is the sole member with no change pending. Without this script a
@@ -193,28 +209,59 @@ validator pull_permissions(
   }
 }
 
-/// The wallet UTxO this transaction spends and the one that continues it,
-/// identified as the library helpers do: at the wallet's credential, holding
-/// the wallet NFT. Fails unless there is exactly one of each, so a charge can
-/// never cover more than one wallet input.
+/// Whether `output` is a UTxO of the wallet, identified as the library helpers
+/// do: at the wallet's credential, holding the wallet NFT.
+fn is_wallet_utxo(
+  output: Output,
+  wallet_hash: ScriptHash,
+  wallet_token_name: AssetName,
+) -> Bool {
+  output.address.payment_credential == Script(wallet_hash) && assets.has_nft(
+    output.value,
+    wallet_hash,
+    wallet_token_name,
+  )
+}
+
+/// The wallet UTxO this transaction spends and the one that continues it.
+/// Fails unless there is exactly one of each, so a charge can never cover more
+/// than one wallet input.
 fn wallet_utxos(
   self: Transaction,
   wallet_hash: ScriptHash,
   wallet_token_name: AssetName,
 ) -> (Input, Output) {
-  let is_wallet_utxo = fn(output: Output) {
-    output.address.payment_credential == Script(wallet_hash) && assets.has_nft(
-      output.value,
-      wallet_hash,
-      wallet_token_name,
-    )
-  }
   expect [wallet_input] = list.filter(
     self.inputs,
-    fn(input) { is_wallet_utxo(input.output) },
+    fn(input) { is_wallet_utxo(input.output, wallet_hash, wallet_token_name) },
   )
-  expect [wallet_output] = list.filter(self.outputs, is_wallet_utxo)
+  expect [wallet_output] = list.filter(
+    self.outputs,
+    fn(output) { is_wallet_utxo(output, wallet_hash, wallet_token_name) },
+  )
   (wallet_input, wallet_output)
+}
+
+/// Whether a wallet output of this transaction lists `own_hash` among its
+/// `depositors`.
+fn listed_as_depositor(
+  self: Transaction,
+  wallet_hash: ScriptHash,
+  wallet_token_name: AssetName,
+  own_hash: ScriptHash,
+) -> Bool {
+  list.any(
+    self.outputs,
+    fn(output) {
+      if is_wallet_utxo(output, wallet_hash, wallet_token_name) {
+        expect InlineDatum(raw) = output.datum
+        expect datum: WalletDatum = raw
+        pairs.has_key(datum.depositors, own_hash)
+      } else {
+        False
+      }
+    },
+  )
 }
 
 /// Whether the wallet continues with exactly the value it had.

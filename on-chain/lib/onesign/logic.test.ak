@@ -274,72 +274,111 @@ test prop_an_inclusive_bound_is_an_exclusive_bound_one_ms_later(
 
 // ----------------------------------------------------- new_permission_valid
 
-/// Whether `permission` may join `existing` in a transaction valid from
-/// `lower` on.
-fn may_add(
+/// Whether `permission` may join `existing` in a transaction valid within
+/// `validity_range`.
+fn may_add_within(
   permission: Permission,
   existing: List<Permission>,
-  lower: Int,
+  validity_range: Interval,
 ) -> Bool {
   new_permission_valid(
     permission,
     existing,
-    range(lower, lower + 60_000),
+    validity_range,
     Script(wallet_hash),
     (wallet_hash, wallet_token),
     min_period,
   )
+}
+
+/// Whether `permission` may join `existing` in a transaction as the dApp
+/// builds it: valid for one minute from the start of the plan.
+fn may_add(permission: Permission, existing: List<Permission>) -> Bool {
+  may_add_within(permission, existing, range(start, start + 60_000))
+}
+
+/// Whether the plan may be added by a transaction valid for one minute, until
+/// `upper`.
+fn may_add_until(upper: Int) -> Bool {
+  may_add_within(plan(), [], range(upper - 60_000, upper))
 }
 
 test new_permission_as_the_dapp_builds_it_is_valid() {
-  may_add(plan(), [], start)
+  may_add(plan(), [])
 }
 
 test new_permission_may_join_other_pullers() {
-  may_add(plan(), [plan_of(other_merchant, 3)], start)
+  may_add(plan(), [plan_of(other_merchant, 3)])
 }
 
 test new_permission_may_start_in_the_future() {
-  may_add(Permission { ..plan(), start: start + 86_400_000 }, [], start)
+  may_add(Permission { ..plan(), start: start + 86_400_000 }, [])
 }
 
-test new_permission_may_start_10_minutes_before_the_lower_bound() {
-  may_add(plan(), [], start + max_backdating_ms)
+// ---- `start` is anchored to the upper bound of the validity range
+
+test new_permission_may_start_10_minutes_before_the_upper_bound() {
+  may_add_until(start + max_backdating_ms)
 }
 
 test new_permission_cannot_start_earlier_than_that() {
-  !may_add(plan(), [], start + max_backdating_ms + 1)
+  !may_add_until(start + max_backdating_ms + 1)
 }
 
-test new_permission_needs_a_finite_lower_bound() {
-  !new_permission_valid(
+test new_permission_needs_a_finite_upper_bound() {
+  !may_add_within(plan(), [], bounds(Finite(start), PositiveInfinity, False))
+}
+
+// The lower bound plays no part: the ledger lets it be as old as the sender
+// likes.
+test new_permission_needs_no_lower_bound() {
+  may_add_within(
     plan(),
     [],
     bounds(NegativeInfinity, Finite(start + 60_000), False),
-    Script(wallet_hash),
-    (wallet_hash, wallet_token),
-    min_period,
   )
 }
 
+// The range begins when the plan starts and stays open for an hour. Measured
+// from its lower bound the plan would not be backdated at all; measured from
+// its upper bound, which is the only one the present is known to precede, it
+// may be 50 minutes too old.
+test new_permission_cannot_hide_an_old_start_behind_the_lower_bound() {
+  !may_add_within(plan(), [], range(start, start + 3_600_000))
+}
+
+// An inclusive upper bound is anchored the same way.
+test new_permission_may_start_10_minutes_before_an_inclusive_upper_bound() {
+  and {
+    may_add_within(
+      plan(),
+      [],
+      inclusive_range(start, start + max_backdating_ms),
+    ),
+    !may_add_within(
+      plan(),
+      [],
+      inclusive_range(start, start + max_backdating_ms + 1),
+    ),
+  }
+}
+
+// ---- the other fields
+
 test new_permission_may_use_the_minimum_period() {
-  may_add(Permission { ..plan(), period_ms: min_period }, [], start)
+  may_add(Permission { ..plan(), period_ms: min_period }, [])
 }
 
 test new_permission_may_end_right_after_it_starts() {
-  may_add(Permission { ..plan(), end: Some(start + 1) }, [], start)
+  may_add(Permission { ..plan(), end: Some(start + 1) }, [])
 }
 
 test new_permission_cannot_end_when_it_starts() {
-  !may_add(Permission { ..plan(), end: Some(start) }, [], start)
+  !may_add(Permission { ..plan(), end: Some(start) }, [])
 }
 
 test new_permission_cannot_pull_the_wallet_nft() {
-  !may_add(
-    Permission { ..plan(), asset: (wallet_hash, wallet_token) },
-    [],
-    start,
-  )
+  !may_add(Permission { ..plan(), asset: (wallet_hash, wallet_token) }, [])
 }
 
 test new_permission_cannot_pull_ada() {
@@ -349,23 +388,22 @@ test new_permission_cannot_pull_ada() {
       asset: (assets.ada_policy_id, assets.ada_asset_name),
     },
     [],
-    start,
   )
 }
 
 test new_permission_cannot_pay_the_wallet_itself() {
-  !may_add(Permission { ..plan(), payee: from_script(wallet_hash) }, [], start)
+  !may_add(Permission { ..plan(), payee: from_script(wallet_hash) }, [])
 }
 
 test new_permission_cannot_reuse_a_puller() {
-  !may_add(plan(), [plan_of(other_merchant, 3), plan_of(merchant, 0)], start)
+  !may_add(plan(), [plan_of(other_merchant, 3), plan_of(merchant, 0)])
 }
 
 test prop_new_permission_needs_a_positive_amount(
   amount via fuzz.int_between(-1_000_000, 1_000_000),
 ) {
   fuzz.label_when(amount > 0, @"positive", @"zero or negative")
-  may_add(Permission { ..plan(), amount }, [], start) == ( amount > 0 )
+  may_add(Permission { ..plan(), amount }, []) == ( amount > 0 )
 }
 
 fn periods_around_the_minimum() -> Fuzzer<Int> {
@@ -376,28 +414,36 @@ test prop_new_permission_needs_the_minimum_period(
   period_ms via periods_around_the_minimum(),
 ) {
   fuzz.label_when(period_ms >= min_period, @"long enough", @"too short")
-  may_add(Permission { ..plan(), period_ms }, [], start) == (
-    period_ms >= min_period
+  may_add(Permission { ..plan(), period_ms }, []) == ( period_ms >= min_period )
+}
+
+/// How long after the plan starts the transaction that adds it stops being
+/// valid, around the 10-minute limit, and how long that transaction is valid
+/// for.
+fn backdating_and_width() -> Fuzzer<(Int, Int)> {
+  fuzz.both(
+    fuzz.int_between(-max_backdating_ms, 3 * max_backdating_ms),
+    fuzz.int_between(1, 86_400_000),
   )
 }
 
-fn backdatings_around_the_limit() -> Fuzzer<Int> {
-  fuzz.int_between(-max_backdating_ms, 3 * max_backdating_ms)
-}
-
-test prop_new_permission_starts_at_most_10_minutes_back(
-  backdating via backdatings_around_the_limit(),
+// The verdict follows from the upper bound alone, however far back the range
+// begins.
+test prop_new_permission_starts_at_most_10_minutes_before_the_upper_bound(
+  (backdating, width) via backdating_and_width(),
 ) {
   fuzz.label_when(backdating <= max_backdating_ms, @"allowed", @"too early")
-  // The transaction is valid from `backdating` ms after the plan starts.
-  may_add(plan(), [], start + backdating) == ( backdating <= max_backdating_ms )
+  let upper = start + backdating
+  may_add_within(plan(), [], range(upper - width, upper)) == (
+    backdating <= max_backdating_ms
+  )
 }
 
 test prop_new_permission_ends_after_it_starts(
   lifetime via fuzz.int_between(-1_000, 1_000),
 ) {
   fuzz.label_when(lifetime > 0, @"ends later", @"ends at or before start")
-  may_add(Permission { ..plan(), end: Some(start + lifetime) }, [], start) == (
+  may_add(Permission { ..plan(), end: Some(start + lifetime) }, []) == (
     lifetime > 0
   )
 }
@@ -405,7 +451,7 @@ test prop_new_permission_ends_after_it_starts(
 test prop_new_permission_was_never_charged(
   last_period via fuzz.int_between(-3, 3),
 ) {
-  may_add(Permission { ..plan(), last_period }, [], start) == (
+  may_add(Permission { ..plan(), last_period }, []) == (
     last_period == never_charged
   )
 }

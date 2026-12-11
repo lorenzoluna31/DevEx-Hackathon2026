@@ -14,7 +14,7 @@ use onesign/types.{POSIXTime, Permission}
 /// The `last_period` of a permission that has never been charged.
 pub const never_charged: Int = -1
 
-/// How long before the lower bound of the transaction that adds it a
+/// How long before the upper bound of the transaction that adds it a
 /// permission may start: 10 minutes.
 pub const max_backdating_ms: Int = 600_000
 
@@ -88,8 +88,13 @@ pub fn ends_by(upper: POSIXTime, is_inclusive: Bool, limit: POSIXTime) -> Bool {
 /// within `validity_range` (`AddPermission`, rule 3).
 ///
 /// `wallet` is the wallet's credential and `wallet_nft` the policy and name of
-/// the NFT that identifies its UTxO. The range needs a finite lower bound,
-/// which anchors how far back the permission may start.
+/// the NFT that identifies its UTxO.
+///
+/// The range needs a finite upper bound, which anchors how far back the
+/// permission may start. The ledger only accepts a transaction before its
+/// upper bound, so `start` is at most `max_backdating_ms` in the past when the
+/// permission is added. The lower bound plays no part: the ledger lets it be
+/// as old as the sender likes, so it says nothing about the present.
 pub fn new_permission_valid(
   permission: Permission,
   existing: List<Permission>,
@@ -113,8 +118,8 @@ pub fn new_permission_valid(
   and {
     amount > 0,
     period_ms >= min_period_ms,
-    when validity_range.lower_bound.bound_type is {
-      Finite(lower) -> start >= lower - max_backdating_ms
+    when validity_range.upper_bound.bound_type is {
+      Finite(upper) -> start >= upper - max_backdating_ms
       _ -> False
     },
     when end is {

@@ -9,7 +9,7 @@
 //// own `Spend` checks (`wallet_core_accepts`), to make sure they are spends
 //// the wallet itself would allow.
 
-use aiken/crypto.{VerificationKeyHash}
+use aiken/crypto.{ScriptHash, VerificationKeyHash}
 use aiken/fuzz
 use aiken/interval.{
   Finite, Interval, IntervalBound, IntervalBoundType, NegativeInfinity,
@@ -949,32 +949,58 @@ test add_permission_rejects_an_end_before_start() fail {
   )
 }
 
-test add_permission_accepts_a_start_10_minutes_before_the_lower_bound() {
+// ---- `start` is anchored to the upper bound of the validity range
+
+test add_permission_accepts_a_start_10_minutes_before_the_upper_bound() {
   accepted(
     AddPermission,
     Scenario {
       ..subscribe_to_b(),
-      validity_range: range(start + 600_000, start + 660_000),
+      validity_range: range(start + 540_000, start + 600_000),
     },
   )
 }
 
-test add_permission_rejects_a_start_more_than_10_minutes_before_the_lower_bound() fail {
+test add_permission_rejects_a_start_more_than_10_minutes_before_the_upper_bound() fail {
   withdraw(
     AddPermission,
     Scenario {
       ..subscribe_to_b(),
-      validity_range: range(start + 600_001, start + 660_000),
+      validity_range: range(start + 540_000, start + 600_001),
     },
   )
 }
 
-test add_permission_rejects_a_range_without_a_lower_bound() fail {
+test add_permission_rejects_a_range_without_an_upper_bound() fail {
   withdraw(
+    AddPermission,
+    Scenario {
+      ..subscribe_to_b(),
+      validity_range: bounds(Finite(start), PositiveInfinity, False),
+    },
+  )
+}
+
+// The lower bound plays no part in the rule.
+test add_permission_accepts_a_range_without_a_lower_bound() {
+  accepted(
     AddPermission,
     Scenario {
       ..subscribe_to_b(),
       validity_range: bounds(NegativeInfinity, Finite(start + 60_000), False),
+    },
+  )
+}
+
+// The range begins when the plan starts, so the plan is not backdated at all
+// with respect to its lower bound. It stays open for an hour, though, and the
+// transaction may land at any point of it: up to 50 minutes too late.
+test add_permission_rejects_an_old_start_behind_the_lower_bound() fail {
+  withdraw(
+    AddPermission,
+    Scenario {
+      ..subscribe_to_b(),
+      validity_range: range(start, start + 3_600_000),
     },
   )
 }
@@ -1215,6 +1241,111 @@ test register_rejects_a_wallet_that_does_not_list_the_script() fail {
       certificates: [certificate],
     },
   )
+}
+
+// ---- registration: a spender only (limitation L1)
+
+/// The hash of the wallet's `owner_deposit`.
+const owner_deposit_hash =
+  #"f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6"
+
+/// The wallet UTxO with `pull_permissions` as its only spender, holding no
+/// permissions, and with the given `depositors`.
+fn wallet_with_depositors(depositors: Pairs<ScriptHash, Data>) -> Output {
+  let no_permissions: List<Permission> = []
+  let own_data: Data = no_permissions
+  Output {
+    ..wallet_utxo([], wallet_holding(0)),
+    datum: InlineDatum(
+      WalletDatum { spenders: [Pair(own_hash, own_data)], depositors },
+    ),
+  }
+}
+
+/// The transaction that registers the script, as seen by `publish`, with
+/// `outputs` as its outputs.
+fn register_with_outputs(outputs: List<Output>) -> Bool {
+  let certificate = RegisterCredential {
+    credential: Script(own_hash),
+    deposit: Never,
+  }
+  publish(
+    certificate,
+    Transaction {
+      ..placeholder,
+      outputs,
+      certificates: [certificate],
+      extra_signatories: [owner],
+    },
+  )
+}
+
+// The wallet as the dApp mints it: `owner_deposit` is its only depositor.
+test register_in_a_wallet_with_another_depositor() {
+  let marker: Data = 0
+  register_with_outputs(
+    [wallet_with_depositors([Pair(owner_deposit_hash, marker)])],
+  )
+}
+
+test register_rejects_a_wallet_that_also_lists_the_script_as_a_depositor() fail {
+  let marker: Data = 0
+  register_with_outputs([wallet_with_depositors([Pair(own_hash, marker)])])
+}
+
+// Whatever `Data` the entry carries, and wherever it sits in the map.
+test register_rejects_the_script_among_other_depositors() fail {
+  let marker: Data = 0
+  let no_permissions: List<Permission> = []
+  let own_data: Data = no_permissions
+  register_with_outputs(
+    [
+      wallet_with_depositors(
+        [Pair(owner_deposit_hash, marker), Pair(own_hash, own_data)],
+      ),
+    ],
+  )
+}
+
+// An `UpdatePermissions` that adds the script to `depositors` of a wallet
+// where it is already a spender has to register it again, so this handler
+// runs then too: the wallet input lists it as a spender only, the output in
+// both maps.
+test register_rejects_being_added_as_a_depositor_later() fail {
+  let marker: Data = 0
+  let certificate = RegisterCredential {
+    credential: Script(own_hash),
+    deposit: Never,
+  }
+  publish(
+    certificate,
+    Transaction {
+      ..placeholder,
+      inputs: [
+        Input {
+          output_reference: wallet_ref,
+          output: wallet_with_depositors([Pair(owner_deposit_hash, marker)]),
+        },
+      ],
+      outputs: [
+        wallet_with_depositors(
+          [Pair(owner_deposit_hash, marker), Pair(own_hash, marker)],
+        ),
+      ],
+      certificates: [certificate],
+      extra_signatories: [owner],
+    },
+  )
+}
+
+// An output that only looks like the wallet (no NFT) is not read.
+test register_ignores_depositors_of_an_output_without_the_wallet_nft() {
+  let marker: Data = 0
+  let lookalike = Output {
+    ..wallet_with_depositors([Pair(own_hash, marker)]),
+    value: assets.from_lovelace(2_000_000),
+  }
+  register_with_outputs([wallet_utxo([], wallet_holding(0)), lookalike])
 }
 
 // ---- deregistration
