@@ -1,12 +1,12 @@
 # On-chain component (Aiken + contracts-library, beta)
 # Part of devx-hackathon2026
 #
-# The Settings validator the gift card reads is not built here: it ships
-# precompiled in @contracts-library/meshjs. Deploy and update it from the
-# off-chain component (from the project root):
-#   just -f off-chain/Justfile settings-init
-#   just -f off-chain/Justfile pause
-#   just -f off-chain/Justfile unpause
+# Builds the two OneSign validators, pull_permissions and owner_deposit. The
+# Smart Wallet and the Settings validators they work with are not built here:
+# they ship precompiled in @contracts-library/meshjs. An account is created and
+# used from the off-chain component (from the project root):
+#   just -f off-chain/Justfile account-create
+#   just -f off-chain/Justfile status
 
 build:
     @aiken build

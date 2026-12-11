@@ -1,15 +1,25 @@
-# Off-chain component (MeshJS + contracts-library, beta) — GiftCard gated by
-# the Settings protocol's pause flag
+# Off-chain component (MeshJS + contracts-library, beta): the OneSign
+# transaction builders, and a development CLI on top of them
 # Part of devx-hackathon2026
 #
 # @meshsdk/core is pinned exactly in package.json, within the Mesh 2 peer
-# range of @contracts-library/meshjs, whose Settings parts src/settings.ts
-# builds with a Mesh TxBuilder. Since 1.9.2, MeshWallet caches the wallet's
-# UTxOs for 10 s; a submit clears that cache as long as the wallet and the
-# contracts share one provider object (see src/node.ts). Otherwise a
-# transaction built right after another one spends UTxOs that one already
-# spent ("Unknown transaction input"). Re-run the devnet integration test
-# before bumping either package.
+# range of @contracts-library/meshjs, whose Smart Wallet and Settings parts the
+# builders in src/tx/ assemble with a Mesh TxBuilder. Re-run the devnet
+# integration test before bumping either package.
+#
+# The recipes below the line are the development CLI (src/cli.ts). They sign
+# with the mnemonics of ./.env (see .env.example) and submit to the local
+# devnet if one is running (INDEXER_URL in ../.env), else to Demeter (needs
+# DEMETER_API_KEY). On a devnet, wallets without funds are topped up from the
+# faucet. A typical session:
+#
+#   just account-create
+#   just mint-tusdm 500
+#   just deposit 100
+#   just subscribe b 20 300000
+#   just pull b
+#   just revoke b
+#   just status
 
 # Install dependencies only when needed — node_modules is missing, or
 # package.json changed since the last install. Keeps repeat runs fast and quiet
@@ -26,35 +36,51 @@ build: _install
 test: _install
     @npm run --silent test
 
-# Status: the loaded blueprint, env readiness and the current Settings value.
+# Status: the loaded blueprint, env readiness, and the account's state.
 dev: _install
     npm run start
 
-# Launch the Settings instance (pause_protocol = false), owned by your wallet's
-# key, and save it to settings.json. Gift cards are bound to it. <delay> is the
-# minimum ms between proposing a change and applying it.
-settings-init delay="0": _install
-    npx tsx src/cli.ts settings-init {{delay}}
+# ---------------------------------------------------------------- the CLI
 
-# Pause the protocol: propose pause_protocol = true, then apply it.
-pause: _install
-    npx tsx src/cli.ts pause
+# The account kept in account.json: its addresses, balance, members and
+# permissions, and the next period each permission can be charged for.
+status: _install
+    npx tsx src/cli.ts status
 
-# Unpause the protocol: propose pause_protocol = false, then apply it.
-unpause: _install
-    npx tsx src/cli.ts unpause
+# Create the user's account: launch its Settings, then mint its Smart Wallet
+# with pull_permissions and owner_deposit. Saves it to account.json. <delay> is
+# the minimum ms between proposing members and applying them, <min-period> the
+# shortest period a permission may have, <max-permissions> the cap on the list.
+account-create delay="60000" min-period="60000" max-permissions="10": _install
+    npx tsx src/cli.ts account-create {{delay}} {{min-period}} {{max-permissions}}
 
-# Create a gift card: mint a token and lock <lovelace> at the script address.
-# Submits to the local devnet if one is running (INDEXER_URL in ../.env), else
-# to Demeter (needs DEMETER_API_KEY). Needs MNEMONIC either way — see
-# .env.example.
-create token lovelace: _install
-    npx tsx src/cli.ts create {{token}} {{lovelace}}
+# Mint <amount> tUSDM (the test token) with the team key, for <to>: user,
+# merchantB, merchantC or team.
+mint-tusdm amount to="user": _install
+    npx tsx src/cli.ts mint-tusdm {{amount}} {{to}}
 
-# Redeem the gift card produced by the create transaction <txhash>. Fails while
-# the protocol is paused.
-redeem txhash: _install
-    npx tsx src/cli.ts redeem {{txhash}}
+# Deposit <tusdm> into the wallet, signed by the user. Without <ada>, the
+# wallet is also topped up to the ADA a full list of permissions needs.
+deposit tusdm ada="": _install
+    npx tsx src/cli.ts deposit {{tusdm}} {{ada}}
+
+# Subscribe the user to <merchant> (b or c): add a permission of <tusdm> every
+# <period> ms, propose the merchant as a member, wait for the delay, apply.
+subscribe merchant tusdm period: _install
+    npx tsx src/cli.ts subscribe {{merchant}} {{tusdm}} {{period}}
+
+# <merchant> (b or c) charges the current period of its permission.
+pull merchant: _install
+    npx tsx src/cli.ts pull {{merchant}}
+
+# The user revokes <merchant> (b or c): its permission is removed at once,
+# then it is proposed and applied out of the members.
+revoke merchant: _install
+    npx tsx src/cli.ts revoke {{merchant}}
+
+# The user pays <tusdm> from the wallet to <address>.
+pay address tusdm: _install
+    npx tsx src/cli.ts pay {{address}} {{tusdm}}
 
 clean:
     @rm -rf node_modules dist

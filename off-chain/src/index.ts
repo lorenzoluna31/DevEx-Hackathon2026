@@ -1,11 +1,23 @@
-// Library entry point. Re-exports the framework-agnostic core so the package
-// can be imported from a backend or a frontend:
+// Library entry point: the framework-agnostic core of OneSign, importable
+// from a backend or from a browser frontend.
 //
-//   import { GiftCardContract, ProtocolSettings } from "devx-hackathon2026-off-chain";
+//   import { buildPull, fetchAccountState, instantiate } from "devx-hackathon2026-off-chain";
 //
-// Node-only helpers (reading the blueprint from disk, building a wallet from
-// environment variables, persisting the Settings deployment) live behind the
-// "devx-hackathon2026-off-chain/node" subpath so they never reach a browser
-// bundle.
-export * from "./contract.js";
-export * from "./settings.js";
+// Everything here is free of Node-only dependencies. The helpers that need
+// Node (reading the environment, building wallets from mnemonics) live behind
+// the "devx-hackathon2026-off-chain/node" subpath, so they never reach a
+// browser bundle.
+export * from "./account.js";
+export * from "./blueprint.js";
+export * from "./codec.js";
+export * from "./errors.js";
+export * from "./sign.js";
+export * from "./state.js";
+export * from "./time.js";
+export * from "./tx/account.js";
+export * from "./tx/common.js";
+export * from "./tx/members.js";
+export * from "./tx/owner.js";
+export * from "./tx/pull.js";
+export * from "./tx/tusdm.js";
+export * from "./value.js";

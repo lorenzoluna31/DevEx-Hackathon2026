@@ -1,249 +1,557 @@
-import { getBundledValidators, hasBundledBlueprint } from "./contract.js";
+import type { MeshWallet, TxBuilder } from "@meshsdk/core";
+
 import {
-  createGiftCardContractFromEnv,
-  createWalletFromEnv,
-  DEPLOYMENT_FILE,
-  type GiftCardEnv,
-  loadDeployment,
+  type AccountInstance,
+  type AccountState,
+  buildAddPermission,
+  buildApplyMembers,
+  buildCreateAccount,
+  buildDeposit,
+  buildMintTusdm,
+  buildOwnerPay,
+  buildProposeMembers,
+  buildPull,
+  buildRevoke,
+  fetchAccountState,
+  getBundledValidators,
+  hasBundledBlueprint,
+  instantiate,
+  isAlreadyRegisteredFailure,
+  credentialAlreadyRegistered,
+  lovelaceForPermissions,
+  membersWith,
+  membersWithout,
+  ONE_TUSDM,
+  paymentKeyHash,
+  signAndSubmit,
+  type Tusdm,
+  tusdm,
+  TUSDM_DECIMALS,
+  type UnsignedTx,
+} from "./index.js";
+import {
+  ACCOUNT_FILE,
+  type ChainProvider,
+  connect,
+  createWallet,
+  loadAccount,
   loadEnv,
-  resolveNetwork,
-  saveDeployment,
+  mnemonicOf,
+  type OneSignEnv,
+  payerOf,
+  type Role,
+  saveAccount,
   topupOnDevnet,
   waitForTx,
   waitUntil,
 } from "./node.js";
-import { launchSettings } from "./settings.js";
 
-// Runnable entry point for `just dev` / `npm start` and the Settings and gift
-// card commands. It submits real transactions when the blueprint is bundled and
-// the required environment variables are present, and degrades to guidance
-// otherwise. The blueprint is bundled from ../blueprint/plutus.json before this
-// runs (the npm "pre" hooks call scripts/bundle-blueprint.mjs).
+// The development CLI: one command per operation of an account, signed with
+// the mnemonics of off-chain/.env. It is a thin layer: every command reads the
+// state, calls a builder of the library, signs and submits. The blueprint is
+// bundled from ../blueprint/plutus.json before this runs (the npm "pre" hooks
+// call scripts/bundle-blueprint.mjs).
 //
-//   npm start                                 # status: blueprint + env + settings
-//   npx tsx src/cli.ts settings-init [delayMs] # launch the Settings instance
-//   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
-//   npx tsx src/cli.ts create <name> <lovelace>
-//   npx tsx src/cli.ts redeem <createTxHash>
+//   npm start                                   # status
+//   npx tsx src/cli.ts account-create [applyDelayMs] [minPeriodMs] [maxPermissions]
+//   npx tsx src/cli.ts mint-tusdm <amount> [user|merchantB|merchantC|team]
+//   npx tsx src/cli.ts deposit <tusdm> [ada]
+//   npx tsx src/cli.ts subscribe <b|c> <tusdm per period> <periodMs>
+//   npx tsx src/cli.ts pull <b|c>
+//   npx tsx src/cli.ts revoke <b|c>
+//   npx tsx src/cli.ts pay <address> <tusdm>
 
-async function printStatus(): Promise<void> {
-  if (!hasBundledBlueprint()) {
-    console.log("No blueprint bundled.");
-    console.log(
-      "Build the on-chain component first:  just -f ../on-chain/Justfile build",
-    );
-    return;
-  }
+type Session = {
+  env: OneSignEnv;
+  provider: ChainProvider;
+  builder: TxBuilder;
+};
 
-  const { giftCard, redeem } = getBundledValidators();
-  console.log("Bundled on-chain blueprint:");
-  console.log(`  gift_card (mint):  ${giftCard.length} hex chars`);
-  console.log(`  redeem    (spend): ${redeem.length} hex chars`);
-  console.log("");
-
-  const env = loadEnv();
-  if (!env.ok) {
-    console.log("To submit transactions, set the following (see .env.example):");
-    for (const key of env.missing) console.log(`  - ${key}`);
-    return;
-  }
-
-  const deployment = loadDeployment();
-  if (deployment === null) {
-    console.log("Environment ready. No Settings instance yet; launch one with:");
-    console.log("  npx tsx src/cli.ts settings-init");
-    return;
-  }
-  const { settings } = await createGiftCardContractFromEnv({ env: env.env, deployment });
-  try {
-    const state = await settings.read();
-    console.log(`Settings: pause_protocol = ${state.paused}`);
-    if (state.pending) {
-      const at = new Date(state.pending.applyAfter).toISOString();
-      console.log(`  pending: pause_protocol = ${state.pending.paused} (apply after ${at})`);
-    }
-  } catch (err) {
-    console.log(err instanceof Error ? err.message : String(err));
-  }
-}
-
-function requireEnv(): GiftCardEnv {
+function requireEnv(): OneSignEnv {
   if (!hasBundledBlueprint()) {
     throw new Error(
-      "No blueprint bundled. Build on-chain first: " +
-        "just -f ../on-chain/Justfile build",
+      "No blueprint bundled. Build on-chain first: just -f ../on-chain/Justfile build",
     );
   }
   const env = loadEnv();
   if (!env.ok) {
     throw new Error(
-      `Missing required configuration: ${env.missing.join(", ")}. ` +
-        "See .env.example.",
+      `Missing required configuration: ${env.missing.join(", ")}. See .env.example.`,
     );
   }
   return env.env;
 }
 
-async function connect() {
+async function open(): Promise<Session> {
   const env = requireEnv();
-  const deployment = loadDeployment();
-  if (deployment === null) {
+  return { env, ...(await connect(env)) };
+}
+
+/** A role's wallet. On a devnet, a wallet with nothing is funded by the faucet. */
+async function walletOf(session: Session, role: Role): Promise<MeshWallet> {
+  const { env, provider } = session;
+  const wallet = await createWallet(provider, env.networkId, mnemonicOf(env, role));
+  const address = await wallet.getChangeAddress();
+  if ((await provider.fetchAddressUTxOs(address)).length === 0) {
+    // Two UTxOs: one to spend and one to put up as collateral. Amounts in ADA.
+    if (await topupOnDevnet(provider, address, "1000")) {
+      await topupOnDevnet(provider, address, "1000");
+      for (let i = 0; i < 60; i++) {
+        if ((await provider.fetchAddressUTxOs(address)).length >= 2) break;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      console.log(`Funded ${role} (${address.slice(0, 24)}…) from the devnet faucet.`);
+    }
+  }
+  return wallet;
+}
+
+/** The account kept in account.json, on this network. */
+function requireAccount(session: Session): AccountInstance {
+  const account = loadAccount();
+  if (account === null) {
     throw new Error(
-      `No Settings instance (${DEPLOYMENT_FILE} missing). Launch one first: ` +
-        "npx tsx src/cli.ts settings-init",
+      `No account yet (${ACCOUNT_FILE} missing). Create one first: just account-create`,
     );
   }
-  return createGiftCardContractFromEnv({ env, deployment });
+  return instantiate(account, session.env.networkId);
 }
 
-async function settingsInit(applyDelay: number): Promise<void> {
-  const env = requireEnv();
-  const { wallet, provider } = await createWalletFromEnv(env);
+/** tUSDM is minted by the team key: its policy follows from MNEMONIC_TEAM. */
+async function tusdmOf(session: Session): Promise<Tusdm> {
+  const team = await createWallet(
+    session.provider,
+    session.env.networkId,
+    mnemonicOf(session.env, "team"),
+  );
+  return tusdm(paymentKeyHash(await team.getChangeAddress()));
+}
 
-  // On a local devnet, top the wallet up from the faucet so a fresh wallet has
-  // funds + collateral. Amount is in ADA. No-op (and not needed) on Blockfrost.
-  const address = await wallet.getChangeAddress();
-  if (await topupOnDevnet(provider, address, "10000")) {
-    console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
+/** "12.5" tUSDM → 12_500_000 base units. */
+function parseTusdm(text: string): bigint {
+  const match = /^(\d+)(?:\.(\d{1,6}))?$/.exec(text);
+  if (!match) throw new Error(`"${text}" is not an amount of tUSDM (e.g. 20 or 12.5)`);
+  const [, whole, fraction = ""] = match;
+  return BigInt(whole!) * ONE_TUSDM + BigInt(fraction.padEnd(TUSDM_DECIMALS, "0"));
+}
+
+function formatTusdm(quantity: bigint): string {
+  const whole = quantity / ONE_TUSDM;
+  const fraction = (quantity % ONE_TUSDM).toString().padStart(TUSDM_DECIMALS, "0");
+  return `${whole}.${fraction}`.replace(/\.?0+$/, "");
+}
+
+const formatAda = (lovelace: bigint) => `${(Number(lovelace) / 1e6).toFixed(6)} ADA`;
+const formatTime = (ms: number) => new Date(ms).toISOString();
+
+function merchantRole(name: string | undefined): Role {
+  switch ((name ?? "").toLowerCase()) {
+    case "b":
+    case "merchantb":
+      return "merchantB";
+    case "c":
+    case "merchantc":
+      return "merchantC";
+    default:
+      throw new Error(`"${name}" is not a merchant: use b or c`);
   }
-
-  const { built, deployment } = await launchSettings({
-    provider,
-    wallet,
-    network: await resolveNetwork(env, provider),
-    applyDelay,
-  });
-  await built.sign();
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, address);
-  saveDeployment(deployment);
-
-  console.log("Settings launched with pause_protocol = false.");
-  console.log(`  tx: ${txHash}`);
-  console.log(`  saved to ${DEPLOYMENT_FILE}; gift cards are bound to it.`);
 }
 
-async function setPaused(paused: boolean): Promise<void> {
-  const { settings, provider, wallet } = await connect();
-  const address = await wallet.getChangeAddress();
+/** Sign, submit and wait until every address in `seenAt` lists the outputs. */
+async function send(
+  session: Session,
+  what: string,
+  tx: UnsignedTx,
+  signers: MeshWallet[],
+  seenAt: string[],
+): Promise<void> {
+  const txHash = await signAndSubmit(tx, signers);
+  const bytes = tx.built.signedTx!.length / 2;
+  console.log(`${what}`);
+  console.log(`  tx: ${txHash}  (${bytes} bytes, fee ${formatAda(tx.fee)})`);
+  await waitForTx(session.provider, txHash);
+  for (const address of seenAt) await waitForTx(session.provider, txHash, address);
+}
 
-  // The settings validator rejects a proposal that doesn't change the value.
-  const state = await settings.read();
-  if (state.paused === paused && state.pending === null) {
-    console.log(`Already pause_protocol = ${paused}; nothing to do.`);
+const readState = (session: Session, instance: AccountInstance): Promise<AccountState> =>
+  fetchAccountState(session.provider, instance, session.builder);
+
+/**
+ * How long a proposal stays valid. Its apply has to wait for this window to
+ * close, so it is kept short: a few blocks.
+ */
+const proposeTtlMs = (session: Session) =>
+  session.env.provider.kind === "yaci" ? 15_000 : 120_000;
+
+/**
+ * How much of a period must be left for a charge to be sent: the time a
+ * transaction needs to be signed and reach a block.
+ */
+const minPullWindowMs = (session: Session) =>
+  session.env.provider.kind === "yaci" ? 5_000 : 60_000;
+
+// ---------------------------------------------------------------- commands
+
+async function printStatus(): Promise<void> {
+  if (!hasBundledBlueprint()) {
+    console.log("No blueprint bundled.");
+    console.log("Build the on-chain component first:  just -f ../on-chain/Justfile build");
+    return;
+  }
+  const validators = getBundledValidators();
+  console.log("Bundled on-chain blueprint:");
+  console.log(`  pull_permissions: ${validators.pullPermissions.length / 2} bytes`);
+  console.log(`  owner_deposit:    ${validators.ownerDeposit.length / 2} bytes`);
+  console.log("");
+
+  const env = loadEnv();
+  if (!env.ok) {
+    console.log("To reach a chain, set the following (see .env.example):");
+    for (const key of env.missing) console.log(`  - ${key}`);
+    return;
+  }
+  const account = loadAccount();
+  if (account === null) {
+    console.log("Environment ready. No account yet; create one with:");
+    console.log("  just account-create");
     return;
   }
 
-  let applyAfter: number;
-  if (state.pending?.paused === paused) {
-    applyAfter = state.pending.applyAfter;
-    console.log(`pause_protocol = ${paused} is already proposed; applying it.`);
-  } else {
-    const proposal = await settings.proposePaused(paused);
-    await proposal.built.sign();
-    await proposal.built.submit();
-    const proposeTx = proposal.built.txHash;
-    console.log(`Proposed pause_protocol = ${paused}.`);
-    console.log(`  tx: ${proposeTx}`);
-    await waitForTx(provider, proposeTx, address);
-    applyAfter = proposal.applyAfter;
+  const session: Session = { env: env.env, ...(await connect(env.env)) };
+  const instance = instantiate(account, env.env.networkId);
+  console.log("Account");
+  console.log(`  owner:            ${account.owner}`);
+  console.log(`  wallet address:   ${instance.wallet.address}`);
+  console.log(`  settings address: ${instance.settings.address}`);
+  console.log(`  pull_permissions: ${instance.pullPermissions.scriptHash}`);
+  console.log(`  owner_deposit:    ${instance.ownerDeposit.scriptHash}`);
+  console.log(
+    `  apply delay ${account.applyDelayMs} ms, minimum period ${account.minPeriodMs} ms, ` +
+      `at most ${account.maxPermissions} permissions`,
+  );
+
+  let state: AccountState;
+  try {
+    state = await readState(session, instance);
+  } catch (err) {
+    console.log(err instanceof Error ? err.message : String(err));
+    return;
   }
-
-  console.log(`Waiting until ${new Date(applyAfter).toISOString()} to apply it…`);
-  await waitUntil(provider, applyAfter);
-
-  const apply = await settings.apply();
-  await apply.sign();
-  await apply.submit();
-  const applyTx = apply.txHash;
-  await waitForTx(provider, applyTx, address);
-  console.log(`Applied: pause_protocol = ${paused}.`);
-  console.log(`  tx: ${applyTx}`);
-}
-
-async function create(tokenName: string, lovelace: string): Promise<void> {
-  const { contract, wallet, provider } = await connect();
-
-  const address = await wallet.getChangeAddress();
-  const topped = await topupOnDevnet(provider, address, "10000"); // 10,000 ADA
-  if (topped) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-
-  const built = await contract.createGiftCard(tokenName, { lovelace: BigInt(lovelace) });
-  await built.sign(); // the wallet signs
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, address);
-
-  console.log(`Gift card "${tokenName}" created.`);
-  console.log(`  tx: ${txHash}`);
-  console.log("Redeem it with:");
-  console.log(`  npx tsx src/cli.ts redeem ${txHash}`);
-}
-
-async function redeem(createTxHash: string): Promise<void> {
-  const { contract, provider, wallet } = await connect();
-
-  const giftCardUtxo = await contract.getGiftCardUtxo(createTxHash);
-  if (giftCardUtxo === undefined) {
-    throw new Error(
-      `No gift-card UTxO (output with an inline datum) found in tx ${createTxHash}.`,
+  console.log("");
+  console.log(`State at ${formatTime(state.now)}`);
+  console.log(`  ADA: ${formatAda(state.lovelace)}`);
+  for (const [unit, quantity] of Object.entries(state.tokens)) {
+    console.log(`  token ${unit}: ${quantity}`);
+  }
+  console.log(`  members (threshold ${state.threshold}): ${state.members.join(", ")}`);
+  if (state.pendingMembers) {
+    console.log(
+      `  pending members: ${state.pendingMembers.members.join(", ")} ` +
+        `(apply after ${formatTime(state.pendingMembers.applyAfter)})`,
     );
   }
+  if (state.permissions.length === 0) console.log("  no permissions");
+  for (const p of state.permissions) {
+    console.log(`  permission ${p.index}: puller ${p.puller}`);
+    console.log(`      pays ${p.amount} of ${p.asset.policyId}.${p.asset.assetName}`);
+    console.log(`      to ${p.payee}`);
+    console.log(
+      `      every ${p.periodMs} ms from ${formatTime(p.start)}` +
+        (p.end === null ? "" : ` until ${formatTime(p.end)}`),
+    );
+    console.log(
+      `      last period charged: ${p.lastPeriod < 0 ? "none" : p.lastPeriod}` +
+        (p.pullerIsMember ? "" : "  (puller is not a member yet)"),
+    );
+    if (p.charge.chargeable) {
+      console.log(`      period ${p.charge.period} can be charged now`);
+    } else if (p.charge.chargeableFrom === null) {
+      console.log(`      cannot be charged again (${p.charge.reason})`);
+    } else {
+      console.log(
+        `      period ${p.charge.nextPeriod} can be charged from ` +
+          formatTime(p.charge.chargeableFrom),
+      );
+    }
+  }
+}
 
-  const built = await contract.redeemGiftCard(giftCardUtxo);
-  await built.sign();
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, await wallet.getChangeAddress());
+async function accountCreate(args: string[]): Promise<void> {
+  const [applyDelayMs = 60_000, minPeriodMs = 60_000, maxPermissions = 10] =
+    args.map(Number);
+  if (![applyDelayMs, minPeriodMs, maxPermissions].every(Number.isSafeInteger)) {
+    throw new Error("usage: account-create [applyDelayMs] [minPeriodMs] [maxPermissions]");
+  }
+  const session = await open();
+  const user = await walletOf(session, "user");
+  const address = await user.getChangeAddress();
 
-  console.log("Gift card redeemed; assets released to your wallet.");
-  console.log(`  tx: ${txHash}`);
+  const created = await buildCreateAccount(session.builder, {
+    payer: await payerOf(session.builder, user),
+    applyDelayMs,
+    minPeriodMs,
+    maxPermissions,
+  });
+  const { instance } = created;
+  await send(session, "Settings launched: members = [owner], threshold 1.", created.launch, [user], [
+    instance.settings.address,
+  ]);
+  try {
+    await send(session, "Wallet minted, with pull_permissions and owner_deposit.", created.mint, [user], [
+      instance.wallet.address,
+      address,
+    ]);
+  } catch (err) {
+    // Limitation L2: seen at submission when the provider cannot tell before.
+    if (isAlreadyRegisteredFailure(err)) {
+      throw credentialAlreadyRegistered(["pull_permissions or owner_deposit"], instance);
+    }
+    throw err;
+  }
+  saveAccount(created.account);
+  console.log(`Account saved to ${ACCOUNT_FILE}.`);
+  console.log(`  wallet address: ${instance.wallet.address}`);
+  console.log("Deposit before adding permissions:  just deposit <tusdm>");
+}
+
+async function mintTusdm(args: string[]): Promise<void> {
+  const [amount, recipient = "user"] = args;
+  if (amount === undefined) throw new Error("usage: mint-tusdm <amount> [role]");
+  if (!["user", "merchantB", "merchantC", "team"].includes(recipient)) {
+    throw new Error(`"${recipient}" is not one of user, merchantB, merchantC, team`);
+  }
+  const session = await open();
+  const team = await walletOf(session, "team");
+  const to = await (await walletOf(session, recipient as Role)).getChangeAddress();
+  const quantity = parseTusdm(amount);
+  const tx = await buildMintTusdm(session.builder, {
+    payer: await payerOf(session.builder, team),
+    recipients: [{ address: to, quantity }],
+  });
+  await send(session, `Minted ${formatTusdm(quantity)} tUSDM for ${recipient}.`, tx, [team], [to]);
+  console.log(`  tUSDM: ${tx.tusdm.unit}`);
+}
+
+async function deposit(args: string[]): Promise<void> {
+  const [amount, ada] = args;
+  if (amount === undefined) throw new Error("usage: deposit <tusdm> [ada]");
+  const session = await open();
+  const instance = requireAccount(session);
+  const user = await walletOf(session, "user");
+  const token = await tusdmOf(session);
+  const state = await readState(session, instance);
+
+  // By default, top the wallet up to the ADA a full permission list needs.
+  const needed = await lovelaceForPermissions(session.builder, state);
+  const lovelace =
+    ada !== undefined
+      ? BigInt(Math.round(Number(ada) * 1e6))
+      : needed > state.lovelace
+        ? needed - state.lovelace
+        : 0n;
+  const quantity = parseTusdm(amount);
+  const tx = await buildDeposit(session.builder, {
+    state,
+    payer: await payerOf(session.builder, user),
+    deposit: {
+      ...(lovelace > 0n ? { lovelace } : {}),
+      ...(quantity > 0n ? { [token.unit]: quantity } : {}),
+    },
+  });
+  await send(
+    session,
+    `Deposited ${formatTusdm(quantity)} tUSDM and ${formatAda(lovelace)}.`,
+    tx,
+    [user],
+    [instance.wallet.address, await user.getChangeAddress()],
+  );
+}
+
+/** Propose `members`, wait for the delay, and apply them. */
+async function changeMembers(
+  session: Session,
+  instance: AccountInstance,
+  user: MeshWallet,
+  members: (state: AccountState) => string[],
+): Promise<void> {
+  const address = await user.getChangeAddress();
+  let state = await readState(session, instance);
+  const wanted = members(state);
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((m, i) => m === b[i]);
+
+  if (state.pendingMembers === null || !same(state.pendingMembers.members, wanted)) {
+    if (state.pendingMembers === null && same(state.members, wanted)) return;
+    const proposed = await buildProposeMembers(session.builder, {
+      state,
+      payer: await payerOf(session.builder, user),
+      members: wanted,
+      ttlMs: proposeTtlMs(session),
+    });
+    await send(session, `Proposed members: ${wanted.join(", ")}.`, proposed, [user], [
+      instance.settings.address,
+      address,
+    ]);
+    state = await readState(session, instance);
+  }
+  const applyAfter = state.pendingMembers!.applyAfter;
+  console.log(`Waiting until ${formatTime(applyAfter)} to apply them…`);
+  await waitUntil(session.provider, applyAfter);
+  const applied = await buildApplyMembers(session.builder, {
+    state: await readState(session, instance),
+    payer: await payerOf(session.builder, user),
+  });
+  await send(session, "Members applied.", applied, [user], [instance.settings.address, address]);
+}
+
+async function subscribe(args: string[]): Promise<void> {
+  const [merchantName, amount, periodMs] = args;
+  if (amount === undefined || periodMs === undefined) {
+    throw new Error("usage: subscribe <b|c> <tusdm per period> <periodMs>");
+  }
+  const session = await open();
+  const instance = requireAccount(session);
+  const user = await walletOf(session, "user");
+  const merchant = await walletOf(session, merchantRole(merchantName));
+  const merchantAddress = await merchant.getChangeAddress();
+  const puller = paymentKeyHash(merchantAddress);
+  const token = await tusdmOf(session);
+
+  // 1. The permission. It can be charged only once the merchant is a member.
+  const state = await readState(session, instance);
+  if (state.permissions.some((p) => p.puller === puller)) {
+    console.log("The merchant already has a permission.");
+  } else {
+    const added = await buildAddPermission(session.builder, {
+      state,
+      payer: await payerOf(session.builder, user),
+      permission: {
+        puller,
+        payee: merchantAddress,
+        asset: token,
+        amount: parseTusdm(amount),
+        periodMs: Number(periodMs),
+      },
+    });
+    await send(
+      session,
+      `Permission added: ${amount} tUSDM every ${periodMs} ms, from ${formatTime(added.permission.start)}.`,
+      added,
+      [user],
+      [instance.wallet.address, await user.getChangeAddress()],
+    );
+  }
+  // 2 and 3. The proposal that makes the merchant a member, and its apply.
+  await changeMembers(session, instance, user, (s) => membersWith(s, puller));
+  console.log("Subscribed: the merchant can charge with  just pull " + merchantName);
+}
+
+async function pull(args: string[]): Promise<void> {
+  const session = await open();
+  const instance = requireAccount(session);
+  const merchant = await walletOf(session, merchantRole(args[0]));
+  const address = await merchant.getChangeAddress();
+  const tx = await buildPull(session.builder, {
+    state: await readState(session, instance),
+    payer: await payerOf(session.builder, merchant),
+    minWindowMs: minPullWindowMs(session),
+  });
+  await send(
+    session,
+    `Charged period ${tx.period}: ${tx.permission.amount} base units to ${tx.permission.payee.slice(0, 24)}…`,
+    tx,
+    [merchant],
+    [instance.wallet.address, address],
+  );
+  console.log(`  execution units: ${tx.exUnits.mem} mem, ${tx.exUnits.steps} steps`);
+}
+
+async function revoke(args: string[]): Promise<void> {
+  const session = await open();
+  const instance = requireAccount(session);
+  const user = await walletOf(session, "user");
+  const merchant = await walletOf(session, merchantRole(args[0]));
+  const puller = paymentKeyHash(await merchant.getChangeAddress());
+
+  // 1. The revocation: from here on the merchant's charges fail.
+  const state = await readState(session, instance);
+  if (state.permissions.some((p) => p.puller === puller)) {
+    const tx = await buildRevoke(session.builder, {
+      state,
+      payer: await payerOf(session.builder, user),
+      puller,
+    });
+    await send(session, "Permission revoked: the merchant can no longer charge.", tx, [user], [
+      instance.wallet.address,
+      await user.getChangeAddress(),
+    ]);
+  } else {
+    console.log("The merchant has no permission.");
+  }
+  // 2. The merchant leaves `members` too.
+  await changeMembers(session, instance, user, (s) => membersWithout(s, puller));
+}
+
+async function pay(args: string[]): Promise<void> {
+  const [recipient, amount] = args;
+  if (recipient === undefined || amount === undefined) {
+    throw new Error("usage: pay <address> <tusdm>");
+  }
+  const session = await open();
+  const instance = requireAccount(session);
+  const user = await walletOf(session, "user");
+  const token = await tusdmOf(session);
+  const quantity = parseTusdm(amount);
+  const tx = await buildOwnerPay(session.builder, {
+    state: await readState(session, instance),
+    payer: await payerOf(session.builder, user),
+    recipient,
+    amount: { [token.unit]: quantity },
+  });
+  await send(session, `Paid ${formatTusdm(quantity)} tUSDM to ${recipient.slice(0, 24)}…`, tx, [user], [
+    instance.wallet.address,
+    recipient,
+  ]);
 }
 
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
-
   switch (command) {
     case undefined:
     case "status":
-      await printStatus();
-      break;
-    case "settings-init": {
-      const delay = Number(args[0] ?? "0");
-      if (!Number.isSafeInteger(delay) || delay < 0) {
-        throw new Error("usage: settings-init [applyDelayMs]");
-      }
-      await settingsInit(delay);
-      break;
-    }
-    case "pause":
-      await setPaused(true);
-      break;
-    case "unpause":
-      await setPaused(false);
-      break;
-    case "create":
-      if (args.length < 2) {
-        throw new Error("usage: create <tokenName> <lovelace>");
-      }
-      await create(args[0]!, args[1]!);
-      break;
-    case "redeem":
-      if (args.length < 1) {
-        throw new Error("usage: redeem <createTxHash>");
-      }
-      await redeem(args[0]!);
-      break;
+      return printStatus();
+    case "account-create":
+      return accountCreate(args);
+    case "mint-tusdm":
+      return mintTusdm(args);
+    case "deposit":
+      return deposit(args);
+    case "subscribe":
+      return subscribe(args);
+    case "pull":
+      return pull(args);
+    case "revoke":
+      return revoke(args);
+    case "pay":
+      return pay(args);
     default:
       throw new Error(
-        `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | redeem",
+        `Unknown command "${command}". Use: status | account-create | mint-tusdm | ` +
+          "deposit | subscribe | pull | revoke | pay",
       );
   }
 }
 
+/** The node's or the provider's own words, when an error carries them. */
+function causeOf(err: unknown): string | undefined {
+  const cause = err instanceof Error ? err.cause : undefined;
+  if (cause === undefined || cause === null) return undefined;
+  const text = cause instanceof Error ? cause.message : JSON.stringify(cause);
+  return text.length > 1500 ? `${text.slice(0, 1500)}…` : text;
+}
+
 main().catch((err) => {
   console.error(err instanceof Error ? err.message : err);
+  const cause = causeOf(err);
+  if (cause !== undefined) console.error(`  cause: ${cause}`);
   process.exit(1);
 });

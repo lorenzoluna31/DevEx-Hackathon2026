@@ -9,8 +9,8 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Conventions
 
-- One document per protocol or feature (e.g. `giftcard.md`). Add new ones next
-  to it and list them below.
+- One document per protocol or feature. Add new ones here, or link them below
+  when they live elsewhere.
 - Each document describes **actors**, **assets**, **validators** (parameters,
   datum, redeemer, and the rules they enforce), **transactions** (inputs,
   outputs, mint), and the **invariants** the protocol must keep.
@@ -22,6 +22,5 @@ against: if the code and the spec disagree, one of them is wrong.
 ## Documents
 
 - [`../docs/design.md`](../docs/design.md): the OneSign specification
-  (`pull_permissions` and `owner_deposit`). It lives under `docs/`.
-- [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project.
+  (`pull_permissions`, `owner_deposit` and the transactions around them). It
+  lives under `docs/`.

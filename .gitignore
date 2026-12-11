@@ -13,9 +13,11 @@ node_modules/
 
 # Environment
 .env.local
-# The off-chain secrets file (MNEMONIC). The root .env is the shared
+# The off-chain secrets file (the mnemonics). The root .env is the shared
 # connection seam and is committed.
 off-chain/.env
+# The account the development CLI created, on whatever chain it was run on
+off-chain/account.json
 
 # IDE
 .idea/
