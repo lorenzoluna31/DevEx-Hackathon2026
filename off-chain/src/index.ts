@@ -10,6 +10,7 @@
 export * from "./account.js";
 export * from "./blueprint.js";
 export * from "./codec.js";
+export * from "./deployment.js";
 export * from "./errors.js";
 export * from "./sign.js";
 export * from "./state.js";

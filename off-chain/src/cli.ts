@@ -1,3 +1,6 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
 import { BlockfrostProvider, type MeshWallet, output, type TxBuilder } from "@meshsdk/core";
 
 import {
@@ -13,7 +16,10 @@ import {
   buildPull,
   buildRevoke,
   buildUnsigned,
+  checkDeployment,
   DEFAULT_MAX_PERMISSIONS,
+  type Deployment,
+  describeDeployment,
   fetchAccountState,
   getBundledValidators,
   hasBundledBlueprint,
@@ -68,6 +74,8 @@ import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
 //   npx tsx src/cli.ts wallets                  # make the test wallets, show their addresses
 //   npx tsx src/cli.ts balances                 # what they hold on preprod
 //   npx tsx src/cli.ts send-ada <from> <to> <ada>   # between the test wallets
+//   npx tsx src/cli.ts record-deployment [<step>=<txHash> ...]
+//   npx tsx src/cli.ts verify-deployment [file]     # no network
 
 type Session = {
   env: OneSignEnv;
@@ -694,6 +702,106 @@ async function sendAda(args: string[]): Promise<void> {
   console.log(`  to: ${recipient}`);
 }
 
+// ----------------------------------------------------------- the deployment
+
+/** Where the record of the account deployed on `network` is kept. */
+const deploymentFile = (network: string) => `../deployments/${network}.json`;
+
+/**
+ * Write the record of the account in account.json, on the public network of
+ * ../.env: its parameters, every hash and address that follows from them, the
+ * permissions it holds, and the transactions given as `<step>=<hash>`. The
+ * chain is read first: the account and every transaction must be on it.
+ */
+async function recordDeployment(args: string[]): Promise<void> {
+  const session = await open();
+  const { network } = session.env;
+  if (session.env.provider.kind === "yaci") {
+    throw new Error(
+      "A local devnet is up (INDEXER_URL in ../.env): an account on it is not a deployment.",
+    );
+  }
+  const instance = requireAccount(session);
+  const state = await readState(session, instance);
+  const team = await createWallet(
+    session.provider,
+    session.env.networkId,
+    mnemonicOf(session.env, "team"),
+  );
+
+  const transactions: { step: string; txHash: string }[] = [];
+  for (const arg of args) {
+    const at = arg.indexOf("=");
+    const [step, txHash] = [arg.slice(0, at), arg.slice(at + 1)];
+    if (at <= 0 || !/^[0-9a-f]{64}$/.test(txHash)) {
+      throw new Error(`"${arg}" is not <step>=<transaction hash>`);
+    }
+    try {
+      await session.provider.fetchTxInfo(txHash);
+    } catch (cause) {
+      throw new Error(`The transaction of "${step}", ${txHash}, is not on ${network}.`, {
+        cause,
+      });
+    }
+    transactions.push({ step, txHash });
+  }
+
+  const record = describeDeployment({
+    network,
+    parameters: instance.params,
+    teamKeyHash: paymentKeyHash(await team.getChangeAddress()),
+    permissions: state.permissions,
+    transactions,
+  });
+  const file = deploymentFile(network);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
+  console.log(
+    `Recorded the account at ${record.wallet.address} on ${network}, with ` +
+      `${record.permissions.length} permission(s) and ${transactions.length} transaction(s).`,
+  );
+  console.log(`  file: off-chain/${file}`);
+  console.log("Check it, without a network:  just verify-deployment");
+}
+
+/**
+ * Check a deployment record against the bundled blueprint: derive the scripts
+ * again from the parameters it records, and compare every hash and address
+ * with the recorded ones. No network, no key and no mnemonic are used.
+ */
+function verifyDeployment(args: string[]): void {
+  const file = args[0] ?? deploymentFile("preprod");
+  if (!hasBundledBlueprint()) {
+    throw new Error(
+      "No blueprint bundled. Build on-chain first: just -f ../on-chain/Justfile build",
+    );
+  }
+  if (!existsSync(file)) throw new Error(`No deployment record at ${file}.`);
+  const record = JSON.parse(readFileSync(file, "utf-8")) as Deployment;
+
+  const checks = checkDeployment(record);
+  const width = Math.max(...checks.map((check) => check.what.length));
+  console.log(`Deployment on ${record.network}, as recorded in ${file}.`);
+  console.log("Derived again from the blueprint and the recorded parameters:");
+  for (const check of checks) {
+    if (check.ok) {
+      console.log(`  ✓ ${check.what.padEnd(width)}  ${check.derived}`);
+    } else {
+      console.log(`  ✗ ${check.what}`);
+      console.log(`      recorded: ${check.recorded}`);
+      console.log(`      derived:  ${check.derived}`);
+    }
+  }
+  const failed = checks.filter((check) => !check.ok).length;
+  if (failed > 0) {
+    throw new Error(
+      `${failed} of ${checks.length} values differ: the validators or the parameters are ` +
+        "not the ones this deployment was made from.",
+    );
+  }
+  console.log(`All ${checks.length} values match: this source is what is deployed.`);
+}
+
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   switch (command) {
@@ -720,10 +828,15 @@ async function main(): Promise<void> {
       return balances();
     case "send-ada":
       return sendAda(args);
+    case "record-deployment":
+      return recordDeployment(args);
+    case "verify-deployment":
+      return verifyDeployment(args);
     default:
       throw new Error(
         `Unknown command "${command}". Use: status | account-create | mint-tusdm | ` +
-          "deposit | subscribe | pull | revoke | pay | wallets | balances | send-ada",
+          "deposit | subscribe | pull | revoke | pay | wallets | balances | send-ada | " +
+          "record-deployment | verify-deployment",
       );
   }
 }

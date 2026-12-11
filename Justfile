@@ -33,6 +33,14 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
+# --- Deployment ---
+# Check that deployments/preprod.json is what this source gives: build the
+# validators, apply the recorded parameters and compare every script hash,
+# policy and address with the recorded ones. Uses no network.
+verify-deployment: build-on-chain
+    @echo '{{BOLD + CYAN}}▶ deployment · verifying · deployments/preprod.json{{NORMAL}}'
+    @just -f off-chain/Justfile verify-deployment
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

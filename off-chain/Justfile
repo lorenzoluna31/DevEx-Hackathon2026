@@ -118,5 +118,21 @@ balances: _install _bundle
 send-ada from to ada: _install _bundle
     @npx tsx src/cli.ts send-ada {{from}} {{to}} {{ada}}
 
+# ---------------------------------------------------------- the deployment
+
+# Write ../deployments/<network>.json for the account in account.json, on the
+# public network of ../.env: its parameters, every script hash and address
+# that follows from them, the permissions it holds, and the transactions
+# given, each as <step>=<hash>, with a link to an explorer. It reads the
+# chain: the account and every transaction must be there.
+record-deployment *transactions: _install
+    @npx tsx src/cli.ts record-deployment {{transactions}}
+
+# Check a deployment record against the blueprint: apply the parameters it
+# records to pull_permissions and owner_deposit, and compare every script
+# hash, policy and address with the ones it records. Uses no network.
+verify-deployment file="../deployments/preprod.json": _install _bundle
+    @npx tsx src/cli.ts verify-deployment {{file}}
+
 clean:
     @rm -rf node_modules dist
