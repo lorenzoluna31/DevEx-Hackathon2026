@@ -211,6 +211,15 @@ describe.runIf(hasBundledBlueprint())("the record of a deployed account", () => 
     expect(failed(noHash)).toEqual(['explorer link of "mint-wallet"']);
   });
 
+  it("refuses a record without the parameters of an account", () => {
+    const { parameters: _parameters, ...rest } = record();
+    for (const broken of [rest, { ...rest, parameters: { owner: OWNER } }, null]) {
+      expect(() => checkDeployment(broken as unknown as Deployment)).toThrowError(
+        expect.objectContaining({ code: "INVALID_ARGUMENT" }),
+      );
+    }
+  });
+
   it("refuses a network that is not a public one", () => {
     expect(() =>
       describeDeployment({

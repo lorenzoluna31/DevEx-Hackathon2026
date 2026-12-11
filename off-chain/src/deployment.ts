@@ -257,6 +257,18 @@ export function checkDeployment(
   record: Deployment,
   validators: OneSignValidators = getBundledValidators(),
 ): DeploymentCheck[] {
+  const isObject = (value: unknown): boolean => typeof value === "object" && value !== null;
+  if (
+    !isObject(record) ||
+    !isObject(record.parameters) ||
+    !isObject(record.parameters.settingsSeed) ||
+    !isObject(record.parameters.walletSeed)
+  ) {
+    throw new OneSignError(
+      "INVALID_ARGUMENT",
+      "The record does not hold the parameters of an account",
+    );
+  }
   const derived = describeDeployment(
     {
       network: record.network,
