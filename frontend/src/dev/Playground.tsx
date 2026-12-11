@@ -3,34 +3,40 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { OneSignError, type OneSignErrorCode } from "@off-chain/errors.js";
 
-import { AccountCard } from "@/components/AccountCard";
-import { BalanceCard } from "@/components/BalanceCard";
-import { ChargesChart } from "@/components/ChargesChart";
+import { AccountPanel } from "@/components/AccountPanel";
+import { CheatOutcome } from "@/components/CheatCard";
 import { HistoryList } from "@/components/HistoryList";
-import { ChargePanel } from "@/components/MerchantView";
+import { ChargePanel, NoPermissionPanel } from "@/components/MerchantView";
 import { Modal } from "@/components/Modal";
 import { NoAccountCard } from "@/components/NoAccountCard";
+import { PeriodsCard } from "@/components/PeriodsCard";
 import { PermissionRow } from "@/components/PermissionRow";
 import { PermissionsCard } from "@/components/PermissionsCard";
 import { PlansCard } from "@/components/PlanCard";
 import { type Step, Stepper } from "@/components/Stepper";
 import { useToasts } from "@/components/Toasts";
+import { TxProgress } from "@/components/TxProgress";
 import { SetupCard } from "@/components/WalletView";
+import { TUSDM } from "@/config/network";
 import { useNow } from "@/hooks/useNow";
+import type { TxActivity } from "@/hooks/useTx";
 import { useT } from "@/i18n";
+import type { CheatResult } from "@/lib/actions";
 import { humanizeError } from "@/lib/errors";
+import type { TxPhase } from "@/lib/tx";
 import type { HistoryEntry } from "@/types";
-import { Badge, LiveDot } from "@/ui/Badge";
 import { Button, type ButtonVariant } from "@/ui/Button";
-import { Card } from "@/ui/Card";
+import { Card, SkeletonRows } from "@/ui/Card";
 import { Notice } from "@/ui/Notice";
-import { CARD_TITLE, GLASS_INSET, META, MONO } from "@/ui/tokens";
+import { Status, Tag } from "@/ui/Status";
+import { ACCOUNT_PANEL, CAPTION, HEADING, MONO, SURFACE } from "@/ui/tokens";
 
 import {
   emptyAccount,
   MERCHANT_B,
   MERCHANT_C,
   MERCHANT_X,
+  MERCHANT_X_ADDRESS,
   sampleAccount,
   sampleHistory,
   sampleWallet,
@@ -38,18 +44,20 @@ import {
 
 // The playground: every component of the app, in every state, with the sample
 // data of `fixtures.ts`. It exists to design and to review; it is part of the
-// development build only (`App.tsx`), and nothing on it comes from the chain.
+// development build only (`App.tsx`), reached by its address, and nothing on
+// it comes from the chain.
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-4">
-      <h2 className={`px-1 ${CARD_TITLE}`}>{title}</h2>
+    <section className="flex flex-col gap-3">
+      <h2 className={HEADING}>{title}</h2>
       {children}
     </section>
   );
 }
 
-const VARIANTS: ButtonVariant[] = ["blue", "pink", "dark", "glass", "revoke"];
+const VARIANTS: ButtonVariant[] = ["primary", "secondary", "ghost", "danger", "dangerQuiet"];
+const ON_BRAND: ButtonVariant[] = ["inverse", "inverseQuiet"];
 
 const STEPS: Step[] = [
   { title: "Give the permission", body: "A step that was done.", state: "done" },
@@ -57,6 +65,50 @@ const STEPS: Step[] = [
   { title: "Wait 1 min", body: "A step whose turn has not come.", state: "upcoming" },
   { title: "Apply the change", body: "A step that was tried and refused.", state: "failed" },
 ];
+
+const SAMPLE_TX = "b4228e51cbdfd4b33ba158ee964ef5d8d4a3f6cefa59c279f1cf26096b60af3a";
+const PHASES: TxPhase[] = ["preparing", "waitingChain", "signing", "submitting", "confirming"];
+
+/** A transaction on its way, at one of its moments. */
+const activityAt = (phase: TxPhase): TxActivity => ({
+  key: "sample",
+  phase,
+  txHash: phase === "preparing" || phase === "waitingChain" ? null : SAMPLE_TX,
+});
+
+/** What the node answers to an attack, shortened as the app shortens it. */
+const NODE_WORDS =
+  'TxSubmitFail (TxValidationErrorInCardanoMode (ShelleyTxValidationError ShelleyBasedEraConway (ApplyTxError (ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) (FailedUnexpectedly (PlutusFailure "The script hash is 3499b4a74f0452539c44d766e000b909ba749460bd3f592435063950"…';
+
+/** The three attacks as the node refuses them, and one it would have taken. */
+function sampleCheats(): CheatResult[] {
+  const refused = {
+    verdict: "refused" as const,
+    txHash: SAMPLE_TX,
+    refusal: { by: "scripts" as const, scripts: ["pullPermissions" as const], unknown: [] },
+    technical: NODE_WORDS,
+    before: 60_000_000n,
+    after: 60_000_000n,
+    untouched: true,
+    unit: TUSDM.unit,
+  };
+  const tried = { amount: 20_000_000n, payee: MERCHANT_X_ADDRESS, period: 36, limit: 20_000_000n };
+  return [
+    { ...refused, id: "chargeTwice", tried },
+    { ...refused, id: "charge25", tried: { ...tried, amount: 25_000_000n } },
+    { ...refused, id: "chargeElsewhere", tried },
+    {
+      ...refused,
+      id: "charge25",
+      verdict: "accepted",
+      refusal: null,
+      technical: "",
+      after: 35_000_000n,
+      untouched: false,
+      tried: { ...tried, amount: 25_000_000n },
+    },
+  ];
+}
 
 /** The codes the off-chain library refuses with, each with what a refusal carries. */
 function sampleErrors(now: number): OneSignError[] {
@@ -111,8 +163,10 @@ export default function Playground() {
       empty: emptyAccount(base),
       ended: apiPro === undefined ? null : { ...apiPro, end: base - 60_000 },
       errors: sampleErrors(base),
+      cheats: sampleCheats(),
     };
   }, []);
+  const [firstPermission] = sample.account.permissions;
 
   return (
     <div className="flex flex-col gap-10">
@@ -126,30 +180,38 @@ export default function Playground() {
           <div className="grid gap-4">
             {VARIANTS.map((variant) => (
               <div key={variant} className="flex flex-wrap items-center gap-3">
-                <span className={`w-16 ${META}`}>{variant}</span>
+                <span className={`w-24 ${CAPTION}`}>{variant}</span>
                 <Button variant={variant} size="lg" icon={<Plus />}>
                   Large
                 </Button>
-                {variant !== "pink" && (
-                  <>
-                    <Button variant={variant} icon={<HandCoins />}>
-                      Regular
-                    </Button>
-                    <Button variant={variant} size="sm">
-                      Small
-                    </Button>
-                  </>
-                )}
-                <Button variant={variant} size={variant === "pink" ? "lg" : "md"} disabled>
+                <Button variant={variant} icon={<HandCoins />}>
+                  Regular
+                </Button>
+                <Button variant={variant} size="sm">
+                  Small
+                </Button>
+                <Button variant={variant} disabled>
                   Disabled
                 </Button>
-                <Button variant={variant} size={variant === "pink" ? "lg" : "md"} loading>
+                <Button variant={variant} loading>
                   Signing
                 </Button>
               </div>
             ))}
+            <div className={`flex flex-wrap items-center gap-3 p-4 ${ACCOUNT_PANEL}`}>
+              {ON_BRAND.map((variant) => (
+                <span key={variant} className="flex flex-wrap items-center gap-3">
+                  <Button variant={variant} size="lg" icon={<Plus />}>
+                    {variant}
+                  </Button>
+                  <Button variant={variant} disabled>
+                    Disabled
+                  </Button>
+                </span>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center gap-3">
-              <span className={`w-16 ${META}`}>try it</span>
+              <span className={`w-24 ${CAPTION}`}>try it</span>
               <Button
                 loading={loading}
                 onClick={() => {
@@ -164,51 +226,64 @@ export default function Playground() {
         </Card>
       </Section>
 
-      <Section title="Badges: what each colour means">
+      <Section title="Statuses and tags: what each colour means">
         <Card>
-          <div className="flex flex-wrap items-center gap-3">
-            <Badge tone="pink" dot>
-              {t.permissions.badges.active}
-            </Badge>
-            <Badge tone="pink" dot>
-              {t.permissions.badges.charged}
-            </Badge>
-            <Badge tone="pink" dot pulse>
-              {t.merchant.permission.chargeableNow}
-            </Badge>
-            <Badge>{t.permissions.badges.pending}</Badge>
-            <Badge>{t.permissions.badges.ended}</Badge>
-            <Badge tone="blue">{t.plans.merchant}</Badge>
-            <Badge tone="alert">{t.permissions.badges.revoked}</Badge>
-            <Badge tone="alert">{t.security.rejected}</Badge>
-            <span className="inline-flex items-center gap-2 text-sm text-slate-600">
-              <LiveDot pulse /> live
-            </span>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <Status>{t.permissions.badges.active}</Status>
+            <Status>{t.permissions.badges.charged}</Status>
+            <Status live>{t.merchant.permission.chargeableNow}</Status>
+            <Status tone="warn">{t.permissions.badges.pending}</Status>
+            <Status tone="neutral">{t.permissions.badges.ended}</Status>
+            <Status tone="bad">{t.permissions.badges.revoked}</Status>
+            <Tag>1 de 3</Tag>
+            <Tag tone="brand" code>
+              pull_permissions
+            </Tag>
+            <Tag tone="ok">{t.security.allowed.badge}</Tag>
+            <Tag tone="warn">{t.plans.inProgress}</Tag>
+            <Tag tone="bad">{t.security.rejected}</Tag>
           </div>
         </Card>
       </Section>
 
-      <Section title="The account">
-        <div className="grid gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-5">
-            <AccountCard account={sample.account} />
-          </div>
-          <BalanceCard
-            account={sample.account}
-            record={null}
-            fetchedAt={sample.base}
-            refreshing={false}
-            stale={false}
-            onRefresh={() => toasts.push({ kind: "info", title: "Refresh asked for" })}
-            className="lg:col-span-7"
-          />
+      <Section title="Notices: information, success, something to do, an error">
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Notice title="Information">{t.merchant.permission.connect}</Notice>
+          <Notice kind="success" title="Success">
+            {t.revoke.revoked}
+          </Notice>
+          <Notice kind="warning" title={t.header.network.offline}>
+            {t.errors.providerUnreachable}
+          </Notice>
+          <Notice
+            kind="error"
+            title={t.account.errorTitle}
+            action={
+              <Button variant="secondary" size="sm">
+                {t.common.retry}
+              </Button>
+            }
+          >
+            {t.wallet.wrongNetwork}
+          </Notice>
         </div>
       </Section>
 
+      <Section title="The account">
+        <AccountPanel
+          account={sample.account}
+          record={null}
+          fetchedAt={sample.base}
+          refreshing={false}
+          onRefresh={() => toasts.push({ kind: "info", title: "Refresh asked for" })}
+          onForget={() => toasts.push({ kind: "info", title: "Another account asked for" })}
+        />
+      </Section>
+
       <Section title="Permissions: open, charged, not started, ended; and a pending change of members">
-        <div className="grid gap-5 lg:grid-cols-12">
+        <div className="grid items-start gap-5 lg:grid-cols-12">
           <PermissionsCard account={sample.account} record={null} className="lg:col-span-7" />
-          <ChargesChart
+          <PeriodsCard
             permissions={sample.account.permissions}
             history={sample.history}
             complete
@@ -227,45 +302,83 @@ export default function Playground() {
       </Section>
 
       <Section title="Plans and history">
-        <div className="grid gap-5 lg:grid-cols-12">
+        <div className="grid items-start gap-5 lg:grid-cols-12">
           <PlansCard account={sample.account} record={null} className="lg:col-span-5" />
           <Card title={t.history.title} className="lg:col-span-7">
             <HistoryList entries={[sample.revoked, ...sample.history]} />
+          </Card>
+          <Card title="A list that is being read" className="lg:col-span-5">
+            <SkeletonRows rows={3} />
           </Card>
         </div>
       </Section>
 
       <Section title="The merchant's side: chargeable, waiting, not a member yet, not connected">
-        <Card>
-          <ul className="grid gap-3 @4xl:grid-cols-2">
-            {sample.account.permissions.map((permission) => (
-              <ChargePanel
-                key={permission.puller}
-                permission={permission}
-                account={sample.account}
-                wallet={sampleWallet(permission.puller)}
-              />
-            ))}
-            {sample.account.permissions.slice(0, 1).map((permission) => (
+        <ul className="grid items-start gap-4 xl:grid-cols-2">
+          {sample.account.permissions.map((permission) => (
+            <ChargePanel
+              key={permission.puller}
+              permission={permission}
+              account={sample.account}
+              wallet={sampleWallet(permission.puller)}
+            />
+          ))}
+          {firstPermission !== undefined && (
+            <>
               <ChargePanel
                 key="not-connected"
-                permission={permission}
+                permission={firstPermission}
                 account={sample.account}
                 wallet={null}
               />
-            ))}
-          </ul>
-          <p className={`mt-3 ${META}`}>
-            Wallets, in order: {[MERCHANT_B, MERCHANT_C, MERCHANT_X].map((key) => key.slice(0, 6)).join(", ")},
-            none.
-          </p>
-        </Card>
+              {/* A charge on its way: where it stands is said next to the button. */}
+              <ChargePanel
+                key="confirming"
+                permission={firstPermission}
+                account={sample.account}
+                wallet={sampleWallet(firstPermission.puller)}
+                onCharge={() => {}}
+                activity={activityAt("confirming")}
+              />
+            </>
+          )}
+        </ul>
+        <p className={CAPTION}>
+          Wallets, in order: {[MERCHANT_B, MERCHANT_C, MERCHANT_X].map((key) => key.slice(0, 6)).join(", ")},
+          none, {MERCHANT_B.slice(0, 6)} while its charge is being confirmed.
+        </p>
+        <div className="grid items-start gap-4 xl:grid-cols-2">
+          <NoPermissionPanel revoked={sample.revoked} reason={t.merchant.permission.none} />
+          <NoPermissionPanel revoked={null} reason={t.merchant.permission.noneAtAll} />
+        </div>
+      </Section>
+
+      <Section title="A transaction on its way, at each of its moments">
+        <div className="grid gap-3 lg:grid-cols-2">
+          {PHASES.map((phase) => (
+            <TxProgress key={phase} activity={activityAt(phase)} />
+          ))}
+        </div>
+      </Section>
+
+      <Section title="An attack, refused; and the one that must never be seen">
+        <ul className="grid items-start gap-4 xl:grid-cols-2">
+          {sample.cheats.map((result, index) => (
+            <CheatOutcome key={index} result={result} />
+          ))}
+        </ul>
       </Section>
 
       <Section title="Stepper: done, current, upcoming, failed">
         <Card>
           <div className="max-w-xl">
-            <Stepper steps={STEPS} />
+            <Stepper
+              steps={STEPS.map((step) =>
+                step.state === "current"
+                  ? { ...step, aside: <TxProgress activity={activityAt("signing")} /> }
+                  : step,
+              )}
+            />
           </div>
         </Card>
       </Section>
@@ -274,37 +387,65 @@ export default function Playground() {
         <Card>
           <div className="flex flex-wrap gap-3">
             <Button
-              variant="glass"
-              onClick={() => toasts.push({ kind: "success", title: t.wallet.addressCopied })}
+              variant="secondary"
+              onClick={() => toasts.push({ kind: "success", title: t.common.copied })}
             >
               Success toast
             </Button>
             <Button
-              variant="glass"
+              variant="secondary"
+              onClick={() =>
+                toasts.push({
+                  kind: "pending",
+                  title: t.merchant.permission.charging("20 tUSDM"),
+                  detail: t.tx.phase.confirming,
+                  txHash: SAMPLE_TX,
+                  since: Date.now(),
+                })
+              }
+            >
+              Pending toast
+            </Button>
+            <Button
+              variant="secondary"
               onClick={() =>
                 toasts.push({
                   kind: "success",
-                  title: t.history.kinds.charge("Demo API Pro"),
-                  detail: "20 tUSDM",
-                  txHash: "b4228e51cbdfd4b33ba158ee964ef5d8d4a3f6cefa59c279f1cf26096b60af3a",
+                  title: t.merchant.permission.charged("20 tUSDM", 36),
+                  txHash: SAMPLE_TX,
                 })
               }
             >
               Toast with a transaction
             </Button>
             <Button
-              variant="glass"
+              variant="secondary"
+              onClick={() =>
+                toasts.push({
+                  kind: "refused",
+                  title: t.security.cheat.result.refused,
+                  detail: `${t.errors.rejectedBy("pull_permissions")} ${t.security.cheat.result.unchanged("60 tUSDM")}`,
+                  technical: NODE_WORDS,
+                })
+              }
+            >
+              Refused toast
+            </Button>
+            <Button
+              variant="secondary"
               onClick={() =>
                 toasts.push({
                   kind: "error",
-                  title: t.security.rejected,
-                  detail: humanizeError(sample.errors[0], t, now).message,
+                  title: humanizeError(sample.errors[0], t, now).message,
                 })
               }
             >
               Error toast
             </Button>
-            <Button variant="glass" onClick={() => toasts.push({ kind: "info", title: t.wallet.disconnected })}>
+            <Button
+              variant="secondary"
+              onClick={() => toasts.push({ kind: "info", title: t.errors.signDeclined })}
+            >
               Info toast
             </Button>
             <Button icon={<FlaskConical />} onClick={() => setModal(true)}>
@@ -317,16 +458,16 @@ export default function Playground() {
             title="A modal"
             footer={
               <>
-                <Button variant="glass" onClick={() => setModal(false)}>
+                <Button variant="secondary" onClick={() => setModal(false)}>
                   {t.common.cancel}
                 </Button>
-                <Button variant="revoke" icon={<Ban className="text-[#DC2626]" strokeWidth={2.5} />}>
+                <Button variant="danger" icon={<Ban />}>
                   {t.permissions.revoke}
                 </Button>
               </>
             }
           >
-            <p className="text-sm leading-6 text-slate-600">
+            <p className="text-body text-ink-2">
               It closes with Escape, with a click outside it and with its close button. The focus
               stays inside while it is open.
             </p>
@@ -335,18 +476,16 @@ export default function Playground() {
       </Section>
 
       <Section title="Errors, for people">
-        <Card>
-          <ul className="flex flex-col gap-2.5">
-            {sample.errors.map((error) => (
-              <li key={error.code} className={`flex flex-wrap items-baseline gap-x-4 gap-y-1 p-3.5 ${GLASS_INSET}`}>
-                <code className={`w-64 shrink-0 text-slate-500 ${MONO}`}>{error.code}</code>
-                <span className="min-w-0 flex-1 basis-64 text-sm leading-6 text-[#0F172A]">
-                  {humanizeError(error, t, now).message}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <div className={`divide-y divide-line ${SURFACE}`}>
+          {sample.errors.map((error) => (
+            <div key={error.code} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-5 py-3">
+              <code className={`w-64 shrink-0 text-ink-3 ${MONO}`}>{error.code}</code>
+              <span className="min-w-0 flex-1 basis-64 text-body text-ink">
+                {humanizeError(error, t, now).message}
+              </span>
+            </div>
+          ))}
+        </div>
       </Section>
 
       <Section title="Before there is anything to show">

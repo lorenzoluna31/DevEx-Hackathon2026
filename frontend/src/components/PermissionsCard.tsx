@@ -1,4 +1,4 @@
-import { Ban, Check, Hourglass, UserMinus } from "lucide-react";
+import { Ban, CircleCheck, Hourglass, KeyRound, UserMinus } from "lucide-react";
 import { useState } from "react";
 
 import { useFormat } from "@/hooks/useFormat";
@@ -9,16 +9,17 @@ import { applyPending, revoke } from "@/lib/actions";
 import { leftoverMembers, REVOKE_STEPS, revokeStage, stepState } from "@/lib/flows";
 import { formatCountdown } from "@/lib/format";
 import type { AccountRecord, AccountView, PendingMembersView, PermissionView } from "@/types";
-import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
 import { Card, Empty } from "@/ui/Card";
-import { Notice, Soon } from "@/ui/Notice";
-import { GLASS_INSET } from "@/ui/tokens";
+import { Notice, Reason } from "@/ui/Notice";
+import { Tag } from "@/ui/Status";
+import { PROSE } from "@/ui/tokens";
 
 import { Modal } from "./Modal";
 import { PermissionRow } from "./PermissionRow";
 import { SubscribeDialog, type SubscribeTerms } from "./PlanCard";
 import { type Step, Stepper } from "./Stepper";
+import { TxProgress } from "./TxProgress";
 
 /** What every piece of this card needs to send a transaction of the owner. */
 type OwnerProps = {
@@ -55,15 +56,10 @@ export function PendingMembers({
   };
 
   return (
-    <div className={`mb-4 flex flex-wrap items-center gap-x-4 gap-y-3 p-4 ${GLASS_INSET}`}>
-      <span
-        aria-hidden
-        className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#0033AD]/10 text-[#0033AD]"
-      >
-        {ready ? <Check className="size-5" /> : <Hourglass className="size-5" />}
-      </span>
-      <div className="min-w-0 flex-1 basis-52 text-sm leading-6 text-slate-600">
-        <p className="font-semibold text-[#0F172A]">{words.title}</p>
+    <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-control border border-warn-line bg-warn-soft px-4 py-3.5">
+      <Hourglass aria-hidden className="size-5 shrink-0 self-start text-warn" />
+      <div className="min-w-0 flex-1 basis-52 text-small text-ink-2">
+        <p className="font-semibold text-ink">{words.title}</p>
         {pending.adds.map((member) => (
           <p key={member}>{words.adds(format.merchant(member))}</p>
         ))}
@@ -71,8 +67,8 @@ export function PendingMembers({
           <p key={member}>{words.removes(format.merchant(member))}</p>
         ))}
       </div>
-      <div className="flex max-w-56 flex-col items-end gap-1.5 text-right">
-        <p className="text-sm font-bold tabular-nums text-[#0F172A]" role="timer">
+      <div className="flex max-w-60 flex-col items-end gap-2 text-right">
+        <p className="text-heading tabular-nums text-ink" role="timer">
           {ready ? words.ready : words.appliesIn(formatCountdown(pending.applyAfter - now))}
         </p>
         <Button
@@ -83,7 +79,7 @@ export function PendingMembers({
         >
           {words.apply}
         </Button>
-        {reason !== null && !applying && <Soon>{reason}</Soon>}
+        {reason !== null && !applying && <Reason>{reason}</Reason>}
       </div>
     </div>
   );
@@ -123,16 +119,21 @@ function RevokeDialog({
     wait: words.wait(format.duration(account.applyDelayMs)),
     apply: words.apply,
   };
-  const steps: Step[] = REVOKE_STEPS.map((step) => ({
-    ...text[step],
-    state: stepState(REVOKE_STEPS, step, stage),
-    aside:
-      step === "wait" && stage === "wait" && pending !== null ? (
-        <p className="text-sm font-bold tabular-nums text-[#0F172A]" role="timer">
-          {t.permissions.pending.appliesIn(formatCountdown(pending.applyAfter - now))}
-        </p>
-      ) : undefined,
-  }));
+  const steps: Step[] = REVOKE_STEPS.map((step) => {
+    const state = stepState(REVOKE_STEPS, step, stage);
+    return {
+      ...text[step],
+      state,
+      aside:
+        step === "wait" && stage === "wait" && pending !== null ? (
+          <p className="text-heading tabular-nums text-ink" role="timer">
+            {t.permissions.pending.appliesIn(formatCountdown(pending.applyAfter - now))}
+          </p>
+        ) : state === "current" && running && tx.activity !== null ? (
+          <TxProgress activity={tx.activity} />
+        ) : undefined,
+    };
+  });
 
   const reason = record === null ? t.merchant.reasons.sample : tx.gate({ owner: account.owner });
   const start = async () => {
@@ -157,16 +158,16 @@ function RevokeDialog({
       size="wide"
       footer={
         <>
-          {reason !== null && !running && stage !== "done" && <Soon>{reason}</Soon>}
-          <Button variant="glass" onClick={close}>
+          {reason !== null && !running && stage !== "done" && <Reason>{reason}</Reason>}
+          <Button variant="secondary" onClick={close}>
             {stage === "done" ? t.common.close : t.common.cancel}
           </Button>
           {stage === "revoke" ? (
             <Button
-              variant="revoke"
+              variant="danger"
               disabled={reason !== null}
               loading={running}
-              icon={<Ban className="text-[#DC2626]" strokeWidth={2.5} />}
+              icon={<Ban />}
               onClick={start}
             >
               {t.revoke.submit}
@@ -183,12 +184,20 @@ function RevokeDialog({
     >
       <div className="flex flex-col gap-5">
         {stage === "revoke" ? (
-          <p className="text-sm leading-6 text-slate-600">{t.revoke.body(name)}</p>
+          <p className={PROSE}>{t.revoke.body(name)}</p>
         ) : (
           // The permission is gone: whatever is left, the merchant cannot charge.
-          <div className="flex flex-wrap items-center gap-3">
-            <Badge tone="alert">{t.permissions.badges.revoked}</Badge>
-            <p className="font-semibold text-[#0F172A]">{t.revoke.revoked}</p>
+          <div
+            role="status"
+            className="flex items-start gap-3 rounded-control border border-ok-line bg-ok-soft px-4 py-3.5"
+          >
+            <CircleCheck aria-hidden className="mt-0.5 size-6 shrink-0 text-ok" />
+            <div className="min-w-0">
+              <p className="text-[1.0625rem] font-semibold leading-6 text-ink">{t.revoke.revoked}</p>
+              <p className="mt-0.5 text-small text-ink-2">
+                {stage === "done" ? t.revoke.done(name) : t.revoke.rest}
+              </p>
+            </div>
           </div>
         )}
         <Stepper steps={steps} />
@@ -202,10 +211,8 @@ function RevokeDialog({
 export function PermissionsCard({
   account,
   record,
-  order,
   className,
 }: OwnerProps & {
-  order?: number;
   className?: string;
 }) {
   const t = useT();
@@ -218,9 +225,8 @@ export function PermissionsCard({
   return (
     <Card
       title={t.permissions.title}
-      order={order}
       className={className}
-      aside={<Badge>{t.balance.permissionsOf(permissions.length, maxPermissions)}</Badge>}
+      aside={<Tag>{t.balance.permissionsOf(permissions.length, maxPermissions)}</Tag>}
     >
       {pendingMembers !== null && (
         <PendingMembers pending={pendingMembers} account={account} record={record} />
@@ -228,10 +234,11 @@ export function PermissionsCard({
       {leftover.map((member) => (
         <div key={member} className="mb-4">
           <Notice
+            kind="warning"
             title={t.permissions.leftover.title(format.merchant(member))}
             action={
               <Button
-                variant="glass"
+                variant="secondary"
                 size="sm"
                 icon={<UserMinus />}
                 onClick={() => setRevoking(member)}
@@ -245,9 +252,9 @@ export function PermissionsCard({
         </div>
       ))}
       {permissions.length === 0 ? (
-        <Empty>{t.permissions.empty}</Empty>
+        <Empty icon={<KeyRound />}>{t.permissions.empty}</Empty>
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className="flex flex-col divide-y divide-line">
           {permissions.map((permission) => (
             <PermissionRow
               key={permission.puller}

@@ -1,8 +1,7 @@
-import { ArrowDownToLine, RefreshCw, Send } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { ArrowDownToLine, Send } from "lucide-react";
+import { useState } from "react";
 
 import { useFormat } from "@/hooks/useFormat";
-import { useTick } from "@/hooks/useNow";
 import { useTx } from "@/hooks/useTx";
 import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
@@ -10,165 +9,16 @@ import { deposit, pay } from "@/lib/actions";
 import { parseAmount } from "@/lib/format";
 import { looksLikeAddress, TADA, tusdmToken } from "@/lib/onesign";
 import type { AccountRecord, AccountView } from "@/types";
-import { Button, IconButton } from "@/ui/Button";
-import { Card } from "@/ui/Card";
-import { Notice, Soon } from "@/ui/Notice";
-import { GLASS_INSET, INPUT, LABEL, META } from "@/ui/tokens";
+import { Button } from "@/ui/Button";
+import { Field } from "@/ui/Field";
+import { Notice, Reason } from "@/ui/Notice";
+import { PROSE } from "@/ui/tokens";
 
 import { Modal } from "./Modal";
+import { TxProgress } from "./TxProgress";
 
-type BalanceCardProps = {
-  account: AccountView;
-  /** The account's parameters. Without them the card only shows: sample data. */
-  record: AccountRecord | null;
-  /** When the account was read, on the local clock (POSIX ms). */
-  fetchedAt: number;
-  refreshing: boolean;
-  /** Whether the latest refresh failed: what is shown is then older. */
-  stale: boolean;
-  onRefresh(): void;
-  order?: number;
-  className?: string;
-};
-
-/** What the account holds, how fresh that reading is, and the two ways to move money. */
-export function BalanceCard({
-  account,
-  record,
-  fetchedAt,
-  refreshing,
-  stale,
-  onRefresh,
-  order,
-  className,
-}: BalanceCardProps) {
-  const t = useT();
-  const format = useFormat();
-  const tick = useTick();
-  const [dialog, setDialog] = useState<"deposit" | "pay" | null>(null);
-
-  return (
-    <Card
-      title={t.balance.title}
-      order={order}
-      className={className}
-      aside={
-        <span className="flex items-center gap-1">
-          <span className={`${META} tabular-nums`}>
-            {t.balance.updated(format.ago(Math.max(0, tick - fetchedAt)))}
-          </span>
-          <IconButton label={t.common.refresh} onClick={onRefresh} disabled={refreshing}>
-            <RefreshCw className={refreshing ? "animate-spin" : ""} />
-          </IconButton>
-        </span>
-      }
-    >
-      <p className="flex flex-wrap items-baseline gap-x-2.5 text-[2.5rem] font-extrabold leading-none tracking-[-0.03em] tabular-nums text-[#0F172A] sm:text-[3rem]">
-        {format.balance(account.tusdm, 6)}
-        <span className="text-xl font-semibold tracking-normal text-slate-500">tUSDM</span>
-      </p>
-
-      <dl className="mt-5 grid grid-cols-2 gap-3">
-        <Figure label={t.balance.ada}>{format.ada(account.lovelace)}</Figure>
-        <Figure label={t.balance.permissions}>
-          {t.balance.permissionsOf(account.permissions.length, account.maxPermissions)}
-        </Figure>
-      </dl>
-
-      {stale && (
-        <div className="mt-4">
-          <Notice kind="error">{t.account.stale}</Notice>
-        </div>
-      )}
-
-      <div className="mt-5 grid gap-3 @md:grid-cols-2">
-        <Button variant="pink" icon={<ArrowDownToLine />} onClick={() => setDialog("deposit")}>
-          {t.balance.deposit}
-        </Button>
-        <Button variant="dark" size="lg" icon={<Send />} onClick={() => setDialog("pay")}>
-          {t.balance.pay}
-        </Button>
-      </div>
-
-      <DepositDialog
-        open={dialog === "deposit"}
-        onClose={() => setDialog(null)}
-        account={account}
-        record={record}
-      />
-      <PayDialog
-        open={dialog === "pay"}
-        onClose={() => setDialog(null)}
-        account={account}
-        record={record}
-      />
-    </Card>
-  );
-}
-
-function Figure({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className={`px-4 py-3 ${GLASS_INSET}`}>
-      <dt className={META}>{label}</dt>
-      <dd className="mt-0.5 text-lg font-bold tabular-nums text-[#0F172A]">{children}</dd>
-    </div>
-  );
-}
-
-type FieldProps = {
-  label: string;
-  value: string;
-  onChange(value: string): void;
-  /** What is wrong with the value, when something is. */
-  error?: string | null;
-  hint?: string;
-  placeholder?: string;
-  inputMode?: "decimal" | "text";
-  /** Take the focus when the dialog opens. */
-  first?: boolean;
-};
-
-function Field({
-  label,
-  value,
-  onChange,
-  error = null,
-  hint,
-  placeholder,
-  inputMode = "text",
-  first = false,
-}: FieldProps) {
-  const id = useId();
-  const note = error ?? hint;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className={LABEL}>
-        {label}
-      </label>
-      <input
-        id={id}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        inputMode={inputMode}
-        autoFocus={first}
-        autoComplete="off"
-        spellCheck={false}
-        placeholder={placeholder}
-        aria-invalid={error !== null || undefined}
-        aria-describedby={note === undefined ? undefined : `${id}-note`}
-        className={`h-12 ${INPUT}`}
-      />
-      {note !== undefined && (
-        <p
-          id={`${id}-note`}
-          className={`text-[0.8125rem] ${error !== null ? "font-semibold text-[#B91C1C]" : "text-slate-500"}`}
-        >
-          {note}
-        </p>
-      )}
-    </div>
-  );
-}
+// The two ways the owner moves money: into the account, and out of it to
+// someone. Each is a dialog with a form, and one transaction.
 
 /** What an amount field says about what was typed in it. */
 function amountError(text: string, decimals: number, notAnAmount: string): string | null {
@@ -187,7 +37,7 @@ type DialogProps = {
  * owner can sign. Left empty, the ADA is what the account needs to hold a
  * full list of permissions once the deposit is in, as the CLI works it out.
  */
-function DepositDialog({ open, onClose, account, record }: DialogProps) {
+export function DepositDialog({ open, onClose, account, record }: DialogProps) {
   const t = useT();
   const format = useFormat();
   const tx = useTx();
@@ -239,8 +89,8 @@ function DepositDialog({ open, onClose, account, record }: DialogProps) {
       title={t.deposit.title}
       footer={
         <>
-          {reason !== null && !running && <Soon>{reason}</Soon>}
-          <Button variant="glass" onClick={close}>
+          {reason !== null && !running && <Reason>{reason}</Reason>}
+          <Button variant="secondary" onClick={close}>
             {t.common.cancel}
           </Button>
           <Button
@@ -255,7 +105,7 @@ function DepositDialog({ open, onClose, account, record }: DialogProps) {
       }
     >
       <div className="flex flex-col gap-4">
-        <p className="text-sm leading-6 text-slate-600">{t.deposit.help}</p>
+        <p className={PROSE}>{t.deposit.help}</p>
         <Field
           first
           label={t.deposit.amount}
@@ -275,6 +125,7 @@ function DepositDialog({ open, onClose, account, record }: DialogProps) {
           error={adaProblem}
           hint={t.deposit.adaHint}
         />
+        {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
         {failure !== null && <Notice kind="error">{failure}</Notice>}
       </div>
     </Modal>
@@ -282,7 +133,7 @@ function DepositDialog({ open, onClose, account, record }: DialogProps) {
 }
 
 /** Pay tUSDM from the account to someone: `buildOwnerPay`, signed by the owner. */
-function PayDialog({ open, onClose, account, record }: DialogProps) {
+export function PayDialog({ open, onClose, account, record }: DialogProps) {
   const t = useT();
   const format = useFormat();
   const tx = useTx();
@@ -333,8 +184,8 @@ function PayDialog({ open, onClose, account, record }: DialogProps) {
       title={t.pay.title}
       footer={
         <>
-          {reason !== null && !running && <Soon>{reason}</Soon>}
-          <Button variant="glass" onClick={close}>
+          {reason !== null && !running && <Reason>{reason}</Reason>}
+          <Button variant="secondary" onClick={close}>
             {t.common.cancel}
           </Button>
           <Button
@@ -351,7 +202,7 @@ function PayDialog({ open, onClose, account, record }: DialogProps) {
       }
     >
       <div className="flex flex-col gap-4">
-        <p className="text-sm leading-6 text-slate-600">{t.pay.help}</p>
+        <p className={PROSE}>{t.pay.help}</p>
         <Field
           first
           label={t.pay.recipient}
@@ -369,6 +220,7 @@ function PayDialog({ open, onClose, account, record }: DialogProps) {
           error={amountProblem}
           hint={t.pay.available(format.amount(account.tusdm, 6))}
         />
+        {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
         {failure !== null && <Notice kind="error">{failure}</Notice>}
       </div>
     </Modal>

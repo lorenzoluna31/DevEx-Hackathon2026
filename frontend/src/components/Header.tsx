@@ -1,88 +1,21 @@
 import { Wallet } from "lucide-react";
 import { useState } from "react";
 
-import { type ChainStatus, useChain } from "@/hooks/useChain";
 import { useFormat } from "@/hooks/useFormat";
 import { useWallet } from "@/hooks/useWallet";
-import { LOCALES, useI18n, useT } from "@/i18n";
+import { useT } from "@/i18n";
 import { shorten } from "@/lib/format";
+import { go, pathOf } from "@/lib/router";
 import type { Route } from "@/types";
-import { LiveDot } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
-import {
-  BADGE_ALERT,
-  BADGE_NEUTRAL,
-  BADGE_PINK,
-  BTN_GLASS,
-  GLASS_INSET,
-  MONO,
-} from "@/ui/tokens";
+import { LogoMark } from "@/ui/Logo";
+import { Dot } from "@/ui/Status";
+import { FOCUS, MONO } from "@/ui/tokens";
 
+import { LanguageToggle, NetworkStatus, ThemeToggle } from "./ShellControls";
 import { WalletDialog } from "./WalletDialog";
 
-/** Whether preprod answers: "Preprod · Live", with its pulsing dot, when it does. */
-function NetworkPill() {
-  const t = useT();
-  const format = useFormat();
-  const { status, tip } = useChain();
-
-  const look: Record<ChainStatus, string> = {
-    live: BADGE_PINK,
-    connecting: BADGE_NEUTRAL,
-    unconfigured: BADGE_NEUTRAL,
-    // Not reaching the chain is a real failure: dark, with the red edge.
-    offline: BADGE_ALERT,
-  };
-  return (
-    <span
-      role="status"
-      title={tip === null ? undefined : t.header.block(format.integer(tip.height))}
-      className={`inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-[0.8125rem] font-semibold ${look[status]}`}
-    >
-      {status === "live" ? (
-        <LiveDot pulse />
-      ) : (
-        <span
-          aria-hidden
-          className={`size-2 rounded-full ${
-            status === "offline" ? "bg-[#DC2626]" : "bg-slate-400 motion-safe:animate-pulse"
-          }`}
-        />
-      )}
-      {t.header.network[status]}
-    </span>
-  );
-}
-
-/** Spanish or English. The one in use is marked in pink. */
-function LanguageToggle() {
-  const { locale, setLocale, t } = useI18n();
-  return (
-    <div role="radiogroup" aria-label={t.header.language} className={`flex h-9 p-1 ${GLASS_INSET} rounded-full!`}>
-      {LOCALES.map((option) => {
-        const chosen = option === locale;
-        return (
-          <button
-            key={option}
-            type="button"
-            role="radio"
-            aria-checked={chosen}
-            onClick={() => setLocale(option)}
-            className={`cursor-pointer rounded-full px-2.5 text-xs font-bold uppercase transition-colors ${
-              chosen
-                ? "border border-[#FBCFE8] bg-[#FCE7F3] text-[#BE185D] shadow-[0_2px_6px_-2px_rgba(236,72,153,0.45)]"
-                : "border border-transparent text-slate-600 hover:text-[#0F172A]"
-            }`}
-          >
-            {option}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-/** "Connect wallet", or the wallet that is connected: its address and its test ADA. */
+/** "Connect wallet", or the wallet that is connected: its name, its address and its test ADA. */
 function WalletButton() {
   const t = useT();
   const format = useFormat();
@@ -96,16 +29,17 @@ function WalletButton() {
           type="button"
           onClick={() => setOpen(true)}
           aria-haspopup="dialog"
-          className={`inline-flex h-11 cursor-pointer items-center gap-2.5 rounded-2xl border pl-3.5 pr-4 text-left transition-[filter] hover:brightness-[1.03] ${BTN_GLASS}`}
+          className={`inline-flex h-11 max-w-full cursor-pointer items-center gap-2.5 rounded-control border border-line-strong bg-surface pl-3 pr-3.5 text-left transition-colors duration-[120ms] hover:bg-sunken ${FOCUS}`}
         >
-          {wallet.wrongNetwork ? (
-            <span aria-hidden className="size-2 rounded-full bg-[#DC2626]" />
-          ) : (
-            <LiveDot />
-          )}
-          <span className="flex flex-col leading-tight">
-            <span className={`${MONO} text-[#0F172A]`}>{shorten(wallet.wallet.address, 10, 5)}</span>
-            <span className="text-xs font-semibold tabular-nums text-slate-600">
+          <Dot tone={wallet.wrongNetwork ? "bad" : "ok"} />
+          <span className="flex min-w-0 flex-col">
+            <span className="flex items-baseline gap-2 text-small font-semibold leading-4 text-ink">
+              <span className="truncate">{wallet.wallet.name}</span>
+              <span className={`hidden font-normal text-ink-3 sm:inline ${MONO}`}>
+                {shorten(wallet.wallet.address, 9, 5)}
+              </span>
+            </span>
+            <span className="text-caption tabular-nums leading-4 text-ink-3">
               {format.ada(wallet.wallet.lovelace)}
             </span>
           </span>
@@ -125,18 +59,38 @@ function WalletButton() {
   );
 }
 
-/** The top of every view: its title, the state of the network, and the wallet. */
+/**
+ * The top of every view: its title, what it is for, and the wallet. On a
+ * narrow screen it also carries what the sidebar holds on a wide one: the
+ * mark, the state of the network and the language.
+ */
 export function Header({ route }: { route: Route }) {
   const t = useT();
   return (
-    <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
-      <h1 className="mr-auto text-[1.75rem] font-extrabold leading-none tracking-[-0.03em] text-[#0F172A] sm:text-[2.125rem]">
-        {t.nav[route]}
-      </h1>
-      <div className="flex flex-wrap items-center gap-2.5">
-        <LanguageToggle />
-        <NetworkPill />
+    <header className="flex flex-col gap-3">
+      <div className="flex items-center gap-3">
+        <a
+          href={pathOf("wallet")}
+          onClick={go("wallet")}
+          aria-label={t.common.appName}
+          className={`rounded-control lg:hidden ${FOCUS}`}
+        >
+          <LogoMark className="size-9" />
+        </a>
+        <div className="mr-auto min-w-0">
+          <h1 className="truncate text-[1.375rem] font-semibold leading-7 tracking-[-0.012em] text-ink lg:text-title">
+            {t.nav[route]}
+          </h1>
+          <p className="hidden text-small text-ink-3 md:block">{t.views[route]}</p>
+        </div>
         <WalletButton />
+      </div>
+      <div className="flex items-center justify-between gap-3 lg:hidden">
+        <NetworkStatus />
+        <span className="flex items-center gap-1">
+          <ThemeToggle />
+          <LanguageToggle />
+        </span>
       </div>
     </header>
   );

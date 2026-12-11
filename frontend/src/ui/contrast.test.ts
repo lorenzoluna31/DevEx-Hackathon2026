@@ -1,13 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { COLOR } from "./tokens";
+import { COLOR, COLOR_DARK } from "./tokens";
 
-// The contrast of the palette, computed as WCAG 2.1 defines it. AA asks for
+// The stylesheet as it is written. Vitest hands a test an empty file for any
+// CSS import, so it is read from the disk; the module is named in two parts
+// so that the app's types, which know nothing of Node, are not asked for it.
+const { readFileSync } = (await import(/* @vite-ignore */ `node:${"fs"}`)) as {
+  readFileSync(path: URL, encoding: "utf-8"): string;
+};
+const styles = readFileSync(new URL("../index.css", import.meta.url), "utf-8");
+
+// The contrast of the palette, computed as WCAG 2.2 defines it. AA asks for
 // 4.5:1 for text, 3:1 for large text (24 px, or 18.66 px bold) and 3:1 for
-// what is not text: icons, borders, the marks of a chart.
-
-const SLATE_100 = "#F1F5F9";
-const SLATE_300 = "#CBD5E1";
+// what is not text and has to be seen: icons, the edge of a field, the marks
+// of the strip of periods.
 
 function luminance(hex: string): number {
   const channel = (offset: number) => {
@@ -22,82 +28,204 @@ function contrast(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+/** A colour laid over another at some opacity: white at 80% on the brand's blue. */
+function over(foreground: string, background: string, alpha: number): string {
+  const mix = (offset: number) =>
+    Math.round(
+      Number.parseInt(foreground.slice(offset, offset + 2), 16) * alpha +
+        Number.parseInt(background.slice(offset, offset + 2), 16) * (1 - alpha),
+    )
+      .toString(16)
+      .padStart(2, "0");
+  return `#${mix(1)}${mix(3)}${mix(5)}`;
+}
+
 const AA_TEXT = 4.5;
-const AA_LARGE = 3;
 const AA_GRAPHIC = 3;
+
+/** Where text sits: the page, a panel, a well inside a panel. */
+const GROUNDS = [COLOR.canvas, COLOR.surface, COLOR.sunken] as const;
 
 describe("the contrast function", () => {
   it("gives the two ends of the scale", () => {
     expect(contrast("#000000", "#FFFFFF")).toBeCloseTo(21, 5);
     expect(contrast("#FFFFFF", "#FFFFFF")).toBe(1);
   });
-});
 
-describe("pink", () => {
-  it("carries white text at the large size only", () => {
-    const ratio = contrast(COLOR.white, COLOR.pink);
-    // The Deposit button: 19 px bold on #EC4899.
-    expect(ratio).toBeGreaterThanOrEqual(AA_LARGE);
-    // And the reason the pink button has no small size.
-    expect(ratio).toBeLessThan(AA_TEXT);
-  });
-
-  it("darkens under the label of the pink button", () => {
-    // The gradient ends in the dark pink, where white reads at any size.
-    expect(contrast(COLOR.white, COLOR.pinkText)).toBeGreaterThanOrEqual(AA_TEXT);
-  });
-
-  it("is read as text in its dark shade, on its soft background and on white", () => {
-    // Badges, the "Preprod · Live" pill, the language toggle.
-    expect(contrast(COLOR.pinkText, COLOR.pinkSoft)).toBeGreaterThanOrEqual(AA_TEXT);
-    // The number of the stepper's current step.
-    expect(contrast(COLOR.pinkText, COLOR.white)).toBeGreaterThanOrEqual(AA_TEXT);
-  });
-
-  it("is told from the surface as a mark: a dot, a ring, the chart's limit line", () => {
-    expect(contrast(COLOR.pink, COLOR.white)).toBeGreaterThanOrEqual(AA_GRAPHIC);
-  });
-
-  it("is read as a link on a toast's dark glass, in its light shade", () => {
-    expect(contrast(COLOR.pinkGlow, COLOR.ink)).toBeGreaterThanOrEqual(AA_TEXT);
-    expect(contrast(COLOR.pinkLight, COLOR.ink)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  it("lays one colour over another", () => {
+    expect(over("#FFFFFF", "#000000", 1)).toBe("#ffffff");
+    expect(over("#FFFFFF", "#000000", 0)).toBe("#000000");
   });
 });
 
-describe("blue and dark", () => {
-  it("carry white text at any size, along the whole of their gradients", () => {
-    for (const background of [COLOR.blueLight, COLOR.blue, COLOR.blueDeep, COLOR.indigo, COLOR.ink]) {
-      expect(contrast(COLOR.white, background), background).toBeGreaterThanOrEqual(AA_TEXT);
+describe("the palette", () => {
+  /** The colours a block of the stylesheet declares, by the name `tokens.ts` gives them. */
+  const declaredIn = (block: string) =>
+    new Map(
+      [...block.matchAll(/--color-([a-z0-9-]+):\s*(#[0-9a-f]{6})\b/gi)].map(
+        ([, name, value]) => [name as string, (value as string).toUpperCase()] as const,
+      ),
+    );
+  const kebab = (name: string) => name.replace(/[A-Z0-9]/g, (letter) => `-${letter.toLowerCase()}`);
+  const [light = "", dark = ""] = styles.split('[data-theme="dark"]');
+
+  it("is the one the stylesheet declares, in the light theme and in the dark one", () => {
+    // `tokens.ts` repeats the values of `index.css` for what cannot take a
+    // class: the two must not drift apart.
+    for (const [palette, block] of [
+      [COLOR, light],
+      [COLOR_DARK, dark.slice(0, dark.indexOf("@layer base"))],
+    ] as const) {
+      const declared = declaredIn(block);
+      const named = Object.entries(palette).filter(([name]) => name !== "white");
+      for (const [name, value] of named) expect(declared.get(kebab(name)), name).toBe(value);
+      expect(declared.size).toBe(named.length);
     }
   });
 
-  it("are read as text on white", () => {
-    expect(contrast(COLOR.ink, COLOR.white)).toBeGreaterThanOrEqual(7);
-    expect(contrast(COLOR.blue, COLOR.white)).toBeGreaterThanOrEqual(AA_TEXT);
-  });
-
-  it("mark the chart's main series against the surface", () => {
-    expect(contrast(COLOR.blueLight, COLOR.white)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  it("keeps one brand colour: Cardano's blue", () => {
+    expect(COLOR.brand).toBe("#0033AD");
   });
 });
 
-describe("metadata", () => {
-  it("is read on a card in slate 500, and in a well in slate 600", () => {
-    expect(contrast(COLOR.slate500, COLOR.white)).toBeGreaterThanOrEqual(AA_TEXT);
-    expect(contrast(COLOR.slate600, SLATE_100)).toBeGreaterThanOrEqual(AA_TEXT);
+describe("text on the light surfaces", () => {
+  it("is read in its three strengths, on the page, on a panel and in a well", () => {
+    for (const ground of GROUNDS) {
+      for (const ink of [COLOR.ink, COLOR.ink2, COLOR.ink3]) {
+        expect(contrast(ink, ground), `${ink} on ${ground}`).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    }
+    expect(contrast(COLOR.ink, COLOR.surface)).toBeGreaterThanOrEqual(7);
   });
 
-  it("is read on dark glass in slate 300", () => {
-    expect(contrast(SLATE_300, COLOR.ink)).toBeGreaterThanOrEqual(AA_TEXT);
+  it("is read in the brand's blue: a link, a ghost button, the view that is open", () => {
+    for (const ground of [...GROUNDS, COLOR.brandSoft]) {
+      expect(contrast(COLOR.brand, ground), ground).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
+  it("is read in each colour of a state, on white and on that state's own tint", () => {
+    const states = [
+      [COLOR.ok, COLOR.okSoft],
+      [COLOR.warn, COLOR.warnSoft],
+      [COLOR.bad, COLOR.badSoft],
+    ] as const;
+    for (const [colour, tint] of states) {
+      for (const ground of [...GROUNDS, tint]) {
+        expect(contrast(colour, ground), `${colour} on ${ground}`).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    }
+  });
+
+  it("is read in the second strength on every tint: the body of a notice", () => {
+    for (const tint of [COLOR.brandSoft, COLOR.okSoft, COLOR.warnSoft, COLOR.badSoft]) {
+      expect(contrast(COLOR.ink2, tint), tint).toBeGreaterThanOrEqual(AA_TEXT);
+    }
   });
 });
 
-describe("red", () => {
-  it("marks what was revoked or refused: an edge and an icon on the dark", () => {
-    expect(contrast(COLOR.red, COLOR.ink)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+describe("text on the solid colours", () => {
+  it("is white on the brand's blue along its whole gradient, and on what takes away", () => {
+    for (const ground of [
+      COLOR.brand,
+      COLOR.brandStrong,
+      COLOR.brandDeep,
+      COLOR.bad,
+      COLOR.badStrong,
+    ]) {
+      expect(contrast(COLOR.white, ground), ground).toBeGreaterThanOrEqual(AA_TEXT);
+    }
   });
 
-  it("carries white text when it is solid: a real error", () => {
-    expect(contrast(COLOR.white, COLOR.red)).toBeGreaterThanOrEqual(AA_TEXT);
+  it("stays readable when it is quieter: the labels of the account panel", () => {
+    // White at 80%, the faintest text the panel and a toast carry.
+    for (const ground of [COLOR.brand, COLOR.brandDeep, COLOR.ink]) {
+      expect(contrast(over(COLOR.white, ground, 0.8), ground), ground).toBeGreaterThanOrEqual(
+        AA_TEXT,
+      );
+    }
+  });
+
+  it("is read on a toast: white, and the light shade of each colour", () => {
+    expect(contrast(COLOR.white, COLOR.toast)).toBeGreaterThanOrEqual(7);
+    for (const colour of [COLOR.brandOnDark, COLOR.okOnDark, COLOR.warnOnDark, COLOR.badOnDark]) {
+      expect(contrast(colour, COLOR.toast), colour).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
+  it("marks a state on the account panel: the dot of what is live", () => {
+    for (const colour of [COLOR.okOnDark, COLOR.warnOnDark, COLOR.badOnDark]) {
+      expect(contrast(colour, COLOR.brand), colour).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+  });
+});
+
+describe("what is not text", () => {
+  it("shows the edge of a field against the panel and the page", () => {
+    expect(contrast(COLOR.lineControl, COLOR.surface)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    expect(contrast(COLOR.lineControl, COLOR.canvas)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+
+  it("shows the focus ring wherever it lands", () => {
+    for (const ground of GROUNDS) {
+      expect(contrast(COLOR.brand, ground), ground).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+    expect(contrast(COLOR.white, COLOR.brand)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+
+  it("tells the periods of the strip apart from the panel: charged, lost, open", () => {
+    // Charged and open are drawn in the brand's blue; lost, hatched in the
+    // colour of a field's edge.
+    expect(contrast(COLOR.brand, COLOR.surface)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    expect(contrast(COLOR.lineControl, COLOR.surface)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+
+  it("shows the dot of each state", () => {
+    for (const colour of [COLOR.ok, COLOR.warn, COLOR.bad, COLOR.ink3]) {
+      expect(contrast(colour, COLOR.surface), colour).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+  });
+});
+
+describe("the dark theme", () => {
+  const D = { ...COLOR, ...COLOR_DARK };
+  const grounds = [D.canvas, D.surface, D.sunken] as const;
+
+  it("reads text in its three strengths, the brand and every state on its surfaces", () => {
+    for (const ground of grounds) {
+      for (const colour of [D.ink, D.ink2, D.ink3, D.brandInk, D.ok, D.warn, D.bad]) {
+        expect(contrast(colour, ground), `${colour} on ${ground}`).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    }
+  });
+
+  it("reads each colour, and the body of a notice, on its own tint", () => {
+    const tints = [
+      [D.brandInk, D.brandSoft],
+      [D.ok, D.okSoft],
+      [D.warn, D.warnSoft],
+      [D.bad, D.badSoft],
+    ] as const;
+    for (const [colour, tint] of tints) {
+      expect(contrast(colour, tint), tint).toBeGreaterThanOrEqual(AA_TEXT);
+      expect(contrast(D.ink2, tint), tint).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
+  it("keeps Cardano's blue under white: the account and the main action", () => {
+    expect(D.brand).toBe("#0033AD");
+    for (const ground of [D.brand, D.brandStrong, D.brandDeep, D.badSolid, D.toast]) {
+      expect(contrast(COLOR.white, ground), ground).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
+  it("shows what is not text: the edge of a field, the focus ring, the marks", () => {
+    for (const ground of grounds) {
+      for (const colour of [D.lineControl, D.brandInk, D.ok, D.warn, D.bad, D.ink3]) {
+        expect(contrast(colour, ground), `${colour} on ${ground}`).toBeGreaterThanOrEqual(
+          AA_GRAPHIC,
+        );
+      }
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { HandCoins, Trash2 } from "lucide-react";
+import { Ban, HandCoins, Info, Trash2 } from "lucide-react";
 import { useId } from "react";
 
 import { useAccount } from "@/hooks/useAccount";
@@ -7,7 +7,7 @@ import { useFormat } from "@/hooks/useFormat";
 import { useHistory } from "@/hooks/useHistory";
 import { useNow } from "@/hooks/useNow";
 import { useSavedAccounts } from "@/hooks/useSavedAccounts";
-import { useTx } from "@/hooks/useTx";
+import { type TxActivity, useTx } from "@/hooks/useTx";
 import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
 import { NETWORK_ID } from "@/config/network";
@@ -16,16 +16,23 @@ import { charge as sendCharge, minPullWindowMs } from "@/lib/actions";
 import { humanizeError } from "@/lib/errors";
 import { formatCountdown, shorten } from "@/lib/format";
 import { chargeStatus } from "@/lib/onesign";
-import type { AccountView, ChargeView, ConnectedWallet, PermissionView } from "@/types";
-import { Badge } from "@/ui/Badge";
+import type {
+  AccountView,
+  ChargeView,
+  ConnectedWallet,
+  HistoryEntry,
+  PermissionView,
+} from "@/types";
 import { Button, IconButton } from "@/ui/Button";
-import { Card, Empty, Skeleton } from "@/ui/Card";
+import { Bone, Card, Empty } from "@/ui/Card";
 import { Notice } from "@/ui/Notice";
-import { GLASS_INSET, INPUT, LABEL, META, MONO } from "@/ui/tokens";
+import { Status, type Tone } from "@/ui/Status";
+import { CAPTION, FIGURE, HEADING, INPUT, LABEL, MONO, SURFACE } from "@/ui/tokens";
 
 import { AccountDataForm } from "./AccountDataForm";
-import { MerchantMark } from "./PermissionRow";
+import { MerchantDetails, MerchantMark } from "./PermissionRow";
 import { useToasts } from "./Toasts";
+import { TxLink, TxProgress } from "./TxProgress";
 import { HistoryCard, SetupCard } from "./WalletView";
 
 /**
@@ -58,6 +65,33 @@ function chargeBlocker(
   return null;
 }
 
+/** Why the button next to it cannot be pressed: the words a room has to read. */
+function Blocked({ id, children }: { id?: string; children: string }) {
+  return (
+    <p id={id} className="flex min-w-0 flex-1 basis-60 items-start gap-2 text-body text-ink-2">
+      <Info aria-hidden className="mt-[0.1875rem] size-[1.125rem] shrink-0 text-ink-3" />
+      {children}
+    </p>
+  );
+}
+
+/**
+ * How much of a period has gone by, as a line that fills: the time a charge
+ * has left is what is still empty. The countdown above it says the same in
+ * figures, so this is for the eye alone.
+ */
+function PeriodBar({ gone, tone }: { gone: number; tone: "brand" | "ok" | "quiet" }) {
+  const fill = { brand: "bg-brand-ink", ok: "bg-ok", quiet: "bg-ink-3" }[tone];
+  return (
+    <div aria-hidden className="mt-3 h-1.5 overflow-hidden rounded-full bg-line">
+      <div
+        className={`h-full rounded-full transition-[width] duration-1000 ease-linear motion-reduce:transition-none ${fill}`}
+        style={{ width: `${Math.round(Math.min(1, Math.max(0, gone)) * 1000) / 10}%` }}
+      />
+    </div>
+  );
+}
+
 type ChargePanelProps = {
   permission: PermissionView;
   account: AccountView;
@@ -65,31 +99,33 @@ type ChargePanelProps = {
   wallet: ConnectedWallet | null;
   /** Charges the current period. Without it the panel only shows: sample data. */
   onCharge?(permission: PermissionView): void;
-  /** Whether this permission's charge is on its way. */
-  charging?: boolean;
+  /** This permission's charge, while it is on its way: where it stands. */
+  activity?: TxActivity | null;
   /** Whether another transaction of the page is on its way. */
   busy?: boolean;
 };
 
 /**
- * A permission, for the merchant that holds it: what it is worth, whether its
- * current period can be charged, and the button that charges it. When it
+ * A permission, for the merchant that holds it: what it is worth, how long
+ * the period in course has left, and the button that charges it. When it
  * cannot be charged the button is disabled and the reason is written next to
  * it: the same refusals the off-chain builder gives (`pullWindow`), asked
- * again every second.
+ * again every second. While a charge is on its way, where it stands is said
+ * in the same place, with its hash.
  */
 export function ChargePanel({
   permission,
   account,
   wallet,
   onCharge,
-  charging = false,
+  activity = null,
   busy = false,
 }: ChargePanelProps) {
   const t = useT();
   const format = useFormat();
   const now = useNow();
   const reasonId = useId();
+  const charging = activity !== null;
   // A charge needs enough of the period left to be signed and reach a block.
   const charge = chargeStatus(permission, now, undefined, {
     minWindowMs: minPullWindowMs(permission.periodMs),
@@ -104,62 +140,79 @@ export function ChargePanel({
     blocker ??
     (onCharge === undefined ? t.merchant.reasons.sample : busy && !charging ? t.tx.gate.busy : null);
   const ready = charge.status === "chargeable" && permission.pullerIsMember;
+  const words = t.merchant.permission;
+
+  // How the permission stands, in a word.
+  const standing: { tone: Tone; label: string } = ready
+    ? { tone: "ok", label: words.chargeableNow }
+    : charge.status === "ended"
+      ? { tone: "neutral", label: t.permissions.badges.ended }
+      : charge.status === "waiting" && charge.reason !== "notStarted" && permission.pullerIsMember
+        ? charge.reason === "alreadyCharged"
+          ? { tone: "ok", label: t.permissions.badges.charged }
+          : { tone: "neutral", label: words.nextIn(formatCountdown(charge.opensAt - now)) }
+        : { tone: "warn", label: t.permissions.badges.pending };
+
+  // The period in course: when it closes, and how much of it has gone by.
+  // Before the plan starts there is none, and the count runs to its start.
+  const closes =
+    charge.status === "chargeable"
+      ? charge.closesAt
+      : charge.status === "waiting"
+        ? charge.opensAt
+        : null;
+  const begun = charge.status !== "waiting" || charge.reason !== "notStarted";
+  const gone = closes === null || !begun ? 0 : 1 - (closes - now) / permission.periodMs;
 
   return (
-    <li className="rounded-2xl border border-white/85 bg-white/60 p-4 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.9),0_6px_16px_-12px_rgba(15,23,42,0.18)] sm:p-5">
-      <div className="flex flex-wrap items-center gap-3">
+    <li className={`overflow-hidden ${SURFACE}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 pt-5 sm:px-6">
         <MerchantMark planId={permission.planId} />
         <div className="min-w-0 flex-1 basis-40">
-          <p className="truncate font-bold text-[#0F172A]">{format.merchant(permission.puller)}</p>
-          <p className="text-sm text-slate-600">
+          <p className="truncate text-body font-semibold text-ink">
+            {format.merchant(permission.puller)}
+          </p>
+          <p className="text-small text-ink-2">
             {t.permissions.amountEvery(amount, format.every(permission.periodMs))}
           </p>
         </div>
-        {ready ? (
-          <Badge tone="pink" dot pulse>
-            {t.merchant.permission.chargeableNow}
-          </Badge>
-        ) : charge.status === "waiting" ? (
-          <Badge>
-            <span className="tabular-nums">
-              {t.merchant.permission.nextIn(formatCountdown(charge.opensAt - now))}
-            </span>
-          </Badge>
-        ) : (
-          <Badge>{charge.status === "ended" ? t.permissions.badges.ended : t.permissions.badges.pending}</Badge>
-        )}
+        <Status tone={standing.tone} live={ready} className="text-body!">
+          <span className="tabular-nums">{standing.label}</span>
+        </Status>
       </div>
 
-      <dl className="mt-4 grid gap-x-5 gap-y-3 @lg:grid-cols-3">
+      <dl className="grid gap-x-10 gap-y-5 px-5 pb-5 pt-5 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] sm:px-6">
         <div className="min-w-0">
-          <dt className={META}>
+          <dt className={CAPTION}>
             {charge.status === "chargeable"
               ? t.common.period(charge.period)
               : charge.status === "waiting"
                 ? t.common.period(charge.nextPeriod)
                 : t.permissions.nextCharge}
           </dt>
-          <dd className="mt-0.5 text-lg font-bold tabular-nums text-[#0F172A]">
-            {charge.status === "chargeable"
-              ? t.merchant.permission.closesIn(formatCountdown(charge.closesAt - now))
-              : charge.status === "waiting"
-                ? t.merchant.permission.nextIn(formatCountdown(charge.opensAt - now))
-                : t.permissions.status.ended}
+          <dd>
+            <span
+              role="timer"
+              className="mt-0.5 block text-[2.25rem] font-semibold leading-[1.1] tracking-[-0.018em] tabular-nums text-ink"
+            >
+              {charge.status === "chargeable"
+                ? words.closesIn(formatCountdown(charge.closesAt - now))
+                : charge.status === "waiting"
+                  ? words.nextIn(formatCountdown(charge.opensAt - now))
+                  : t.permissions.status.ended}
+            </span>
+            {closes !== null && (
+              <PeriodBar gone={gone} tone={ready ? "brand" : begun ? "ok" : "quiet"} />
+            )}
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className={META}>{t.merchant.permission.balance}</dt>
-          <dd className="mt-0.5 text-lg font-bold tabular-nums text-[#0F172A]">{held}</dd>
-        </div>
-        <div className="min-w-0">
-          <dt className={META}>{t.merchant.permission.payee}</dt>
-          <dd className={`mt-1.5 truncate text-slate-600 ${MONO}`} title={permission.payee}>
-            {shorten(permission.payee, 12, 6)}
-          </dd>
+          <dt className={CAPTION}>{words.balance}</dt>
+          <dd className={`mt-0.5 ${FIGURE} text-ink`}>{held}</dd>
         </div>
       </dl>
 
-      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line bg-sunken px-5 py-4 sm:px-6">
         <Button
           size="lg"
           icon={<HandCoins />}
@@ -168,23 +221,105 @@ export function ChargePanel({
           onClick={() => onCharge?.(permission)}
           aria-describedby={reason === null ? undefined : reasonId}
         >
-          {t.merchant.permission.charge(amount)}
+          {words.charge(amount)}
         </Button>
-        {reason !== null && !charging && (
-          <p
-            id={reasonId}
-            className="min-w-0 flex-1 basis-56 text-sm font-medium leading-5 text-slate-600"
-          >
-            {reason}
-          </p>
+        {activity !== null ? (
+          <div className="min-w-0 flex-1 basis-60">
+            <TxProgress activity={activity} />
+          </div>
+        ) : (
+          reason !== null && <Blocked id={reasonId}>{reason}</Blocked>
         )}
+      </div>
+
+      <div className="border-t border-line px-5 py-1.5 sm:px-6">
+        <MerchantDetails puller={permission.puller} payee={permission.payee} />
       </div>
     </li>
   );
 }
 
+type NoPermissionProps = {
+  /** The transaction that revoked this wallet's permission, when one was read. */
+  revoked: HistoryEntry | null;
+  /** Why there is nothing to charge, in the app's own sentence. */
+  reason: string;
+};
+
+/**
+ * The account holds no permission for the connected wallet. The button is
+ * there and cannot be pressed, with the reason next to it; when the wallet
+ * had a permission and the owner revoked it, the panel says so, with the
+ * transaction that did it.
+ */
+export function NoPermissionPanel({ revoked, reason }: NoPermissionProps) {
+  const t = useT();
+  const format = useFormat();
+  const reasonId = useId();
+  const words = t.merchant.permission;
+  return (
+    <div className={`overflow-hidden ${SURFACE}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-5 sm:px-6">
+        <span
+          aria-hidden
+          className={`flex size-10 shrink-0 items-center justify-center rounded-control border ${
+            revoked === null ? "border-line bg-sunken text-ink-3" : "border-bad-line bg-bad-soft text-bad"
+          }`}
+        >
+          <Ban className="size-[1.125rem]" />
+        </span>
+        <div className="min-w-0 flex-1 basis-56">
+          <p className="text-[1.0625rem] font-semibold leading-6 text-ink">
+            {revoked === null ? words.noneTitle : words.revokedTitle}
+          </p>
+          <p className="text-small text-ink-2">
+            {revoked === null ? (
+              words.noneBody
+            ) : (
+              <>
+                {words.revokedBody(format.dateTime(revoked.time))}{" "}
+                <TxLink txHash={revoked.txHash} label={t.history.openTx} />
+              </>
+            )}
+          </p>
+        </div>
+        {revoked !== null && <Status tone="bad">{t.permissions.badges.revoked}</Status>}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line bg-sunken px-5 py-4 sm:px-6">
+        <Button size="lg" icon={<HandCoins />} disabled aria-describedby={reasonId}>
+          {words.chargeNothing}
+        </Button>
+        <Blocked id={reasonId}>{reason}</Blocked>
+      </div>
+    </div>
+  );
+}
+
+/** The outline of a permission that is being read. */
+function LoadingPermission() {
+  const t = useT();
+  return (
+    <div role="status" aria-label={t.common.loading} className={`overflow-hidden ${SURFACE}`}>
+      <div className="flex items-center gap-3 px-5 pt-5 motion-safe:animate-pulse sm:px-6">
+        <Bone className="size-10 rounded-control" />
+        <div className="flex flex-1 flex-col gap-2">
+          <Bone className="h-3.5 w-40" />
+          <Bone className="h-3 w-28" />
+        </div>
+      </div>
+      <div className="px-5 pb-5 pt-6 motion-safe:animate-pulse sm:px-6">
+        <Bone className="h-9 w-56" />
+        <Bone className="mt-3 h-1.5" />
+      </div>
+      <div className="border-t border-line bg-sunken px-5 py-4 sm:px-6">
+        <Bone className="h-12 w-44 rounded-control" />
+      </div>
+    </div>
+  );
+}
+
 /** Which customer the merchant is looking at: one already loaded, or a new one. */
-function CustomerCard({ order, className }: { order?: number; className?: string }) {
+function CustomerCard({ className }: { className?: string }) {
   const t = useT();
   const saved = useSavedAccounts();
   const selectId = useId();
@@ -192,19 +327,19 @@ function CustomerCard({ order, className }: { order?: number; className?: string
   const selected = saved.selected.merchant;
 
   return (
-    <Card title={words.title} order={order} className={className}>
+    <Card title={words.title} className={className}>
       <div className="flex flex-col gap-5">
         {saved.accounts.length > 0 && (
           <div className="flex flex-col gap-1.5">
             <label htmlFor={selectId} className={LABEL}>
               {words.label}
             </label>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1">
               <select
                 id={selectId}
                 value={selected ?? ""}
                 onChange={(event) => accountsStore.select("merchant", event.target.value || null)}
-                className={`h-12 min-w-0 flex-1 cursor-pointer ${INPUT} ${MONO}`}
+                className={`h-11 min-w-0 flex-1 cursor-pointer ${INPUT} ${MONO}`}
               >
                 <option value="">{words.choose}</option>
                 {saved.accounts.map((account) => (
@@ -221,14 +356,16 @@ function CustomerCard({ order, className }: { order?: number; className?: string
             </div>
           </div>
         )}
-        <AccountDataForm
-          role="merchant"
-          acceptAddress
-          label={words.pasteLabel}
-          placeholder={words.pastePlaceholder}
-          help={words.help}
-          rows={3}
-        />
+        <div className={saved.accounts.length > 0 ? "border-t border-line pt-4" : ""}>
+          <AccountDataForm
+            role="merchant"
+            acceptAddress
+            label={words.pasteLabel}
+            placeholder={words.pastePlaceholder}
+            help={words.help}
+            rows={3}
+          />
+        </div>
       </div>
     </Card>
   );
@@ -284,21 +421,38 @@ export function MerchantView() {
     }
   };
 
-  return (
-    <div className="grid gap-5 lg:grid-cols-12">
-      <CustomerCard className="lg:col-span-5" />
+  // Whether the owner revoked this wallet's permission: the latest thing the
+  // history says of it, read from the chain. A merchant that was revoked and
+  // subscribed again is not shown as revoked.
+  const latest =
+    connected === null || history.status !== "ready"
+      ? undefined
+      : history.history.entries.find(
+          (entry) =>
+            entry.puller === connected.keyHash &&
+            (entry.kind === "permissionRevoked" || entry.kind === "permissionAdded"),
+        );
+  const revocation = latest?.kind === "permissionRevoked" ? latest : null;
+  const loading = record !== null && (query.status === "loading" || query.status === "idle");
 
-      <Card
-        title={connected === null ? words.all : words.title}
-        order={1}
-        className="lg:col-span-7"
-      >
-        <div className="flex flex-col gap-4">
+  return (
+    <div className="grid items-start gap-5 lg:grid-cols-12">
+      {/* The customer comes first for a keyboard and on a narrow screen; on a
+          wide one it stands to the right of what the view is about. */}
+      <CustomerCard className="lg:order-last lg:col-span-4" />
+
+      <div className="flex min-w-0 flex-col gap-5 lg:col-span-8">
+        <section aria-labelledby="permission-title" className="flex flex-col gap-3">
+          <h2 id="permission-title" className={HEADING}>
+            {connected === null ? words.all : words.title}
+          </h2>
           {connected === null && <Notice>{words.connect}</Notice>}
-          {record === null && <Empty>{t.merchant.customer.empty}</Empty>}
-          {record !== null && (query.status === "loading" || query.status === "idle") && (
-            <Skeleton lines={3} />
+          {record === null && (
+            <div className={SURFACE}>
+              <Empty>{t.merchant.customer.empty}</Empty>
+            </div>
           )}
+          {loading && <LoadingPermission />}
           {query.status === "missing" && (
             <Notice kind="error" title={t.account.notFoundTitle}>
               {t.account.notFoundBody}
@@ -309,7 +463,7 @@ export function MerchantView() {
               kind="error"
               title={t.account.errorTitle}
               action={
-                <Button variant="glass" size="sm" onClick={query.refresh} loading={query.refreshing}>
+                <Button variant="secondary" size="sm" onClick={query.refresh} loading={query.refreshing}>
                   {t.common.retry}
                 </Button>
               }
@@ -318,15 +472,11 @@ export function MerchantView() {
             </Notice>
           )}
           {account !== null && query.status === "ready" && query.refreshError !== null && (
-            <Notice kind="error">{t.account.stale}</Notice>
+            <Notice kind="warning">{t.account.stale}</Notice>
           )}
           {account !== null &&
-            (shown.length === 0 ? (
-              <div className={`p-4 text-sm leading-6 text-slate-600 ${GLASS_INSET}`}>
-                {account.permissions.length === 0 ? words.noneAtAll : words.none}
-              </div>
-            ) : (
-              <ul className="flex flex-col gap-3">
+            (shown.length > 0 ? (
+              <ul className="flex flex-col gap-4">
                 {shown.map((permission) => (
                   <ChargePanel
                     key={permission.puller}
@@ -334,28 +484,41 @@ export function MerchantView() {
                     account={account}
                     wallet={connected}
                     onCharge={charge}
-                    charging={tx.activity?.key === `charge:${permission.puller}`}
+                    activity={
+                      tx.activity?.key === `charge:${permission.puller}` ? tx.activity : null
+                    }
                     busy={tx.busy}
                   />
                 ))}
               </ul>
+            ) : connected === null ? (
+              <div className={SURFACE}>
+                <Empty>{words.noneAtAll}</Empty>
+              </div>
+            ) : (
+              <NoPermissionPanel
+                revoked={revocation}
+                reason={
+                  account.permissions.length === 0 && revocation === null
+                    ? words.noneAtAll
+                    : words.none
+                }
+              />
             ))}
-        </div>
-      </Card>
+        </section>
 
-      {record !== null && (
-        <HistoryCard
-          query={history}
-          order={2}
-          className="lg:col-span-12"
-          title={t.merchant.charges.title}
-          empty={t.merchant.charges.empty}
-          filter={(entry) =>
-            entry.kind === "charge" &&
-            (connected === null || entry.puller === connected.keyHash)
-          }
-        />
-      )}
+        {record !== null && (
+          <HistoryCard
+            query={history}
+            title={t.merchant.charges.title}
+            empty={t.merchant.charges.empty}
+            filter={(entry) =>
+              entry.kind === "charge" &&
+              (connected === null || entry.puller === connected.keyHash)
+            }
+          />
+        )}
+      </div>
     </div>
   );
 }

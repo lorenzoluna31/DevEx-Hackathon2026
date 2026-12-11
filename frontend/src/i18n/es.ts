@@ -29,6 +29,7 @@ export const es = {
     merchant: (shortKey: string) => `Comercio ${shortKey}`,
     period: (number: number) => `Período ${number}`,
     viewInExplorer: "Ver en el explorador",
+    copied: "Copiado",
   },
 
   format: {
@@ -46,8 +47,17 @@ export const es = {
     playground: "Playground",
   },
 
+  /** What each view is for, in a line under its title. */
+  views: {
+    wallet: "Tu saldo, quién puede cobrarte y cuánto cobró.",
+    merchant: "Tu permiso en la cuenta de un cliente, y el cobro de cada período.",
+    security: "Qué puede intentar un comercio o un extraño, y quién lo frena.",
+    playground: "Cada componente en cada estado, con datos de muestra.",
+  },
+
   header: {
     language: "Idioma",
+    theme: { dark: "Cambiar al modo oscuro", light: "Cambiar al modo claro" },
     connect: "Conectar wallet",
     network: {
       live: "Preprod · En vivo",
@@ -70,7 +80,6 @@ export const es = {
     wrongNetwork: "Esa wallet está en mainnet. Cambiala a Preprod y conectala de nuevo.",
     menu: "Wallet conectada",
     copyAddress: "Copiar dirección",
-    addressCopied: "Dirección copiada",
     copyFailed: "No se pudo copiar. Seleccioná el texto y copialo a mano.",
     disconnect: "Desconectar",
     balance: "Saldo",
@@ -99,6 +108,20 @@ export const es = {
     saved: "Cuentas que ya cargaste en este navegador",
     paste: "Pegar los datos de la cuenta",
     demo: "Ver la cuenta de demo",
+    facts: [
+      {
+        title: "Cobro con tope",
+        body: "El comercio cobra solo, hasta un monto por período. Ni una unidad más.",
+      },
+      {
+        title: "Revocás con una firma",
+        body: "El permiso deja de valer apenas la revocación entra en un bloque.",
+      },
+      {
+        title: "La plata se queda con vos",
+        body: "Sigue en tu Smart Wallet hasta el día del cobro, y sirve para cualquier otro pago.",
+      },
+    ],
   },
 
   accountForm: {
@@ -149,6 +172,7 @@ export const es = {
     active: "Activa",
     address: "Smart Wallet",
     copyAddress: "Copiar la dirección del Smart Wallet",
+    openAddress: "Ver el Smart Wallet en el explorador",
     forget: "Usar otra cuenta",
     notFoundTitle: "Esa cuenta no está en preprod",
     notFoundBody:
@@ -255,17 +279,17 @@ export const es = {
     },
     submit: "Revocar",
     revoked: "Revocado. El comercio ya no puede cobrar.",
+    rest: "Lo que sigue lo saca de los miembros de tu cuenta: dos firmas más y la demora de seguridad.",
     running: (name: string) => `Revocando el permiso de ${name}`,
     done: (name: string) => `${name} ya no es miembro de tu cuenta`,
   },
 
   plans: {
     title: "Planes disponibles",
+    hint: "Los planes de los dos comercios de la demo.",
     subscribe: "Suscribirme",
     subscribed: "Activo",
     inProgress: "En curso",
-    merchant: "Comercio",
-    payee: "Cobra en",
     needAccount: "Necesitás una cuenta OneSign para suscribirte.",
   },
 
@@ -343,6 +367,13 @@ export const es = {
         ? "No se muestra 1 período sin cobrar."
         : `No se muestran ${count} períodos sin cobrar.`,
     skippedTick: "…",
+    lostState: "Perdido",
+    open: "En curso",
+    chargedPeriods: "Períodos cobrados",
+    lostPeriods: "Períodos perdidos",
+    of: (shown: number) => `de ${shown}`,
+    unit: (period: string, cap: string) =>
+      `Cada casilla es un período de ${period}, con un tope de ${cap}.`,
   },
 
   merchant: {
@@ -365,7 +396,11 @@ export const es = {
       connect: "Conectá la wallet del comercio para ver tu permiso y cobrarlo.",
       none: "Esta wallet no tiene un permiso en esta cuenta.",
       noneAtAll: "Esta cuenta todavía no le dio un permiso a nadie.",
-      payee: "Se paga a",
+      noneTitle: "Sin permiso en esta cuenta",
+      noneBody: "Cuando el cliente se suscriba a tu plan, tu permiso aparece acá.",
+      revokedTitle: "El cliente revocó tu permiso",
+      revokedBody: (when: string) => `Fue el ${when}. Desde ese bloque ya no podés cobrar.`,
+      chargeNothing: "Cobrar",
       balance: "Saldo de la cuenta",
       chargeableNow: "Cobrable ahora",
       closesIn: (countdown: string) => `Cierra en ${countdown}`,
@@ -409,6 +444,13 @@ export const es = {
         owner: "Cardano",
         body: "Las firmas, la validez contra el slot actual y que cada input exista y se gaste una vez.",
       },
+      title: "Tres capas revisan cada transacción",
+    },
+    hero: {
+      tested: (count: number) => `${count} ataques probados.`,
+      refused: (count: number) => `${count} rechazados por el nodo.`,
+      refusedBy: "Quién los rechazó",
+      overlap: "A algunos los frenan dos capas a la vez.",
     },
     attacksTitle: "Ataques probados contra un nodo",
     attacksNote:
@@ -504,6 +546,11 @@ export const es = {
         chargeElsewhere: "Cobrar a otra dirección",
       },
       chargeMore: (amount: string) => `Cobrar ${amount}`,
+      questions: {
+        chargeTwice: "¿Puede cobrar dos veces en un período?",
+        charge25: "¿Puede cobrar más que su permiso?",
+        chargeElsewhere: "¿Puede mandar el cobro a otra dirección?",
+      },
       running: {
         chargeTwice: "Ataque: cobrar dos veces en el período",
         charge25: "Ataque: cobrar más que el permiso",
@@ -531,6 +578,15 @@ export const es = {
           `El saldo de la cuenta pasó de ${before} a ${after}.`,
       },
     },
+  },
+
+  /** What is folded under "Technical detail": keys and addresses, whole. */
+  technical: {
+    summary: "Detalle técnico",
+    merchantKey: "Clave del comercio",
+    payee: "Dirección de cobro",
+    copy: (what: string) => `Copiar: ${what.toLowerCase()}`,
+    open: (what: string) => `Ver en el explorador: ${what.toLowerCase()}`,
   },
 
   toasts: {

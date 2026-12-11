@@ -1,4 +1,4 @@
-import { Check, Play, Plus } from "lucide-react";
+import { CircleCheck, Play, Plus } from "lucide-react";
 import { useState } from "react";
 
 import { TUSDM } from "@/config/network";
@@ -10,18 +10,19 @@ import { useTx } from "@/hooks/useTx";
 import { useT } from "@/i18n";
 import { type PlanTerms, subscribe } from "@/lib/actions";
 import { planStart, SUBSCRIBE_STEPS, type SubscribeStage, subscribeStage, stepState } from "@/lib/flows";
-import { formatCountdown, shorten } from "@/lib/format";
+import { formatCountdown } from "@/lib/format";
 import { tusdmToken } from "@/lib/onesign";
 import type { AccountRecord, AccountView } from "@/types";
-import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
-import { Notice, Soon } from "@/ui/Notice";
-import { META, MONO } from "@/ui/tokens";
+import { Notice, Reason } from "@/ui/Notice";
+import { Status } from "@/ui/Status";
+import { PROSE } from "@/ui/tokens";
 
 import { Modal } from "./Modal";
-import { MerchantMark } from "./PermissionRow";
+import { MerchantDetails, MerchantMark } from "./PermissionRow";
 import { type Step, Stepper } from "./Stepper";
+import { TxProgress } from "./TxProgress";
 
 /** What a person subscribes to: the terms of a plan, and what to call it. */
 export type SubscribeTerms = PlanTerms & { name: string };
@@ -33,53 +34,46 @@ type PlanCardProps = {
   onSubscribe(plan: Plan): void;
 };
 
-/** A plan of a demo merchant: what it costs each period, and who charges it. */
+/**
+ * A plan of a demo merchant: what it costs each period, and the way to
+ * subscribe. Who charges it and where it is paid are one press away.
+ */
 export function PlanCard({ plan, stage, onSubscribe }: PlanCardProps) {
   const t = useT();
   const format = useFormat();
   const begun = stage !== "addPermission";
   return (
-    <li className="flex flex-col gap-4 rounded-2xl border border-white/85 bg-white/60 p-4 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.9),0_6px_16px_-12px_rgba(15,23,42,0.18)]">
-      <div className="flex items-center gap-3">
+    <li data-plan-stage={stage} className="py-4 first:pt-0 last:pb-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
         <MerchantMark planId={plan.id} />
-        <p className="min-w-0 flex-1 truncate font-bold text-[#0F172A]">{plan.name}</p>
+        <div className="min-w-0 flex-1 basis-36">
+          <p className="truncate text-body font-semibold text-ink">{plan.name}</p>
+          <span className="block text-small text-ink-2">
+            <span className="font-semibold tabular-nums text-ink">
+              {format.amount(plan.amount, 6)} tUSDM
+            </span>{" "}
+            {format.every(plan.periodMs)}
+          </span>
+        </div>
         {stage === "done" ? (
-          <Badge tone="pink" dot>
-            {t.plans.subscribed}
-          </Badge>
+          <Status>{t.plans.subscribed}</Status>
         ) : (
-          begun && <Badge>{t.plans.inProgress}</Badge>
+          begun && <Status tone="warn">{t.plans.inProgress}</Status>
+        )}
+        {stage !== "done" && (
+          <Button
+            variant={begun ? "primary" : "secondary"}
+            size="sm"
+            icon={begun ? <Play /> : <Plus />}
+            onClick={() => onSubscribe(plan)}
+          >
+            {begun ? t.common.continue : t.plans.subscribe}
+          </Button>
         )}
       </div>
-
-      <p className="flex flex-wrap items-baseline gap-x-2 text-[#0F172A]">
-        <span className="text-3xl font-extrabold tracking-[-0.02em] tabular-nums">
-          {format.amount(plan.amount, 6)}
-        </span>
-        <span className="font-semibold text-slate-500">tUSDM</span>
-        <span className="text-sm text-slate-600">{format.every(plan.periodMs)}</span>
-      </p>
-
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-        <dt className={META}>{t.plans.merchant}</dt>
-        <dd className={`truncate text-slate-600 ${MONO}`} title={plan.merchantKeyHash}>
-          {shorten(plan.merchantKeyHash, 8, 6)}
-        </dd>
-        <dt className={META}>{t.plans.payee}</dt>
-        <dd className={`truncate text-slate-600 ${MONO}`} title={plan.payee}>
-          {shorten(plan.payee, 14, 6)}
-        </dd>
-      </dl>
-
-      <Button
-        block
-        className="mt-auto"
-        icon={stage === "done" ? <Check /> : begun ? <Play /> : <Plus />}
-        disabled={stage === "done"}
-        onClick={() => onSubscribe(plan)}
-      >
-        {begun && stage !== "done" ? t.common.continue : t.plans.subscribe}
-      </Button>
+      <div className="mt-1.5">
+        <MerchantDetails puller={plan.merchantKeyHash} payee={plan.payee} />
+      </div>
     </li>
   );
 }
@@ -126,16 +120,21 @@ export function SubscribeDialog({
     wait: words.wait(format.duration(applyDelayMs)),
     apply: words.apply,
   };
-  const steps: Step[] = SUBSCRIBE_STEPS.map((step) => ({
-    ...text[step],
-    state: stepState(SUBSCRIBE_STEPS, step, stage),
-    aside:
-      step === "wait" && stage === "wait" && pending !== null ? (
-        <p className="text-sm font-bold tabular-nums text-[#0F172A]" role="timer">
-          {t.permissions.pending.appliesIn(formatCountdown(pending.applyAfter - now))}
-        </p>
-      ) : undefined,
-  }));
+  const steps: Step[] = SUBSCRIBE_STEPS.map((step) => {
+    const state = stepState(SUBSCRIBE_STEPS, step, stage);
+    return {
+      ...text[step],
+      state,
+      aside:
+        step === "wait" && stage === "wait" && pending !== null ? (
+          <p className="text-heading tabular-nums text-ink" role="timer">
+            {t.permissions.pending.appliesIn(formatCountdown(pending.applyAfter - now))}
+          </p>
+        ) : state === "current" && running && tx.activity !== null ? (
+          <TxProgress activity={tx.activity} />
+        ) : undefined,
+    };
+  });
 
   // When period 0 starts: the permission's own start once it is on chain, and
   // until then the one it would be given now.
@@ -184,8 +183,8 @@ export function SubscribeDialog({
       size="wide"
       footer={
         <>
-          {reason !== null && !running && stage !== "done" && <Soon>{reason}</Soon>}
-          <Button variant="glass" onClick={close}>
+          {reason !== null && !running && stage !== "done" && <Reason>{reason}</Reason>}
+          <Button variant="secondary" onClick={close}>
             {stage === "done" ? t.common.close : t.common.cancel}
           </Button>
           {stage !== "done" && (
@@ -202,24 +201,24 @@ export function SubscribeDialog({
     >
       {terms !== null && (
         <div className="flex flex-col gap-5">
-          <p className="text-sm leading-6 text-slate-600">
+          <p className={PROSE}>
             {t.subscribe.summary(
               format.token({ token: tusdmToken(record?.tusdm ?? TUSDM), quantity: terms.amount }),
               format.every(terms.periodMs),
             )}
           </p>
-          {account === null && <Notice>{t.plans.needAccount}</Notice>}
+          {account === null && <Notice kind="warning">{t.plans.needAccount}</Notice>}
           {stage === "done" ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <Badge tone="pink">
-                <Check aria-hidden className="size-3.5" strokeWidth={3} />
-                {t.plans.subscribed}
-              </Badge>
-              <p className="font-semibold text-[#0F172A]">{t.subscribe.active}</p>
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-control border border-ok-line bg-ok-soft px-4 py-3.5"
+            >
+              <CircleCheck aria-hidden className="mt-0.5 size-6 shrink-0 text-ok" />
+              <p className="text-[1.0625rem] font-semibold leading-6 text-ink">{t.subscribe.active}</p>
             </div>
           ) : (
             account !== null && (
-              <p className="text-sm leading-6 text-slate-600">
+              <p className="text-small text-ink-2">
                 {begins} {t.subscribe.signatures}
               </p>
             )
@@ -236,20 +235,18 @@ export function SubscribeDialog({
 export function PlansCard({
   account,
   record,
-  order,
   className,
 }: {
   account: AccountView | null;
   record: AccountRecord | null;
-  order?: number;
   className?: string;
 }) {
   const t = useT();
   const now = useNow();
   const [chosen, setChosen] = useState<Plan | null>(null);
   return (
-    <Card title={t.plans.title} order={order} className={className}>
-      <ul className="grid gap-3 @lg:grid-cols-2">
+    <Card title={t.plans.title} hint={t.plans.hint} className={className}>
+      <ul className="flex flex-col divide-y divide-line">
         {PLANS.map((plan) => (
           <PlanCard
             key={plan.id}

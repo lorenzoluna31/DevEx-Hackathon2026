@@ -1,3 +1,5 @@
+import { ReceiptText } from "lucide-react";
+
 import { useChain } from "@/hooks/useChain";
 import { useAccount } from "@/hooks/useAccount";
 import { type HistoryQuery, useHistory } from "@/hooks/useHistory";
@@ -9,15 +11,14 @@ import { humanizeError } from "@/lib/errors";
 import type { ProviderProblem } from "@/lib/provider";
 import type { HistoryEntry } from "@/types";
 import { Button } from "@/ui/Button";
-import { Card, Empty, Skeleton } from "@/ui/Card";
+import { Bone, Card, Empty, SkeletonRows } from "@/ui/Card";
 import { Notice } from "@/ui/Notice";
-import { GLASS_CARD, META } from "@/ui/tokens";
+import { CAPTION, SURFACE } from "@/ui/tokens";
 
-import { AccountCard } from "./AccountCard";
-import { BalanceCard } from "./BalanceCard";
-import { ChargesChart } from "./ChargesChart";
+import { AccountPanel } from "./AccountPanel";
 import { HistoryList } from "./HistoryList";
 import { NoAccountCard } from "./NoAccountCard";
+import { PeriodsCard } from "./PeriodsCard";
 import { PermissionsCard } from "./PermissionsCard";
 import { PlansCard } from "./PlanCard";
 
@@ -37,34 +38,30 @@ export function SetupCard({
         ? t.setup.unknownProvider(problem.value)
         : t.setup[problem.problem];
   return (
-    <Card>
-      <div className="flex flex-col gap-3">
-        {!hasBlueprint && (
-          <Notice kind="error" title={t.setup.blueprintTitle}>
-            {t.setup.blueprintBody}
-          </Notice>
-        )}
-        {providerWords !== null && (
-          <Notice kind="error" title={t.setup.providerTitle}>
-            {providerWords}
-          </Notice>
-        )}
-      </div>
-    </Card>
+    <div className="flex max-w-[44rem] flex-col gap-3">
+      {!hasBlueprint && (
+        <Notice kind="error" title={t.setup.blueprintTitle}>
+          {t.setup.blueprintBody}
+        </Notice>
+      )}
+      {providerWords !== null && (
+        <Notice kind="error" title={t.setup.providerTitle}>
+          {providerWords}
+        </Notice>
+      )}
+    </div>
   );
 }
 
 /** The transactions of the account: read, being read, or the reason they are not. */
 export function HistoryCard({
   query,
-  order,
   title,
   empty,
   filter,
   className,
 }: {
   query: HistoryQuery;
-  order?: number;
   title: string;
   empty: string;
   /** Which transactions to list. Without it, all of them. */
@@ -82,21 +79,24 @@ export function HistoryCard({
   return (
     <Card
       title={title}
-      order={order}
       className={className}
       aside={
         query.status === "ready" && !query.history.complete ? (
-          <span className={META}>{t.history.latest(query.history.entries.length)}</span>
+          <span className={CAPTION}>{t.history.latest(query.history.entries.length)}</span>
         ) : undefined
       }
     >
-      {(query.status === "loading" || query.status === "idle") && <Skeleton lines={4} />}
+      {(query.status === "loading" || query.status === "idle") && (
+        <div role="status" aria-label={t.common.loading}>
+          <SkeletonRows rows={3} />
+        </div>
+      )}
       {query.status === "error" && (
         <Notice
           kind="error"
           title={t.history.error}
           action={
-            <Button variant="glass" size="sm" onClick={query.retry}>
+            <Button variant="secondary" size="sm" onClick={query.retry}>
               {t.common.retry}
             </Button>
           }
@@ -105,22 +105,42 @@ export function HistoryCard({
         </Notice>
       )}
       {query.status === "ready" &&
-        (entries.length === 0 ? <Empty>{empty}</Empty> : <HistoryList entries={entries} />)}
+        (entries.length === 0 ? (
+          <Empty icon={<ReceiptText />}>{empty}</Empty>
+        ) : (
+          <HistoryList entries={entries} />
+        ))}
     </Card>
   );
 }
 
-/** The account is on its way: the outline of the view. */
+/**
+ * The account is on its way: the outline of the view, with the shape of what
+ * is coming. The panel of the account, then the two columns under it.
+ */
 function LoadingAccount() {
   const t = useT();
   return (
-    <div role="status" aria-label={t.common.loading} className="grid gap-5 lg:grid-cols-12">
-      <div className={`h-60 motion-safe:animate-pulse lg:col-span-5 ${GLASS_CARD}`} />
-      <div className={`p-6 lg:col-span-7 ${GLASS_CARD}`}>
-        <Skeleton lines={3} />
+    <div role="status" aria-label={t.common.loading} className="flex flex-col gap-5">
+      <div className="rounded-panel bg-off px-5 py-5 motion-safe:animate-pulse sm:px-7 sm:py-6 lg:px-8 lg:py-7">
+        <Bone className="h-4 w-36 bg-line-strong/60" />
+        <Bone className="mt-5 h-12 w-64 max-w-full bg-line-strong/60" />
+        <div className="mt-8 flex gap-10 border-t border-line-strong/40 pt-5">
+          <Bone className="h-9 w-24 bg-line-strong/60" />
+          <Bone className="h-9 w-20 bg-line-strong/60" />
+          <Bone className="hidden h-9 w-56 bg-line-strong/60 sm:block" />
+        </div>
       </div>
-      <div className={`p-6 lg:col-span-12 ${GLASS_CARD}`}>
-        <Skeleton lines={2} />
+      <div className="grid items-start gap-5 lg:grid-cols-12">
+        <div className={`px-5 py-5 sm:px-6 lg:col-span-7 ${SURFACE}`}>
+          <Bone className="mb-3 h-4 w-40 motion-safe:animate-pulse" />
+          <SkeletonRows rows={3} />
+        </div>
+        <div className={`px-5 py-5 sm:px-6 lg:col-span-5 ${SURFACE}`}>
+          <Bone className="mb-5 h-4 w-40 motion-safe:animate-pulse" />
+          <Bone className="h-11 motion-safe:animate-pulse" />
+          <Bone className="mt-4 h-3.5 w-3/5 motion-safe:animate-pulse" />
+        </div>
       </div>
     </div>
   );
@@ -149,18 +169,18 @@ export function WalletView() {
 
   const forget = () => accountsStore.select("wallet", null);
   const useAnother = (
-    <Button variant="glass" size="sm" onClick={forget}>
+    <Button variant="secondary" size="sm" onClick={forget}>
       {t.account.forget}
     </Button>
   );
 
   if (record === null) {
     return (
-      <div className="grid gap-5 lg:grid-cols-12">
-        <div className="lg:col-span-12">
+      <div className="grid items-start gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-8">
           <NoAccountCard />
         </div>
-        <PlansCard account={null} record={null} order={1} className="lg:col-span-12" />
+        <PlansCard account={null} record={null} className="lg:col-span-4" />
       </div>
     );
   }
@@ -169,68 +189,61 @@ export function WalletView() {
 
   if (query.status === "missing") {
     return (
-      <Card>
-        <Notice kind="error" title={t.account.notFoundTitle} action={useAnother}>
-          {t.account.notFoundBody}
-        </Notice>
-      </Card>
+      <Notice kind="error" title={t.account.notFoundTitle} action={useAnother}>
+        {t.account.notFoundBody}
+      </Notice>
     );
   }
 
   if (query.status === "error") {
     return (
-      <Card>
-        <Notice
-          kind="error"
-          title={t.account.errorTitle}
-          action={
-            <span className="flex flex-wrap gap-2">
-              <Button variant="glass" size="sm" onClick={query.refresh} loading={query.refreshing}>
-                {t.common.retry}
-              </Button>
-              {useAnother}
-            </span>
-          }
-        >
-          {humanizeError(query.error, t, now).message}
-        </Notice>
-      </Card>
+      <Notice
+        kind="error"
+        title={t.account.errorTitle}
+        action={
+          <span className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={query.refresh} loading={query.refreshing}>
+              {t.common.retry}
+            </Button>
+            {useAnother}
+          </span>
+        }
+      >
+        {humanizeError(query.error, t, now).message}
+      </Notice>
     );
   }
 
   const read = query.account;
   return (
-    <div className="grid gap-5 lg:grid-cols-12">
-      <div className="flex flex-col gap-3 lg:col-span-5">
-        <AccountCard account={read} />
-        <div className="flex justify-end">{useAnother}</div>
-      </div>
-      <BalanceCard
+    <div className="flex flex-col gap-5">
+      <AccountPanel
         account={read}
         record={record}
         fetchedAt={query.fetchedAt}
         refreshing={query.refreshing}
-        stale={query.refreshError !== null}
         onRefresh={query.refresh}
-        order={1}
-        className="lg:col-span-7"
+        onForget={forget}
       />
-      <PermissionsCard account={read} record={record} order={2} className="lg:col-span-7" />
-      <ChargesChart
-        permissions={read.permissions}
-        history={history.status === "ready" ? history.history.entries : []}
-        complete={history.status === "ready" && history.history.complete}
-        order={3}
-        className="lg:col-span-5"
-      />
-      <PlansCard account={read} record={record} order={4} className="lg:col-span-5" />
-      <HistoryCard
-        query={history}
-        order={5}
-        title={t.history.title}
-        empty={t.history.empty}
-        className="lg:col-span-7"
-      />
+      {query.refreshError !== null && <Notice kind="warning">{t.account.stale}</Notice>}
+
+      {/* Two columns that each take the height of what they hold: who may
+          charge and what moved on the left, what was charged in each period
+          and the plans on offer on the right. */}
+      <div className="grid items-start gap-5 lg:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
+          <PermissionsCard account={read} record={record} />
+          <HistoryCard query={history} title={t.history.title} empty={t.history.empty} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
+          <PeriodsCard
+            permissions={read.permissions}
+            history={history.status === "ready" ? history.history.entries : []}
+            complete={history.status === "ready" && history.history.complete}
+          />
+          <PlansCard account={read} record={record} />
+        </div>
+      </div>
     </div>
   );
 }

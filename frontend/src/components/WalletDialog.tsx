@@ -1,4 +1,4 @@
-import { LoaderCircle, LogOut, RefreshCw, Wallet } from "lucide-react";
+import { ChevronRight, LoaderCircle, LogOut, RefreshCw, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { explorerAddressUrl } from "@/config/network";
@@ -8,11 +8,11 @@ import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
 import { humanizeError } from "@/lib/errors";
 import type { InstalledWallet } from "@/types";
-import { LiveDot } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
 import { CopyButton } from "@/ui/CopyButton";
 import { Notice } from "@/ui/Notice";
-import { GLASS_INSET, META, MONO } from "@/ui/tokens";
+import { Status } from "@/ui/Status";
+import { CAPTION, FOCUS, LINK, MONO, PROSE, WELL } from "@/ui/tokens";
 
 import { Modal } from "./Modal";
 import { useToasts } from "./Toasts";
@@ -57,7 +57,7 @@ export function WalletDialog({ open, onClose }: { open: boolean; onClose(): void
         title={t.wallet.menu}
         footer={
           <Button
-            variant="glass"
+            variant="secondary"
             icon={<LogOut />}
             onClick={() => {
               wallet.disconnect();
@@ -70,32 +70,33 @@ export function WalletDialog({ open, onClose }: { open: boolean; onClose(): void
         }
       >
         <div className="flex flex-col gap-4">
-          <p className="flex items-center gap-2 font-semibold text-[#0F172A]">
-            <LiveDot />
+          <Status tone={wallet.wrongNetwork ? "bad" : "ok"} className="text-body!">
             {name}
-          </p>
+          </Status>
           {wallet.wrongNetwork && <Notice kind="error">{t.wallet.wrongNetwork}</Notice>}
-          <div className={`flex items-center gap-2 p-3 pl-4 ${GLASS_INSET}`}>
+          <dl className={`grid grid-cols-2 divide-x divide-line ${WELL}`}>
+            <div className="px-4 py-3">
+              <dt className={CAPTION}>{t.wallet.balance}</dt>
+              <dd className="mt-0.5 text-heading tabular-nums text-ink">{format.ada(lovelace)}</dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className={CAPTION}>{t.wallet.tusdm}</dt>
+              <dd className="mt-0.5 text-heading tabular-nums text-ink">
+                {format.balance(tusdm, 6)} tUSDM
+              </dd>
+            </div>
+          </dl>
+          <div className="flex items-start gap-1">
             <a
               href={explorerAddressUrl(address)}
               target="_blank"
               rel="noreferrer"
-              className={`min-w-0 flex-1 break-all text-slate-600 underline decoration-slate-300 underline-offset-2 hover:decoration-slate-500 ${MONO}`}
+              className={`min-w-0 flex-1 break-all py-2 ${LINK} font-normal! ${MONO}`}
             >
               {address}
             </a>
             <CopyButton text={address} label={t.wallet.copyAddress} />
           </div>
-          <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1">
-            <dt className={META}>{t.wallet.balance}</dt>
-            <dd className="text-right text-lg font-bold tabular-nums text-[#0F172A]">
-              {format.ada(lovelace)}
-            </dd>
-            <dt className={META}>{t.wallet.tusdm}</dt>
-            <dd className="text-right text-lg font-bold tabular-nums text-[#0F172A]">
-              {format.balance(tusdm, 6)} tUSDM
-            </dd>
-          </dl>
         </div>
       </Modal>
     );
@@ -105,41 +106,47 @@ export function WalletDialog({ open, onClose }: { open: boolean; onClose(): void
   return (
     <Modal open={open} onClose={onClose} title={t.wallet.title}>
       <div className="flex flex-col gap-4">
-        <p className="text-sm leading-6 text-slate-600">{t.wallet.intro}</p>
+        <p className={PROSE}>{t.wallet.intro}</p>
 
         {wallet.installed.length === 0 ? (
-          <Notice>{t.wallet.none}</Notice>
+          <Notice kind="warning">{t.wallet.none}</Notice>
         ) : (
-          <ul className="flex flex-col gap-2.5">
+          <ul className="flex flex-col gap-2">
             {wallet.installed.map((found) => (
               <li key={found.id}>
-                <Button
-                  variant="glass"
-                  size="lg"
-                  block
-                  className="justify-start"
+                {/* A row to press: the wallet's name, and nothing else in its text. */}
+                <button
+                  type="button"
                   disabled={connecting !== null}
-                  loading={connecting === found.name}
-                  icon={<Wallet />}
+                  aria-busy={connecting === found.name || undefined}
                   onClick={() => connect(found)}
+                  className={`flex h-14 w-full items-center gap-3 rounded-control border border-line-strong bg-surface px-4 text-left text-body font-semibold text-ink transition-colors duration-[120ms] enabled:cursor-pointer enabled:hover:border-brand-ink enabled:hover:bg-brand-soft disabled:cursor-not-allowed disabled:text-off-ink ${FOCUS}`}
                 >
-                  {found.name}
-                </Button>
+                  {connecting === found.name ? (
+                    <LoaderCircle
+                      aria-hidden
+                      className="size-5 shrink-0 animate-spin text-brand-ink motion-reduce:animate-none"
+                    />
+                  ) : (
+                    <Wallet aria-hidden className="size-5 shrink-0 text-ink-3" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{found.name}</span>
+                  <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
+                </button>
               </li>
             ))}
           </ul>
         )}
 
         {connecting !== null && (
-          <p role="status" className="flex items-center gap-2 text-sm text-slate-600">
-            <LoaderCircle aria-hidden className="size-4 animate-spin" />
+          <p role="status" className="text-small font-medium text-ink-2">
             {t.wallet.connecting(connecting)}
           </p>
         )}
         {error !== null && <Notice kind="error">{error}</Notice>}
 
         <div>
-          <Button variant="glass" size="sm" icon={<RefreshCw />} onClick={rescan}>
+          <Button variant="ghost" size="sm" icon={<RefreshCw />} onClick={rescan} className="-ml-3">
             {t.wallet.rescan}
           </Button>
         </div>

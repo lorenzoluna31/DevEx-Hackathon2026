@@ -74,7 +74,7 @@ export function AccountDataForm({
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-2.5">
+    <form onSubmit={submit} className="flex flex-col gap-2">
       <label htmlFor={id} className={LABEL}>
         {label}
       </label>
@@ -91,14 +91,14 @@ export function AccountDataForm({
         placeholder={placeholder}
         aria-invalid={problem !== null || undefined}
         aria-describedby={`${id}-help`}
-        className={`resize-y py-3 leading-5 ${INPUT} ${MONO}`}
+        className={`resize-y py-2.5 ${INPUT} ${MONO}`}
       />
-      <p id={`${id}-help`} className="text-[0.8125rem] leading-5 text-slate-500">
+      <p id={`${id}-help`} className="text-small text-ink-3">
         {help}
       </p>
       {problem !== null && <Notice kind="error">{problem}</Notice>}
       <div>
-        <Button type="submit" variant="dark" icon={<FileJson />} disabled={text.trim() === ""}>
+        <Button type="submit" variant="secondary" icon={<FileJson />} disabled={text.trim() === ""}>
           {t.accountForm.submit}
         </Button>
       </div>

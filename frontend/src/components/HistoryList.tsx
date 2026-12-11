@@ -6,8 +6,8 @@ import {
   ExternalLink,
   KeyRound,
   type LucideIcon,
+  Plus,
   Send,
-  Sparkles,
 } from "lucide-react";
 
 import { explorerTxUrl } from "@/config/network";
@@ -15,24 +15,25 @@ import { useFormat } from "@/hooks/useFormat";
 import { useT } from "@/i18n";
 import { shorten } from "@/lib/format";
 import type { HistoryEntry, HistoryKind } from "@/types";
-import { BTN_ICON, META, MONO } from "@/ui/tokens";
+import { FOCUS } from "@/ui/tokens";
 
-// What each kind of transaction looks like. A charge is pink: it is the
-// permission at work. A revocation is dark with a red edge. The rest is blue
-// or neutral.
-const LOOK: Record<HistoryKind, { icon: LucideIcon; tile: string }> = {
-  charge: { icon: ArrowUpRight, tile: "border-[#FBCFE8] bg-[#FCE7F3] text-[#BE185D]" },
-  deposit: { icon: ArrowDownLeft, tile: "border-white/80 bg-[#0033AD]/10 text-[#0033AD]" },
-  payment: { icon: Send, tile: "border-white/80 bg-slate-900/8 text-[#0F172A]" },
-  created: { icon: Sparkles, tile: "border-white/80 bg-[#0033AD]/10 text-[#0033AD]" },
-  permissionAdded: { icon: KeyRound, tile: "border-white/80 bg-[#0033AD]/10 text-[#0033AD]" },
-  permissionRevoked: { icon: Ban, tile: "border-[#DC2626] bg-[#0F172A] text-[#DC2626]" },
-  other: { icon: Activity, tile: "border-white/80 bg-slate-900/8 text-slate-600" },
+// What each kind of transaction is marked with: an icon and no box. What
+// took a permission away is the one in red; the rest is ink.
+const ICON: Record<HistoryKind, { icon: LucideIcon; colour: string }> = {
+  charge: { icon: ArrowUpRight, colour: "text-ink-2" },
+  deposit: { icon: ArrowDownLeft, colour: "text-ok" },
+  payment: { icon: Send, colour: "text-ink-2" },
+  created: { icon: Plus, colour: "text-ink-2" },
+  permissionAdded: { icon: KeyRound, colour: "text-brand-ink" },
+  permissionRevoked: { icon: Ban, colour: "text-bad" },
+  other: { icon: Activity, colour: "text-ink-3" },
 };
 
 /**
- * The transactions of a wallet, latest first: what each did, what moved, and
- * the way to see it on a block explorer.
+ * The transactions of a wallet, latest first: what each did, when, what
+ * moved, and the way to see it on a block explorer. The amounts line up on
+ * the right, in tabular figures; what came in is told by its sign and its
+ * colour. The hash is in the link, not in the row.
  */
 export function HistoryList({ entries }: { entries: readonly HistoryEntry[] }) {
   const t = useT();
@@ -59,30 +60,27 @@ export function HistoryList({ entries }: { entries: readonly HistoryEntry[] }) {
   return (
     <ul className="flex flex-col">
       {entries.map((entry) => {
-        const { icon: Icon, tile } = LOOK[entry.kind];
+        const { icon: Icon, colour } = ICON[entry.kind];
         return (
           <li
             key={entry.txHash}
-            className="flex items-center gap-3 border-b border-slate-900/6 py-3 first:pt-0 last:border-b-0 last:pb-0"
+            className="flex items-center gap-3 border-b border-line py-2.5 first:pt-0 last:border-b-0 last:pb-0"
           >
-            <span
-              aria-hidden
-              className={`flex size-10 shrink-0 items-center justify-center rounded-xl border ${tile}`}
-            >
-              <Icon className="size-[1.125rem]" strokeWidth={2.4} />
-            </span>
+            <Icon aria-hidden className={`size-[1.125rem] shrink-0 ${colour}`} />
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold text-[#0F172A]">{titleOf(entry)}</p>
-              <p className={`truncate ${META}`}>
+              <p className="truncate text-body font-medium text-ink">{titleOf(entry)}</p>
+              <p className="truncate text-small tabular-nums text-ink-3">
                 {format.dateTime(entry.time)}
-                {entry.period !== null && <>, {t.common.period(entry.period).toLowerCase()}</>}{" "}
-                <span className={`ml-1 text-slate-500 ${MONO}`}>{shorten(entry.txHash, 6, 4)}</span>
+                {entry.period !== null && <> · {t.common.period(entry.period)}</>}
               </p>
             </div>
             {entry.deltas.length > 0 && (
-              <p className="shrink-0 text-right text-sm font-bold leading-5 tabular-nums text-[#0F172A]">
+              <p className="shrink-0 text-right text-body font-semibold tabular-nums leading-5">
                 {entry.deltas.map((delta) => (
-                  <span key={delta.token.unit} className="block">
+                  <span
+                    key={delta.token.unit}
+                    className={`block ${delta.quantity > 0n ? "text-ok" : "text-ink"}`}
+                  >
                     {format.signedToken(delta)}
                   </span>
                 ))}
@@ -93,8 +91,8 @@ export function HistoryList({ entries }: { entries: readonly HistoryEntry[] }) {
               target="_blank"
               rel="noreferrer"
               aria-label={`${t.history.openTx}: ${titleOf(entry)}`}
-              title={t.history.openTx}
-              className={BTN_ICON}
+              title={`${t.history.openTx} · ${shorten(entry.txHash, 8, 6)}`}
+              className={`-mr-2 inline-flex size-9 shrink-0 items-center justify-center rounded-control text-ink-3 transition-colors duration-[120ms] hover:bg-sunken hover:text-ink pointer-coarse:size-11 ${FOCUS}`}
             >
               <ExternalLink aria-hidden className="size-[1.125rem]" />
             </a>

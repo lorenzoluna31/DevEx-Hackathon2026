@@ -22,9 +22,11 @@ import { explorerTxUrl } from "@/config/network";
 import { useTick } from "@/hooks/useNow";
 import { useT } from "@/i18n";
 import { formatCountdown, shorten } from "@/lib/format";
-import { MONO, TOAST } from "@/ui/tokens";
+import { IconButton } from "@/ui/Button";
+import { Disclosure } from "@/ui/Disclosure";
+import { FOCUS_ON_DARK, MONO, TOAST } from "@/ui/tokens";
 
-// Short notices, bottom right, on dark glass. One says what just happened; a
+// Short notices, bottom right, white on ink. One says what just happened; a
 // toast about a transaction also carries its hash and the way to the
 // explorer, and one that follows a transaction on its way stays, and changes
 // as the transaction moves on, until it is confirmed or fails.
@@ -107,7 +109,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="region"
         aria-label={t.toasts.region}
-        className="pointer-events-none fixed inset-x-4 bottom-24 z-50 flex flex-col items-end gap-2.5 lg:inset-x-auto lg:bottom-6 lg:right-6"
+        className="pointer-events-none fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-end gap-2.5 lg:inset-x-auto lg:bottom-6 lg:right-6 lg:w-[26rem]"
       >
         {toasts.map((toast) => (
           <ToastCard key={toast.id} toast={toast} onDismiss={dismiss} />
@@ -147,27 +149,24 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss(id: number): 
       data-kind={kind}
       {...hold}
       {...release}
-      className={`pointer-events-auto flex w-full max-w-sm items-start gap-3 p-3.5 pr-2.5 motion-safe:animate-toast-in ${TOAST} ${
-        kind === "refused" ? "border-[#DC2626]!" : ""
-      }`}
+      className={`pointer-events-auto flex w-full max-w-[26rem] items-start gap-3 py-3 pl-4 pr-2 motion-safe:animate-toast-in ${TOAST}`}
     >
       <span className="mt-0.5 shrink-0">
-        {kind === "success" && <CircleCheck aria-hidden className="size-5 text-[#F472B6]" />}
-        {kind === "info" && <Info aria-hidden className="size-5 text-sky-300" />}
+        {kind === "success" && <CircleCheck aria-hidden className="size-5 text-ok-on-dark" />}
+        {kind === "info" && <Info aria-hidden className="size-5 text-brand-on-dark" />}
         {kind === "pending" && (
-          <LoaderCircle aria-hidden className="size-5 animate-spin text-[#F9A8D4]" />
+          <LoaderCircle
+            aria-hidden
+            className="size-5 animate-spin text-brand-on-dark motion-reduce:animate-none"
+          />
         )}
-        {kind === "refused" && <ShieldX aria-hidden className="size-5 text-[#DC2626]" />}
-        {kind === "error" && (
-          <span className="flex size-5 items-center justify-center rounded-full bg-[#DC2626]">
-            <CircleAlert aria-hidden className="size-4 text-white" />
-          </span>
-        )}
+        {kind === "refused" && <ShieldX aria-hidden className="size-5 text-bad-on-dark" />}
+        {kind === "error" && <CircleAlert aria-hidden className="size-5 text-bad-on-dark" />}
       </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold leading-5">{toast.title}</p>
+      <div className="min-w-0 flex-1 py-0.5">
+        <p className="text-body font-semibold leading-5">{toast.title}</p>
         {toast.detail !== undefined && (
-          <p className="mt-0.5 text-[0.8125rem] leading-5 text-slate-300">
+          <p className="mt-1 text-small text-white/80">
             {toast.detail}
             {kind === "pending" && toast.since !== undefined && (
               <>
@@ -182,35 +181,26 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss(id: number): 
             href={explorerTxUrl(toast.txHash)}
             target="_blank"
             rel="noreferrer"
-            className="mt-1.5 inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold text-[#F9A8D4] underline decoration-[#F9A8D4]/40 underline-offset-2 hover:decoration-[#F9A8D4] focus-visible:outline-[#F9A8D4]"
+            className={`mt-1.5 inline-flex items-center gap-1.5 rounded-sm text-small font-medium text-brand-on-dark underline decoration-brand-on-dark/40 underline-offset-[3px] hover:decoration-brand-on-dark ${FOCUS_ON_DARK}`}
           >
             {t.common.viewInExplorer}
-            <span className={`${MONO} font-normal text-slate-300`}>{shorten(toast.txHash, 8, 6)}</span>
+            <span className={`${MONO} text-white/80`}>{shorten(toast.txHash, 8, 6)}</span>
             <ExternalLink aria-hidden className="size-3.5" />
           </a>
         )}
         {toast.technical !== undefined && toast.technical !== "" && (
-          <details
-            className="mt-2 text-[0.8125rem]"
-            onToggle={(event) => setUnfolded(event.currentTarget.open)}
-          >
-            <summary className="cursor-pointer font-semibold text-slate-300 hover:text-white focus-visible:outline-[#F9A8D4]">
-              {t.toasts.technical}
-            </summary>
-            <p className={`mt-1.5 max-h-40 overflow-y-auto break-all text-slate-300 ${MONO}`}>
-              {toast.technical}
-            </p>
-          </details>
+          <div className="mt-1">
+            <Disclosure summary={t.toasts.technical} onDark onToggle={setUnfolded}>
+              <p className={`max-h-40 overflow-y-auto break-all text-white/80 ${MONO}`}>
+                {toast.technical}
+              </p>
+            </Disclosure>
+          </div>
         )}
       </div>
-      <button
-        type="button"
-        aria-label={t.toasts.dismiss}
-        onClick={() => onDismiss(toast.id)}
-        className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-[#F9A8D4]"
-      >
-        <X aria-hidden className="size-4" />
-      </button>
+      <IconButton label={t.toasts.dismiss} onDark onClick={() => onDismiss(toast.id)}>
+        <X />
+      </IconButton>
     </div>
   );
 }

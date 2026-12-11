@@ -3,27 +3,38 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 import {
   BTN_BASE,
-  BTN_BLUE_3D,
-  BTN_DARK_3D,
-  BTN_GLASS,
+  BTN_DANGER,
+  BTN_DANGER_QUIET,
+  BTN_GHOST,
   BTN_ICON,
-  BTN_PINK_3D,
-  BTN_REVOKE,
+  BTN_ICON_ON_DARK,
+  BTN_INVERSE,
+  BTN_INVERSE_QUIET,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
   BTN_SIZE,
 } from "./tokens";
 
 const VARIANT = {
-  blue: BTN_BLUE_3D,
-  pink: BTN_PINK_3D,
-  dark: BTN_DARK_3D,
-  glass: BTN_GLASS,
-  revoke: BTN_REVOKE,
+  primary: BTN_PRIMARY,
+  secondary: BTN_SECONDARY,
+  ghost: BTN_GHOST,
+  danger: BTN_DANGER,
+  dangerQuiet: BTN_DANGER_QUIET,
+  inverse: BTN_INVERSE,
+  inverseQuiet: BTN_INVERSE_QUIET,
 } as const;
 
 export type ButtonVariant = keyof typeof VARIANT;
 export type ButtonSize = keyof typeof BTN_SIZE;
 
 type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {
+  /**
+   * How much the action weighs: `primary` for the one a view is about,
+   * `secondary` next to it, `ghost` for the rest; `danger` for what takes
+   * something away. `inverse` and `inverseQuiet` are the first two on the
+   * account panel.
+   */
   variant?: ButtonVariant;
   size?: ButtonSize;
   /**
@@ -47,7 +58,7 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & 
  * itself: whoever disables one puts the reason in words next to it.
  */
 export function Button({
-  variant = "blue",
+  variant = "primary",
   size = "md",
   loading = false,
   icon,
@@ -58,18 +69,16 @@ export function Button({
   children,
   ...rest
 }: ButtonProps) {
-  // The pink button is legible at its large size only (see BTN_PINK_3D).
-  const sized = BTN_SIZE[variant === "pink" ? "lg" : size];
   return (
     <button
       {...rest}
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`${BTN_BASE} ${sized} ${VARIANT[variant]} ${block ? "w-full" : ""} ${className}`}
+      className={`${BTN_BASE} ${BTN_SIZE[size]} ${VARIANT[variant]} ${block ? "w-full" : ""} ${className}`}
     >
       {loading ? (
-        <LoaderCircle aria-hidden className="size-[1.15em] animate-spin" />
+        <LoaderCircle aria-hidden className="size-[1.15em] animate-spin motion-reduce:animate-none" />
       ) : (
         icon !== undefined && (
           <span aria-hidden className="inline-flex [&>svg]:size-[1.15em]">
@@ -85,13 +94,28 @@ export function Button({
 type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "aria-label"> & {
   /** What the button does: an icon alone says nothing to a screen reader. */
   label: string;
+  /** For a button on the account panel or on a toast. */
+  onDark?: boolean;
   className?: string;
 };
 
 /** A button that is an icon. Its label is read out, and shown on hover. */
-export function IconButton({ label, className = "", type = "button", children, ...rest }: IconButtonProps) {
+export function IconButton({
+  label,
+  onDark = false,
+  className = "",
+  type = "button",
+  children,
+  ...rest
+}: IconButtonProps) {
   return (
-    <button {...rest} type={type} aria-label={label} title={label} className={`${BTN_ICON} ${className}`}>
+    <button
+      {...rest}
+      type={type}
+      aria-label={label}
+      title={label}
+      className={`${onDark ? BTN_ICON_ON_DARK : BTN_ICON} ${className}`}
+    >
       <span aria-hidden className="inline-flex [&>svg]:size-[1.125rem]">
         {children}
       </span>

@@ -1,195 +1,229 @@
-// The design system: Liquid Glass with 3D reliefs.
+// The design system: a ledger, not a showcase.
 //
-// Glass is the material. A surface is a translucent white pane with a blur
-// behind it, a bright bevel on its top edge and a faint dark one underneath;
-// a button is a small solid block, lit from above, that sinks a pixel when it
-// is pressed. Colour is used for meaning:
+// OneSign moves people's money, so the interface is quiet and exact. Surfaces
+// are flat white panels on a pale canvas, told apart by a hairline and by
+// space; the one thing with a colour of its own is the account. Numbers lead:
+// balances, amounts and countdowns are set large, in tabular figures.
 //
-//   blue  - the brand and the main action;
-//   pink  - what is alive and well: active, charged, OK, live;
-//   dark  - what was taken away or refused (revoked, rejected), marked with a
-//           red edge and a red icon, never with a pink or reddish fill;
-//   red   - solid, for real errors only.
+// Colour says one thing at a time:
 //
-// Every class name here is written out in full: Tailwind finds its classes by
-// reading the sources, and does not see a name that is put together at run
-// time.
+//   brand - Cardano blue: the main action, the place you are, the account;
+//   ok    - it went well, or it is live: charged, active, funds untouched;
+//   warn  - it waits for something: a delay, a step that is left;
+//   bad   - it failed, was refused, or takes something away: an error, Revoke;
+//   ink   - everything else, in three strengths.
+//
+// The values live in `index.css` as theme variables, from which Tailwind
+// makes the utilities used here (`bg-brand`, `text-ink-2`, `border-line`…).
+// Every class name is written out in full: Tailwind finds its classes by
+// reading the sources, and does not see a name put together at run time.
 
 /**
- * The palette as plain values, for what cannot take a class (the chart) and
- * for the contrast tests.
+ * The palette as plain values, for what cannot take a class (the favicon, a
+ * `theme-color`) and for the contrast tests. The same values as `index.css`.
  */
 export const COLOR = {
-  blue: "#0033AD",
-  blueLight: "#1952E0",
-  blueDeep: "#002685",
-  indigo: "#3B3CE0",
-  cyan: "#38BDF8",
-  pink: "#EC4899",
-  pinkLight: "#F472B6",
-  pinkGlow: "#F9A8D4",
-  pinkSoft: "#FCE7F3",
-  pinkEdge: "#FBCFE8",
-  pinkText: "#BE185D",
-  ink: "#0F172A",
-  slate600: "#475569",
-  slate500: "#64748B",
-  slate400: "#94A3B8",
-  red: "#DC2626",
+  canvas: "#F4F6F9",
+  surface: "#FFFFFF",
+  sunken: "#F6F8FA",
+  line: "#E2E7EE",
+  lineStrong: "#C4CCD8",
+  lineControl: "#7F8B9D",
+  ink: "#0B1220",
+  ink2: "#3B4758",
+  ink3: "#5A6878",
+  brand: "#0033AD",
+  brandStrong: "#002A8F",
+  brandDeep: "#002071",
+  brandSoft: "#EEF3FF",
+  brandLine: "#C5D3F5",
+  brandOnDark: "#A9C0FF",
+  brandInk: "#0033AD",
+  accountEnd: "#BE185D",
+  ok: "#0A6A3B",
+  okSoft: "#E8F6EE",
+  okLine: "#B4DFC5",
+  okOnDark: "#5FD39A",
+  warn: "#87490A",
+  warnSoft: "#FFF5E0",
+  warnLine: "#F0D08F",
+  warnOnDark: "#F5C561",
+  bad: "#B42318",
+  badStrong: "#912018",
+  badSolid: "#B42318",
+  badSoft: "#FEF1EF",
+  badLine: "#F3C1BB",
+  badOnDark: "#FF8F85",
+  off: "#E9EDF2",
+  offInk: "#6B7888",
+  toast: "#0B1220",
   white: "#FFFFFF",
 } as const;
 
-// --------------------------------------------------------------- the page
+/** What the dark theme changes in the palette: the same names, other values. */
+export const COLOR_DARK = {
+  canvas: "#070C18",
+  surface: "#0E1526",
+  sunken: "#131C31",
+  line: "#222D45",
+  lineStrong: "#34415E",
+  lineControl: "#6F7F9E",
+  ink: "#EEF2F9",
+  ink2: "#B9C3D6",
+  ink3: "#8D9AB3",
+  brandStrong: "#1444C4",
+  brandSoft: "#111F45",
+  brandLine: "#26397A",
+  brandInk: "#9DB8FF",
+  ok: "#5FD39A",
+  okSoft: "#0E2A1F",
+  okLine: "#1F5A40",
+  warn: "#F5C561",
+  warnSoft: "#2E2410",
+  warnLine: "#6B5420",
+  bad: "#FF8F85",
+  badSoft: "#33161A",
+  badLine: "#7A2F2B",
+  off: "#1B2438",
+  offInk: "#7E8AA3",
+  toast: "#1B2745",
+} as const;
 
-/** The page: a pale wash from blue to pink, under the orbs of `ORBS`. */
-export const PAGE_BACKGROUND = "bg-linear-to-br from-[#EEF4FF] via-[#F4F8FC] to-[#FCEFF7]";
-
-/** Four out-of-focus lights behind everything: two blues and two pinks. */
-export const ORBS = [
-  "-left-40 -top-48 size-[34rem] bg-[#0033AD]/14 blur-[100px]",
-  "-right-32 top-[6%] size-[30rem] bg-[#38BDF8]/16 blur-[90px]",
-  "-bottom-48 left-[16%] size-[32rem] bg-[#EC4899]/18 blur-[100px]",
-  "bottom-[4%] -right-24 size-[28rem] bg-[#F472B6]/22 blur-[90px]",
-] as const;
+/** How long things take to move, in ms: a press, and what opens. */
+export const MOTION = { fast: 120, standard: 200 } as const;
 
 // ---------------------------------------------------------------- surfaces
 
-/** A pane of glass: what every card is made of. It lifts a little on hover. */
-export const GLASS_CARD =
-  "rounded-3xl border border-white/85 bg-white/68 backdrop-blur-xl " +
-  "shadow-[0_18px_40px_-18px_rgba(15,23,42,0.10),0_10px_28px_-14px_rgba(0,51,173,0.06),inset_0_1.5px_1px_rgba(255,255,255,0.95),inset_0_-1.5px_2px_rgba(15,23,42,0.04)] " +
-  "transition-transform duration-300 ease-out hover:-translate-y-0.5 " +
-  "motion-reduce:transition-none motion-reduce:hover:translate-y-0";
+/** A panel: what a section of a view sits on. */
+export const SURFACE = "rounded-card border border-line bg-surface shadow-card";
 
-/** A well pressed into a card: for figures, fields and quiet notes. */
-export const GLASS_INSET =
-  "rounded-2xl border border-white/75 bg-slate-100/55 backdrop-blur-md " +
-  "shadow-[inset_0_2px_6px_rgba(15,23,42,0.07),0_1px_0_rgba(255,255,255,0.9)]";
+/** A well inside a panel: a figure, a quiet note, a row of a list. */
+export const WELL = "rounded-control border border-line bg-sunken";
 
-/** A small raised tile of white glass: the capsule of an icon. */
-export const GLASS_CAPSULE =
-  "border border-white bg-white/90 " +
-  "shadow-[0_6px_14px_-6px_rgba(15,23,42,0.22),inset_0_1.5px_1px_rgba(255,255,255,1),inset_0_-1.5px_2px_rgba(15,23,42,0.06)]";
+/** The frame of the sidebar and of the bars of a narrow screen. */
+export const RAIL = "border-line bg-surface";
 
-/** The frame of the sidebar and of the bottom bar. */
-export const GLASS_RAIL =
-  "border border-white/85 bg-white/62 backdrop-blur-2xl " +
-  "shadow-[0_18px_44px_-18px_rgba(15,23,42,0.16),0_8px_24px_-12px_rgba(0,51,173,0.08),inset_0_1.5px_1px_rgba(255,255,255,0.95),inset_0_-1.5px_2px_rgba(15,23,42,0.04)]";
+/** The scrim under a dialog, and the dialog's own panel. */
+export const DIALOG_BACKDROP = "backdrop:bg-black/60";
+export const DIALOG_PANEL = "rounded-panel border border-line bg-surface shadow-overlay";
 
-/** The scrim under a modal, and the modal's own card. */
-export const MODAL_BACKDROP = "backdrop:bg-slate-900/35 backdrop:backdrop-blur-md";
-export const MODAL_CARD =
-  "rounded-3xl border border-white/80 bg-white/85 backdrop-blur-2xl " +
-  "shadow-[0_32px_80px_-24px_rgba(15,23,42,0.45),inset_0_1.5px_1px_rgba(255,255,255,0.95)]";
+/** A toast: ink, with white words on it. */
+export const TOAST = "rounded-card border border-white/10 bg-toast text-white shadow-overlay";
 
-/** A toast: dark glass. */
-export const TOAST =
-  "rounded-2xl border border-white/20 bg-[#0F172A]/85 text-white backdrop-blur-xl " +
-  "shadow-[0_18px_40px_-14px_rgba(15,23,42,0.6),inset_0_1px_0_rgba(255,255,255,0.12)]";
+/**
+ * The account: the one surface with a colour of its own, and the one gradient
+ * of the app. It is the brand's blue for most of its width and turns to a
+ * deep pink at its far corner: the one place the pink of OneSign's first
+ * design is kept. White reads on every stop of it.
+ */
+export const ACCOUNT_PANEL =
+  "rounded-panel bg-brand bg-linear-to-br from-brand via-brand via-45% to-account-end text-white shadow-raised";
+
+// ------------------------------------------------------------------- focus
+
+/** The ring of whatever holds the keyboard's focus, on a light surface. */
+export const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink";
+
+/** The same ring on the account panel and on a toast. */
+export const FOCUS_ON_DARK =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
 
 // ----------------------------------------------------------------- buttons
 
-/** What every button shares: its shape, its press, its focus ring, and how it looks disabled. */
+/**
+ * What every button shares: its shape, its press and its focus ring. A
+ * disabled one is flat and grey, so it cannot be mistaken for one that works;
+ * whoever disables it says why next to it.
+ */
 export const BTN_BASE =
-  "relative inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap border font-semibold " +
-  "select-none transition-[transform,box-shadow,filter,opacity] duration-150 ease-out " +
-  "enabled:cursor-pointer enabled:hover:brightness-[1.07] enabled:active:translate-y-[1px] enabled:active:brightness-95 " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0033AD] " +
-  // Disabled is flat: no lift, no glow, washed out. It cannot be mistaken for a button that works.
-  "disabled:cursor-not-allowed disabled:opacity-45 disabled:saturate-50 disabled:shadow-none " +
+  "relative inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control border " +
+  "font-semibold select-none transition-colors duration-[120ms] ease-standard " +
+  "enabled:cursor-pointer disabled:cursor-not-allowed " +
   "motion-reduce:transition-none";
 
+/** A touch needs 44 px: the small size grows where the pointer is a finger. */
 export const BTN_SIZE = {
-  sm: "h-9 rounded-xl px-3.5 text-[0.8125rem]",
-  md: "h-11 rounded-2xl px-5 text-[0.9375rem]",
-  // 19 px bold counts as large text for WCAG: see BTN_PINK_3D.
-  lg: "h-14 rounded-[1.125rem] px-6 text-[1.1875rem] font-bold",
+  sm: "h-9 px-3 text-small pointer-coarse:h-11 pointer-coarse:px-4",
+  md: "h-11 px-4 text-body",
+  lg: "h-12 px-5 text-[1rem]",
 } as const;
 
-/** The main action. */
-export const BTN_BLUE_3D =
-  "border-white/20 bg-linear-to-b from-[#1952E0] via-[#0033AD] to-[#002685] text-white " +
-  "shadow-[0_12px_26px_-10px_rgba(0,51,173,0.48),inset_0_1.5px_1px_rgba(255,255,255,0.38),inset_0_-2px_2px_rgba(0,38,133,0.55)]";
+const BTN_OFF = "disabled:border-transparent disabled:bg-off disabled:text-off-ink";
 
-/**
- * The action that adds: Deposit. A specular bevel on top, the pink in the
- * middle, its shadow underneath.
- *
- * White on `#EC4899` is 3.5:1, which passes WCAG AA for large text only: use
- * it at `BTN_SIZE.lg`, never for small labels. The light stop is kept to the
- * top edge so the label sits on the pink and the darker pink below it.
- */
-export const BTN_PINK_3D =
-  "border-white/25 bg-linear-to-b from-[#F9A8D4] via-[#EC4899] via-30% to-[#BE185D] text-white " +
-  "[text-shadow:0_1px_1px_rgba(131,24,67,0.55)] " +
-  "shadow-[0_12px_26px_-10px_rgba(236,72,153,0.5),inset_0_1.5px_1px_rgba(255,255,255,0.7),inset_0_-2px_2px_rgba(157,23,77,0.5)]";
+/** The main action of a view or of a dialog. One per group. */
+export const BTN_PRIMARY =
+  `border-transparent bg-brand text-white enabled:hover:bg-brand-strong enabled:active:bg-brand-deep ${BTN_OFF} ${FOCUS}`;
 
-/** The second action, next to a blue or a pink one. */
-export const BTN_DARK_3D =
-  "border-white/10 bg-linear-to-b from-[#273549] via-[#0F172A] to-[#080D1A] text-white " +
-  "shadow-[0_12px_26px_-10px_rgba(15,23,42,0.5),inset_0_1.5px_1px_rgba(255,255,255,0.22),inset_0_-2px_2px_rgba(0,0,0,0.5)]";
+/** The action next to the main one. */
+export const BTN_SECONDARY =
+  `border-line-strong bg-surface text-ink enabled:hover:bg-sunken enabled:active:bg-off ${BTN_OFF} ${FOCUS}`;
 
-/** A quiet button made of the same glass as the cards. */
-export const BTN_GLASS =
-  "border-slate-900/10 bg-white/80 text-[#0F172A] backdrop-blur-md " +
-  "shadow-[0_8px_18px_-10px_rgba(15,23,42,0.28),inset_0_1.5px_1px_rgba(255,255,255,1),inset_0_-1.5px_2px_rgba(15,23,42,0.06)]";
+/** The least of the three: an action that is there for whoever looks for it. */
+export const BTN_GHOST =
+  "border-transparent bg-transparent text-brand-ink enabled:hover:bg-brand-soft enabled:active:bg-brand-line/60 " +
+  `disabled:text-off-ink ${FOCUS}`;
 
-/**
- * What takes something away: Revoke. Dark, with a red edge; its icon is red
- * too. Pink means "alive" here, so nothing that removes is tinted towards it.
- */
-export const BTN_REVOKE =
-  "border-[#DC2626] bg-linear-to-b from-[#1E293B] to-[#0F172A] text-slate-50 " +
-  "shadow-[0_10px_22px_-10px_rgba(15,23,42,0.55),inset_0_1.5px_1px_rgba(255,255,255,0.16)]";
+/** What takes something away, where it is confirmed: Revoke, in its dialog. */
+export const BTN_DANGER =
+  `border-transparent bg-bad-solid text-white enabled:hover:bg-bad-strong enabled:active:bg-bad-strong ${BTN_OFF} ${FOCUS}`;
+
+/** The same, where it is only offered: Revoke, in a row. */
+export const BTN_DANGER_QUIET =
+  `border-bad-line bg-surface text-bad enabled:hover:bg-bad-soft enabled:active:bg-bad-line/50 ${BTN_OFF} ${FOCUS}`;
+
+/** The main action on the account panel: white, with the brand's blue on it. */
+export const BTN_INVERSE =
+  "border-transparent bg-white text-brand enabled:hover:bg-white/90 enabled:active:bg-white/80 " +
+  `disabled:bg-white/25 disabled:text-white/70 ${FOCUS_ON_DARK}`;
+
+/** The action next to it. */
+export const BTN_INVERSE_QUIET =
+  "border-white/35 bg-white/8 text-white enabled:hover:bg-white/16 enabled:active:bg-white/22 " +
+  `disabled:border-white/15 disabled:text-white/60 ${FOCUS_ON_DARK}`;
 
 /** A square button that holds an icon alone. It always needs an `aria-label`. */
 export const BTN_ICON =
-  "inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-500 " +
-  "transition-colors enabled:cursor-pointer enabled:hover:bg-white/80 enabled:hover:text-[#0F172A] " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0033AD] " +
-  "disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex size-9 shrink-0 items-center justify-center rounded-control text-ink-3 transition-colors duration-[120ms] " +
+  "pointer-coarse:size-11 enabled:cursor-pointer enabled:hover:bg-sunken enabled:hover:text-ink " +
+  `disabled:cursor-not-allowed disabled:text-line-strong ${FOCUS}`;
 
-// ------------------------------------------------------------------ badges
-
-export const BADGE_BASE =
-  "inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold";
-
-/** Alive and well: active, charged, OK, live. `#BE185D` on `#FCE7F3` is 5.1:1. */
-export const BADGE_PINK = "border-[#FBCFE8] bg-[#FCE7F3] text-[#BE185D]";
-
-/** Neither good nor bad: pending, ended. */
-export const BADGE_NEUTRAL = "border-white/80 bg-slate-100/80 text-slate-600";
-
-/** A fact about the brand's side: a step that is ours, a plan. */
-export const BADGE_BLUE = "border-[#0033AD]/15 bg-[#0033AD]/8 text-[#0033AD]";
-
-/** Taken away or refused: revoked, rejected. Dark, with a red edge and a red icon. */
-export const BADGE_ALERT = "border-[#DC2626] bg-[#0F172A] text-slate-100";
-
-/** The dot of a pink badge, of the logo and of whatever is live: pink, with its glow. */
-export const DOT_PINK = "rounded-full bg-[#EC4899] shadow-[0_0_10px_2px_rgba(249,168,212,0.95)]";
+export const BTN_ICON_ON_DARK =
+  "inline-flex size-9 shrink-0 items-center justify-center rounded-control text-white/80 transition-colors duration-[120ms] " +
+  "pointer-coarse:size-11 enabled:cursor-pointer enabled:hover:bg-white/14 enabled:hover:text-white " +
+  `disabled:cursor-not-allowed disabled:text-white/40 ${FOCUS_ON_DARK}`;
 
 // ------------------------------------------------------------------- forms
 
+/** A field. Its edge is the one line dark enough to be read as a control. */
 export const INPUT =
-  "w-full rounded-2xl border border-white/75 bg-slate-100/60 px-4 text-[0.9375rem] text-[#0F172A] " +
-  "shadow-[inset_0_2px_6px_rgba(15,23,42,0.08),0_1px_0_rgba(255,255,255,0.9)] " +
-  "placeholder:text-slate-400 " +
-  "focus-visible:border-[#0033AD]/40 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#0033AD] " +
-  "aria-invalid:border-[#DC2626]";
+  "w-full rounded-control border border-line-control bg-surface px-3.5 text-body text-ink " +
+  "transition-colors duration-[120ms] placeholder:text-ink-3 hover:border-ink-3 " +
+  "focus-visible:border-brand-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand-ink/25 " +
+  "aria-invalid:border-bad aria-invalid:focus-visible:outline-bad/25";
 
-export const LABEL = "text-sm font-semibold text-[#0F172A]";
+export const LABEL = "text-small font-semibold text-ink";
 
 // -------------------------------------------------------------------- text
 
-/** A card's title. */
-export const CARD_TITLE = "text-lg font-bold tracking-[-0.01em] text-[#0F172A]";
+/** The title of a section of a view. */
+export const HEADING = "text-heading text-ink";
 
-/** Metadata under or beside a value. */
-export const META = "text-[0.8125rem] text-slate-500";
+/** What names a value: the word over a figure, the head of a column. */
+export const CAPTION = "text-small text-ink-3";
+
+/** A sentence that explains: under a title, next to a control. */
+export const PROSE = "text-body text-ink-2";
+
+/** A figure that leads its panel: a balance. Tabular, so it does not jump. */
+export const DISPLAY = "text-display tabular-nums";
+
+/** A figure inside a panel: a countdown, an amount per period. */
+export const FIGURE = "text-figure tabular-nums";
 
 /** Hashes and addresses: every character counts, so each gets its own width. */
-export const MONO = "font-mono text-[0.8125rem] tracking-tight";
+export const MONO = "font-mono text-[0.8125rem] leading-5 tracking-tight";
 
-/** An error that is real: solid red, white on it. */
-export const ERROR_SOLID = "bg-[#DC2626] text-white";
+/** A link in running text. */
+export const LINK =
+  `rounded-sm font-medium text-brand-ink underline decoration-brand-line underline-offset-[3px] hover:decoration-brand-ink ${FOCUS}`;

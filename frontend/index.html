@@ -1,12 +1,33 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="OneSign: direct debit for Cardano. A merchant pulls a capped amount each period from your Smart Wallet, and you revoke it with one signature." />
     <meta name="theme-color" content="#0033AD" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- The typeface is asked for with the page, so the first paint has it. -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/node_modules/@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2"
+    />
     <title>OneSign</title>
+    <script>
+      // The theme, before the first paint: the one that was chosen, or the system's.
+      (function () {
+        var theme = null;
+        try {
+          theme = localStorage.getItem("onesign.theme");
+        } catch (_) {}
+        if (theme !== "light" && theme !== "dark") {
+          theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        }
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

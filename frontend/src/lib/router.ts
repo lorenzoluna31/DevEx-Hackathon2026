@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { type MouseEvent, useSyncExternalStore } from "react";
 
 import type { Route } from "@/types";
 
@@ -46,6 +46,18 @@ export function navigate(route: Route): void {
   window.history.pushState(null, "", path);
   window.scrollTo(0, 0);
   for (const listener of listeners) listener();
+}
+
+/** The click of a link that changes the view without loading the page again. */
+export function go(route: Route) {
+  return (event: MouseEvent<HTMLAnchorElement>) => {
+    // A click that asks for a new tab or window is left to the browser.
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    navigate(route);
+  };
 }
 
 /** The view the address bar names. */

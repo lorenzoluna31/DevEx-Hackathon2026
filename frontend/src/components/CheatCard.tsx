@@ -1,5 +1,5 @@
-import { ExternalLink, FlaskConical, ShieldX } from "lucide-react";
-import { useState } from "react";
+import { CircleCheck, ExternalLink, FlaskConical, ShieldX } from "lucide-react";
+import { useId, useState } from "react";
 
 import { type CheatId, CHEATS } from "@/config/attacks";
 import { explorerTxUrl, NETWORK_ID } from "@/config/network";
@@ -16,13 +16,13 @@ import { describeRefusal } from "@/lib/errors";
 import { formatCountdown, shorten } from "@/lib/format";
 import { chargeStatus, tokenOf } from "@/lib/onesign";
 import type { AccountView, ConnectedWallet, PermissionView } from "@/types";
-import { Badge } from "@/ui/Badge";
 import { Button } from "@/ui/Button";
-import { Card } from "@/ui/Card";
-import { Notice, Soon } from "@/ui/Notice";
-import { GLASS_INSET, META, MONO } from "@/ui/tokens";
+import { Disclosure } from "@/ui/Disclosure";
+import { Notice, Reason } from "@/ui/Notice";
+import { LINK, MONO, PROSE, SURFACE } from "@/ui/tokens";
 
 import { useToasts } from "./Toasts";
+import { TxProgress } from "./TxProgress";
 
 /**
  * Why an attack cannot be tried right now, in words, or null when it can.
@@ -59,8 +59,12 @@ function cheatBlocker(
   return null;
 }
 
-/** What an attack came to: who refused it, and that the wallet did not change. */
-function CheatOutcome({ result }: { result: CheatResult }) {
+/**
+ * What an attack came to, said so that someone who never heard of Cardano
+ * reads it in one look: the node refused it, who refused, and the balance of
+ * the account before and after, which is the same.
+ */
+export function CheatOutcome({ result }: { result: CheatResult }) {
   const t = useT();
   const format = useFormat();
   const words = t.security.cheat.result;
@@ -72,23 +76,31 @@ function CheatOutcome({ result }: { result: CheatResult }) {
     chargeElsewhere: words.what.chargeElsewhere(shorten(result.tried.payee, 14, 6)),
   }[result.id];
   const refused = result.verdict === "refused";
+  const untouched = result.untouched && result.before === result.after;
 
   return (
-    <li className={`flex flex-col gap-2 p-4 ${GLASS_INSET}`} data-cheat={result.id} data-verdict={result.verdict}>
-      <div className="flex flex-wrap items-center gap-3">
-        {refused ? (
-          <Badge tone="alert">{t.security.rejected}</Badge>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DC2626] px-2.5 py-1 text-xs font-bold text-white">
-            <ShieldX aria-hidden className="size-3.5" />
-            {words.accepted}
-          </span>
-        )}
-        <p className="min-w-0 flex-1 basis-48 font-semibold text-[#0F172A]">{what}</p>
-      </div>
-      <p className="text-sm leading-6 text-slate-600">
-        {refused ? describeRefusal(result.refusal, t) : words.acceptedBody}{" "}
-        {result.untouched && result.before === result.after
+    <li
+      data-cheat={result.id}
+      data-verdict={result.verdict}
+      className={`flex flex-col gap-2.5 rounded-control border bg-surface px-4 py-3.5 ${
+        refused ? "border-line-strong" : "border-bad bg-bad-soft"
+      }`}
+    >
+      <p className="flex items-center gap-2 text-[1.0625rem] font-semibold leading-6 text-ink">
+        <ShieldX aria-hidden className="size-5 shrink-0 text-bad" />
+        {refused ? words.refused : words.accepted}
+      </p>
+      <p className="text-small text-ink-2">
+        {what} {refused ? describeRefusal(result.refusal, t) : words.acceptedBody}
+      </p>
+      {/* The proof that nothing was taken: the balance, read again from the chain. */}
+      <p
+        className={`flex items-start gap-2 border-t border-line pt-2.5 text-small font-medium ${
+          untouched ? "text-ok" : "text-bad"
+        }`}
+      >
+        {untouched && <CircleCheck aria-hidden className="mt-0.5 size-4 shrink-0" />}
+        {untouched
           ? words.unchanged(amount(result.after))
           : words.changed(amount(result.before), amount(result.after))}
       </p>
@@ -97,21 +109,16 @@ function CheatOutcome({ result }: { result: CheatResult }) {
           href={explorerTxUrl(result.txHash)}
           target="_blank"
           rel="noreferrer"
-          className={`inline-flex items-center gap-1.5 text-[#0033AD] underline underline-offset-2 ${MONO}`}
+          className={`inline-flex items-center gap-1.5 self-start ${LINK} ${MONO}`}
         >
           {shorten(result.txHash, 10, 8)}
           <ExternalLink aria-hidden className="size-3.5" />
         </a>
       )}
       {result.technical !== "" && (
-        <details className="text-[0.8125rem]">
-          <summary className="cursor-pointer font-semibold text-slate-600 hover:text-[#0F172A]">
-            {t.toasts.technical}
-          </summary>
-          <p className={`mt-1.5 max-h-48 overflow-y-auto break-all text-slate-600 ${MONO}`}>
-            {result.technical}
-          </p>
-        </details>
+        <Disclosure summary={t.toasts.technical}>
+          <p className={`max-h-48 overflow-y-auto break-all text-ink-2 ${MONO}`}>{result.technical}</p>
+        </Disclosure>
       )}
     </li>
   );
@@ -143,6 +150,8 @@ export function CheatCard() {
   const query = useAccount(record);
   const [results, setResults] = useState<CheatResult[]>([]);
   const words = t.security.cheat;
+  const titleId = useId();
+  const gateId = useId();
 
   const connected: ConnectedWallet | null = wallet.status === "connected" ? wallet.wallet : null;
   const account = query.status === "ready" ? query.account : null;
@@ -197,56 +206,77 @@ export function CheatCard() {
   };
 
   return (
-    <Card title={words.title}>
-      <p className="max-w-[70ch] text-[0.9375rem] leading-7 text-slate-600">{words.body}</p>
-      {record !== null && (
-        <p className={`mt-2 ${META}`}>{words.account(shorten(record.address, 14, 6))}</p>
-      )}
+    <section aria-labelledby={titleId} className={`overflow-hidden ${SURFACE}`}>
+      <div className="px-5 pt-6 sm:px-8 sm:pt-7">
+        <h2 id={titleId} className="text-title text-ink">
+          {words.title}
+        </h2>
+        <p className={`mt-2 max-w-[96ch] ${PROSE}`}>{words.body}</p>
+        {record !== null && (
+          <p className="mt-2 text-small text-ink-3">{words.account(shorten(record.address, 14, 6))}</p>
+        )}
+      </div>
 
-      <ul className="mt-5 grid gap-3 @2xl:grid-cols-3">
-        {CHEATS.map((each) => {
-          const blocker =
-            gate ??
-            (permission === null || account === null
-              ? null
-              : cheatBlocker(each.id, permission, account, now, t));
-          const running = tx.activity?.key === `cheat:${each.id}`;
-          const label =
-            each.id === "charge25" && permission !== null
-              ? words.chargeMore(`${overchargeLabel(permission, format)} ${permission.token.symbol}`)
-              : words.buttons[each.id];
-          return (
-            <li key={each.id} className="flex flex-col gap-2">
-              <Button
-                variant="dark"
-                block
-                icon={<FlaskConical />}
-                disabled={blocker !== null && !running}
-                loading={running}
-                onClick={() => attempt(each.id)}
-                data-cheat-button={each.id}
+      <div className="@container flex flex-col gap-4 px-5 pb-6 pt-5 sm:px-8 sm:pb-7">
+        {/* What stands in the way of all three, said once. While one of them
+            is on its way the others wait, and its own card says where it is. */}
+        {gate !== null && gate !== t.tx.gate.busy && (
+          <div id={gateId}>
+            <Notice kind="warning">{gate}</Notice>
+          </div>
+        )}
+        {query.status === "ready" && query.refreshError !== null && (
+          <Notice kind="warning">{t.account.stale}</Notice>
+        )}
+
+        <ul className="grid gap-4 @3xl:grid-cols-3">
+          {CHEATS.map((each) => {
+            const own =
+              gate !== null || permission === null || account === null
+                ? null
+                : cheatBlocker(each.id, permission, account, now, t);
+            const blocked = gate !== null || own !== null;
+            const running = tx.activity?.key === `cheat:${each.id}`;
+            const label =
+              each.id === "charge25" && permission !== null
+                ? words.chargeMore(`${overchargeLabel(permission, format)} ${permission.token.symbol}`)
+                : words.buttons[each.id];
+            const outcome = results.find((result) => result.id === each.id);
+            return (
+              <li
+                key={each.id}
+                className="flex flex-col gap-3 rounded-control border border-line bg-sunken p-4"
               >
-                {label}
-              </Button>
-              {blocker !== null && !running && <Soon>{blocker}</Soon>}
-            </li>
-          );
-        })}
-      </ul>
-
-      {query.status === "ready" && query.refreshError !== null && (
-        <div className="mt-4">
-          <Notice kind="error">{t.account.stale}</Notice>
-        </div>
-      )}
-
-      {results.length > 0 && (
-        <ul className="mt-5 flex flex-col gap-3" aria-live="polite">
-          {results.map((result, index) => (
-            <CheatOutcome key={`${result.txHash}:${index}`} result={result} />
-          ))}
+                {/* The question the attack asks; the node's answer comes under the button. */}
+                <p className="text-body font-semibold text-ink">{words.questions[each.id]}</p>
+                <Button
+                  block
+                  icon={<FlaskConical />}
+                  disabled={blocked && !running}
+                  loading={running}
+                  onClick={() => attempt(each.id)}
+                  data-cheat-button={each.id}
+                  aria-describedby={
+                    gate !== null ? gateId : own !== null ? `${gateId}-${each.id}` : undefined
+                  }
+                >
+                  {label}
+                </Button>
+                {running && tx.activity !== null ? (
+                  <TxProgress activity={tx.activity} />
+                ) : (
+                  own !== null && <Reason id={`${gateId}-${each.id}`}>{own}</Reason>
+                )}
+                {outcome !== undefined && (
+                  <ul aria-live="polite" className="mt-auto flex flex-col">
+                    <CheatOutcome result={outcome} />
+                  </ul>
+                )}
+              </li>
+            );
+          })}
         </ul>
-      )}
-    </Card>
+      </div>
+    </section>
   );
 }

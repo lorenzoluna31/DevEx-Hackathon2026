@@ -1,42 +1,48 @@
-import { CircleAlert, Info } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { ERROR_SOLID, GLASS_INSET } from "./tokens";
+const LOOK = {
+  info: { box: "border-line bg-sunken", icon: "text-brand-ink", Icon: Info },
+  success: { box: "border-ok-line bg-ok-soft", icon: "text-ok", Icon: CircleCheck },
+  warning: { box: "border-warn-line bg-warn-soft", icon: "text-warn", Icon: TriangleAlert },
+  error: { box: "border-bad-line bg-bad-soft", icon: "text-bad", Icon: CircleAlert },
+} as const;
 
 type NoticeProps = {
-  /** `error` is for something that really failed: its mark is solid red. */
-  kind?: "info" | "error";
+  /**
+   * `error` is for something that really failed, `warning` for something the
+   * person should do, `success` for what just went well.
+   */
+  kind?: keyof typeof LOOK;
   title?: string;
-  children: ReactNode;
+  children?: ReactNode;
   /** What the person can do about it. */
   action?: ReactNode;
 };
 
-/** A few words inside a card: what is going on, and what to do about it. */
+/** A few words inside a view: what is going on, and what to do about it. */
 export function Notice({ kind = "info", title, children, action }: NoticeProps) {
+  const { box, icon, Icon } = LOOK[kind];
   return (
     <div
       role={kind === "error" ? "alert" : undefined}
-      className={`flex flex-wrap items-start gap-3 p-3.5 ${GLASS_INSET}`}
+      className={`flex flex-wrap items-start gap-x-3 gap-y-2.5 rounded-control border px-3.5 py-3 ${box}`}
     >
-      <span
-        aria-hidden
-        className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg ${
-          kind === "error" ? ERROR_SOLID : "bg-[#0033AD]/10 text-[#0033AD]"
-        }`}
-      >
-        {kind === "error" ? <CircleAlert className="size-4" /> : <Info className="size-4" />}
-      </span>
-      <div className="min-w-0 flex-1 basis-56 text-sm leading-6 text-slate-600">
-        {title !== undefined && <p className="font-semibold text-[#0F172A]">{title}</p>}
-        <div>{children}</div>
+      <Icon aria-hidden className={`mt-0.5 size-[1.125rem] shrink-0 ${icon}`} />
+      <div className="min-w-0 flex-1 basis-56 text-small text-ink-2">
+        {title !== undefined && <p className="font-semibold text-ink">{title}</p>}
+        {children !== undefined && <div>{children}</div>}
       </div>
       {action !== undefined && <div className="shrink-0 self-center">{action}</div>}
     </div>
   );
 }
 
-/** The words under a button that this phase cannot press yet. */
-export function Soon({ children }: { children: ReactNode }) {
-  return <p className="text-[0.8125rem] font-medium text-slate-500">{children}</p>;
+/** Why a button next to it cannot be pressed, in words. */
+export function Reason({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <p id={id} className="text-small text-ink-2">
+      {children}
+    </p>
+  );
 }

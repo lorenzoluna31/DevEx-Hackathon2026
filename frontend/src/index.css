@@ -1,20 +1,138 @@
 @import "tailwindcss";
 
+/* IBM Plex Sans, served with the app: the Latin subset of its variable font,
+   which holds every weight the interface uses and its tabular figures. */
+@font-face {
+  font-family: "IBM Plex Sans Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 700;
+  src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2")
+    format("woff2-variations");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* What stands in until that file arrives: Arial, which sets text as wide as
+   Plex Sans to within a hundredth, given Plex's own ascent and descent. The
+   lines break in the same places and sit on the same baseline, so nothing
+   moves when the typeface comes in. */
+@font-face {
+  font-family: "OneSign Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
+  ascent-override: 102.5%;
+  descent-override: 27.5%;
+  line-gap-override: 0%;
+}
+
 @theme {
-  /* One family for everything: Bricolage Grotesque, whose optical-size axis
-     gives small text a plain cut and large figures their character. */
   --font-sans:
-    "Bricolage Grotesque Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
-    sans-serif;
+    "IBM Plex Sans Variable", "OneSign Fallback", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
-  /* The page arrives once: its cards rise into place in order. */
-  /* `backwards`: once it has risen, a card is back on its own styles, hover included. */
-  --animate-rise: rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  @keyframes rise {
+  /* --- Colour. One brand colour; the rest is neutral or says something. --- */
+
+  /* Where things sit. */
+  --color-canvas: #f4f6f9;
+  --color-surface: #ffffff;
+  --color-sunken: #f6f8fa;
+  --color-line: #e2e7ee;
+  --color-line-strong: #c4ccd8;
+  /* The edge of a field: what tells it from the page has to be seen. */
+  --color-line-control: #7f8b9d;
+
+  /* What is read. */
+  --color-ink: #0b1220;
+  --color-ink-2: #3b4758;
+  --color-ink-3: #5a6878;
+
+  /* The brand: Cardano blue. It is the main action and the place you are. */
+  --color-brand: #0033ad;
+  --color-brand-strong: #002a8f;
+  --color-brand-deep: #002071;
+  --color-brand-soft: #eef3ff;
+  --color-brand-line: #c5d3f5;
+  --color-brand-on-dark: #a9c0ff;
+  /* The brand's blue where it is read or drawn on a surface: a link, a mark. */
+  --color-brand-ink: #0033ad;
+  /* Where the account panel's gradient ends: the one pink of the app. */
+  --color-account-end: #be185d;
+
+  /* What a state means: it went well, it waits, it failed or takes away. */
+  --color-ok: #0a6a3b;
+  --color-ok-soft: #e8f6ee;
+  --color-ok-line: #b4dfc5;
+  --color-ok-on-dark: #5fd39a;
+  --color-warn: #87490a;
+  --color-warn-soft: #fff5e0;
+  --color-warn-line: #f0d08f;
+  --color-warn-on-dark: #f5c561;
+  --color-bad: #b42318;
+  --color-bad-strong: #912018;
+  /* What takes away, as a solid with white on it. */
+  --color-bad-solid: #b42318;
+  --color-bad-soft: #fef1ef;
+  --color-bad-line: #f3c1bb;
+  --color-bad-on-dark: #ff8f85;
+
+  /* A control that cannot be used. */
+  --color-off: #e9edf2;
+  --color-off-ink: #6b7888;
+
+  /* A toast: the darkest surface of the page, in either theme. */
+  --color-toast: #0b1220;
+
+  /* --- Type. Size, leading, tracking and weight travel together. --- */
+  --text-display: 3.25rem;
+  --text-display--line-height: 1;
+  --text-display--letter-spacing: -0.022em;
+  --text-display--font-weight: 600;
+
+  --text-figure: 1.75rem;
+  --text-figure--line-height: 1.15;
+  --text-figure--letter-spacing: -0.014em;
+  --text-figure--font-weight: 600;
+
+  --text-title: 1.5rem;
+  --text-title--line-height: 1.25;
+  --text-title--letter-spacing: -0.012em;
+  --text-title--font-weight: 600;
+
+  --text-heading: 1.0625rem;
+  --text-heading--line-height: 1.4;
+  --text-heading--letter-spacing: -0.004em;
+  --text-heading--font-weight: 600;
+
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.55;
+
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.45;
+
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.4;
+
+  /* --- Shape and depth. --- */
+  --radius-control: 0.625rem;
+  --radius-card: 0.875rem;
+  --radius-panel: 1.125rem;
+
+  /* A card rests on the page; a menu floats; a dialog is above everything. */
+  --shadow-card: 0 1px 2px rgb(11 18 32 / 0.04);
+  --shadow-raised: 0 1px 2px rgb(11 18 32 / 0.06), 0 6px 16px -4px rgb(11 18 32 / 0.1);
+  --shadow-overlay: 0 24px 56px -16px rgb(11 18 32 / 0.32), 0 4px 12px rgb(11 18 32 / 0.08);
+
+  /* --- Motion: fast for a press, standard for what opens. --- */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* A dialog and a toast answer an action: they show where they came from. */
+  --animate-dialog-in: dialog-in 180ms var(--ease-standard) both;
+  @keyframes dialog-in {
     from {
       opacity: 0;
-      transform: translateY(12px);
+      transform: translateY(6px);
     }
     to {
       opacity: 1;
@@ -22,30 +140,73 @@
     }
   }
 
-  /* A modal and a toast answer an action: they show where they came from. */
-  --animate-modal-in: modal-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
-  @keyframes modal-in {
-    from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.98);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-
-  --animate-toast-in: toast-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-toast-in: toast-in 200ms var(--ease-standard) both;
   @keyframes toast-in {
     from {
       opacity: 0;
-      transform: translateX(16px);
+      transform: translateY(8px);
     }
     to {
       opacity: 1;
       transform: none;
     }
   }
+
+  /* The mark of what is happening now: a ring that widens and fades. */
+  --animate-live: live 2s var(--ease-standard) infinite;
+  @keyframes live {
+    0% {
+      opacity: 0.55;
+      transform: scale(1);
+    }
+    70%,
+    100% {
+      opacity: 0;
+      transform: scale(2.6);
+    }
+  }
+}
+
+/* The dark theme: the same names over a night blue. Cardano's blue stays the
+   colour of the account and of the main action, where white is read on it;
+   where the brand is read or drawn on a dark surface it is a lighter blue. */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-canvas: #070c18;
+  --color-surface: #0e1526;
+  --color-sunken: #131c31;
+  --color-line: #222d45;
+  --color-line-strong: #34415e;
+  --color-line-control: #6f7f9e;
+
+  --color-ink: #eef2f9;
+  --color-ink-2: #b9c3d6;
+  --color-ink-3: #8d9ab3;
+
+  --color-brand-strong: #1444c4;
+  --color-brand-soft: #111f45;
+  --color-brand-line: #26397a;
+  --color-brand-ink: #9db8ff;
+
+  --color-ok: #5fd39a;
+  --color-ok-soft: #0e2a1f;
+  --color-ok-line: #1f5a40;
+  --color-warn: #f5c561;
+  --color-warn-soft: #2e2410;
+  --color-warn-line: #6b5420;
+  --color-bad: #ff8f85;
+  --color-bad-soft: #33161a;
+  --color-bad-line: #7a2f2b;
+
+  --color-off: #1b2438;
+  --color-off-ink: #7e8aa3;
+
+  --color-toast: #1b2745;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 16px -4px rgb(0 0 0 / 0.5);
+  --shadow-overlay: 0 24px 56px -16px rgb(0 0 0 / 0.7), 0 4px 12px rgb(0 0 0 / 0.4);
 }
 
 @layer base {
@@ -53,12 +214,14 @@
     color-scheme: light;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    background: var(--color-canvas);
   }
 
   body {
     font-family: var(--font-sans);
-    font-optical-sizing: auto;
-    color: #0f172a;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -66,13 +229,13 @@
 
   /* Whatever takes the keyboard's focus shows it. */
   :focus-visible {
-    outline: 2px solid #0033ad;
+    outline: 2px solid var(--color-brand-ink);
     outline-offset: 2px;
   }
 
   ::selection {
-    background: #fbcfe8;
-    color: #0f172a;
+    background: var(--color-brand-line);
+    color: var(--color-ink);
   }
 
   /* Tailwind's reset removes the margin that centres a modal dialog. */
@@ -85,4 +248,22 @@
     font-family: var(--font-mono);
     font-size: 0.92em;
   }
+
+  /* The marker of a `details` is drawn by the summary itself. */
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+/* A period that went by uncharged: an empty cell, struck through. */
+@utility period-lost {
+  background-image: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.6px),
+    var(--color-line-control) calc(50% - 0.6px) calc(50% + 0.6px),
+    transparent calc(50% + 0.6px)
+  );
 }

@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import { useToasts } from "@/components/Toasts";
 import { useT } from "@/i18n";
 
+import { IconButton } from "./Button";
+
 type CopyButtonProps = {
   /** What goes to the clipboard: the whole text, however short it is shown. */
   text: string;
   /** What the button copies, for whoever cannot see it. */
   label: string;
-  /** For a button on the dark glass of the account card. */
+  /** For a button on the account panel. */
   onDark?: boolean;
 };
 
@@ -29,25 +31,15 @@ export function CopyButton({ text, label, onDark = false }: CopyButtonProps) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      toasts.push({ kind: "success", title: t.wallet.addressCopied });
+      toasts.push({ kind: "success", title: t.common.copied });
     } catch {
       toasts.push({ kind: "error", title: t.wallet.copyFailed });
     }
   };
 
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={copy}
-      className={`inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors ${
-        onDark
-          ? "text-white/80 hover:bg-white/15 hover:text-white focus-visible:outline-white"
-          : "text-slate-500 hover:bg-white/80 hover:text-[#0F172A]"
-      }`}
-    >
-      {copied ? <Check aria-hidden className="size-[1.125rem]" /> : <Copy aria-hidden className="size-[1.125rem]" />}
-    </button>
+    <IconButton label={label} onDark={onDark} onClick={copy}>
+      {copied ? <Check /> : <Copy />}
+    </IconButton>
   );
 }

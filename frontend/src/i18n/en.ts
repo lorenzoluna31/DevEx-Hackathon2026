@@ -29,6 +29,7 @@ export const en: Messages = {
     merchant: (shortKey: string) => `Merchant ${shortKey}`,
     period: (number: number) => `Period ${number}`,
     viewInExplorer: "View in explorer",
+    copied: "Copied",
   },
 
   format: {
@@ -46,8 +47,16 @@ export const en: Messages = {
     playground: "Playground",
   },
 
+  views: {
+    wallet: "Your balance, who may charge you and what they charged.",
+    merchant: "Your permission on a customer's account, and each period's charge.",
+    security: "What a merchant or a stranger can try, and what stops it.",
+    playground: "Every component in every state, with sample data.",
+  },
+
   header: {
     language: "Language",
+    theme: { dark: "Switch to the dark theme", light: "Switch to the light theme" },
     connect: "Connect wallet",
     network: {
       live: "Preprod · Live",
@@ -70,7 +79,6 @@ export const en: Messages = {
     wrongNetwork: "That wallet is on mainnet. Switch it to Preprod and connect it again.",
     menu: "Connected wallet",
     copyAddress: "Copy address",
-    addressCopied: "Address copied",
     copyFailed: "Could not copy. Select the text and copy it by hand.",
     disconnect: "Disconnect",
     balance: "Balance",
@@ -99,6 +107,20 @@ export const en: Messages = {
     saved: "Accounts you already loaded in this browser",
     paste: "Paste the account's data",
     demo: "See the demo account",
+    facts: [
+      {
+        title: "A capped charge",
+        body: "The merchant charges on its own, up to an amount each period. Not a unit more.",
+      },
+      {
+        title: "You revoke with one signature",
+        body: "The permission stops holding as soon as the revocation is in a block.",
+      },
+      {
+        title: "Your money stays with you",
+        body: "It stays in your Smart Wallet until the day of the charge, and works for any other payment.",
+      },
+    ],
   },
 
   accountForm: {
@@ -149,6 +171,7 @@ export const en: Messages = {
     active: "Active",
     address: "Smart Wallet",
     copyAddress: "Copy the Smart Wallet address",
+    openAddress: "See the Smart Wallet on the explorer",
     forget: "Use another account",
     notFoundTitle: "That account is not on preprod",
     notFoundBody:
@@ -261,17 +284,17 @@ export const en: Messages = {
     },
     submit: "Revoke",
     revoked: "Revoked. The merchant can no longer charge.",
+    rest: "What is left takes it out of your account's members: two more signatures and the safety delay.",
     running: (name: string) => `Revoking the permission of ${name}`,
     done: (name: string) => `${name} is no longer a member of your account`,
   },
 
   plans: {
     title: "Available plans",
+    hint: "The plans of the demo's two merchants.",
     subscribe: "Subscribe",
     subscribed: "Active",
     inProgress: "In progress",
-    merchant: "Merchant",
-    payee: "Paid to",
     needAccount: "You need a OneSign account to subscribe.",
   },
 
@@ -347,6 +370,12 @@ export const en: Messages = {
     skipped: (count: number) =>
       count === 1 ? "1 uncharged period is not shown." : `${count} uncharged periods are not shown.`,
     skippedTick: "…",
+    lostState: "Lost",
+    open: "Open",
+    chargedPeriods: "Periods charged",
+    lostPeriods: "Periods lost",
+    of: (shown: number) => `of ${shown}`,
+    unit: (period: string, cap: string) => `Each cell is a period of ${period}, capped at ${cap}.`,
   },
 
   merchant: {
@@ -369,7 +398,11 @@ export const en: Messages = {
       connect: "Connect the merchant's wallet to see your permission and charge it.",
       none: "This wallet holds no permission on this account.",
       noneAtAll: "This account has not given anyone a permission yet.",
-      payee: "Paid to",
+      noneTitle: "No permission on this account",
+      noneBody: "Once the customer subscribes to your plan, your permission shows up here.",
+      revokedTitle: "The customer revoked your permission",
+      revokedBody: (when: string) => `It was on ${when}. From that block on you cannot charge.`,
+      chargeNothing: "Charge",
       balance: "Account balance",
       chargeableNow: "Chargeable now",
       closesIn: (countdown: string) => `Closes in ${countdown}`,
@@ -414,6 +447,13 @@ export const en: Messages = {
         owner: "Cardano",
         body: "Signatures, the validity interval against the current slot, and that every input exists and is spent once.",
       },
+      title: "Three layers check every transaction",
+    },
+    hero: {
+      tested: (count: number) => `${count} attacks tested.`,
+      refused: (count: number) => `${count} refused by the node.`,
+      refusedBy: "What refused them",
+      overlap: "Some are stopped by two layers at once.",
     },
     attacksTitle: "Attacks tried against a node",
     attacksNote:
@@ -509,6 +549,11 @@ export const en: Messages = {
         chargeElsewhere: "Charge another address",
       },
       chargeMore: (amount: string) => `Charge ${amount}`,
+      questions: {
+        chargeTwice: "Can it charge twice in a period?",
+        charge25: "Can it charge more than its permission?",
+        chargeElsewhere: "Can it send the charge to another address?",
+      },
       running: {
         chargeTwice: "Attack: charge twice in the period",
         charge25: "Attack: charge more than the permission",
@@ -536,6 +581,14 @@ export const en: Messages = {
           `The account's balance went from ${before} to ${after}.`,
       },
     },
+  },
+
+  technical: {
+    summary: "Technical detail",
+    merchantKey: "Merchant's key",
+    payee: "Payee address",
+    copy: (what: string) => `Copy: ${what.toLowerCase()}`,
+    open: (what: string) => `See on the explorer: ${what.toLowerCase()}`,
   },
 
   toasts: {
