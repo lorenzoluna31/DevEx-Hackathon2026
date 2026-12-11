@@ -10,10 +10,11 @@
 //// The redeemer says what the spend is for. A merchant charges with `Pull`
 //// and nothing else; the three other redeemers need the owner's signature.
 ////
-//// The wallet core has already checked the M-of-N floor and that the wallet
-//// continues at the same address, with the same `depositors` and `spenders`
-//// keys, without gaining value. This script adds what the core cannot know:
-//// who may move how much, when, where to, and how its own state may change.
+//// In the same transaction, the wallet's own script checks the M-of-N floor
+//// and that the wallet continues at the same address, with the same
+//// `depositors` and `spenders` keys, without gaining value. This script adds
+//// what the wallet cannot know: who may move how much, when, where to, and how
+//// its own state may change.
 
 use aiken/collection/list
 use aiken/crypto.{ScriptHash, VerificationKeyHash}
