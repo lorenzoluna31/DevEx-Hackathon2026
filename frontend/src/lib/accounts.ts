@@ -1,8 +1,13 @@
-import type { AccountRecord } from "@/types";
+import type { AccountRecord, PendingAccount } from "@/types";
+
+import { demoAccount } from "./demo";
 
 // The accounts this browser knows, kept in its local storage: the one shown
 // in "My wallet" and the customers of the merchant view. What is kept is
 // public chain data (the six parameters of each account), never a key.
+//
+// A browser that has kept nothing yet starts with the demo account of
+// `deployments/preprod.json` (`lib/demo.ts`), shown in both views.
 
 /** The two places an account is chosen for. */
 export type AccountRole = "wallet" | "merchant";
@@ -18,6 +23,7 @@ const EMPTY: SavedAccounts = { accounts: [], selected: { wallet: null, merchant:
 export const STORAGE_KEY = "onesign.accounts.v1";
 
 type KeyValueStore = Pick<Storage, "getItem" | "setItem">;
+type RemovableStore = KeyValueStore & Pick<Storage, "removeItem">;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -60,11 +66,25 @@ export type AccountsStore = {
 /**
  * A store of accounts over `storage`. Without a storage (or with one that
  * refuses to be written) the accounts last as long as the page.
+ *
+ * @param initial The account a browser that has kept nothing starts with,
+ *   shown in both views. It is not written until something changes: a
+ *   browser that never touched its accounts follows the record it came from.
  */
-export function createAccountsStore(storage: KeyValueStore | null): AccountsStore {
+export function createAccountsStore(
+  storage: KeyValueStore | null,
+  initial: AccountRecord | null = null,
+): AccountsStore {
   let state = EMPTY;
   try {
-    state = parseStored(storage?.getItem(STORAGE_KEY) ?? null);
+    const stored = storage?.getItem(STORAGE_KEY) ?? null;
+    state =
+      stored === null && initial !== null
+        ? {
+            accounts: [initial],
+            selected: { wallet: initial.address, merchant: initial.address },
+          }
+        : parseStored(stored);
   } catch {
     // A storage that cannot be read is an empty one.
   }
@@ -112,7 +132,7 @@ export function createAccountsStore(storage: KeyValueStore | null): AccountsStor
   };
 }
 
-function browserStorage(): KeyValueStore | null {
+function browserStorage(): RemovableStore | null {
   try {
     return typeof window === "undefined" ? null : window.localStorage;
   } catch {
@@ -121,4 +141,56 @@ function browserStorage(): KeyValueStore | null {
 }
 
 /** The accounts of this browser. */
-export const accountsStore = createAccountsStore(browserStorage());
+export const accountsStore = createAccountsStore(browserStorage(), demoAccount());
+
+// ------------------------------------------------- an account left halfway
+
+export const CREATING_KEY = "onesign.creating.v1";
+
+const isOutRef = (value: unknown): value is PendingAccount["settingsSeed"] =>
+  isRecord(value) && typeof value.txHash === "string" && typeof value.outputIndex === "number";
+
+/** What was stored about an account being created, when it has that shape. */
+export function parsePendingAccount(text: string | null): PendingAccount | null {
+  if (text === null) return null;
+  try {
+    const stored: unknown = JSON.parse(text);
+    if (!isRecord(stored) || !isOutRef(stored.settingsSeed)) return null;
+    const { owner, settingsSeed, applyDelayMs, minPeriodMs, maxPermissions, launchTxHash } = stored;
+    if (
+      typeof owner !== "string" ||
+      typeof launchTxHash !== "string" ||
+      typeof applyDelayMs !== "number" ||
+      typeof minPeriodMs !== "number" ||
+      typeof maxPermissions !== "number"
+    ) {
+      return null;
+    }
+    return { owner, settingsSeed, applyDelayMs, minPeriodMs, maxPermissions, launchTxHash };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The account this browser was creating when it last stopped: its Settings
+ * was sent, its wallet was not minted. Creating an account takes two
+ * transactions, and the second needs what the first one was made from.
+ */
+export const pendingAccount = {
+  get(storage: Pick<Storage, "getItem"> | null = browserStorage()): PendingAccount | null {
+    try {
+      return parsePendingAccount(storage?.getItem(CREATING_KEY) ?? null);
+    } catch {
+      return null;
+    }
+  },
+  set(pending: PendingAccount | null, storage: RemovableStore | null = browserStorage()): void {
+    try {
+      if (pending === null) storage?.removeItem(CREATING_KEY);
+      else storage?.setItem(CREATING_KEY, JSON.stringify(pending));
+    } catch {
+      // The account then has to be created in one go.
+    }
+  },
+};

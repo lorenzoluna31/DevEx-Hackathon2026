@@ -12,6 +12,8 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const frontendRoot = here(".");
 const offChainSrc = here("../off-chain/src");
 const blueprintPath = here("../blueprint/plutus.json");
+// The record of the account deployed on preprod: the demo account of the app.
+const deployments = here("../deployments");
 
 /**
  * Serves the module `off-chain/src/blueprint.ts` imports as
@@ -72,7 +74,7 @@ export default defineConfig({
     dedupe: ["@meshsdk/core", "@contracts-library/meshjs", "react", "react-dom"],
   },
   server: {
-    fs: { allow: [frontendRoot, offChainSrc] },
+    fs: { allow: [frontendRoot, offChainSrc, deployments] },
   },
   test: {
     environment: "node",

@@ -34,6 +34,20 @@ export type AccountRecord = {
   tusdm: AssetId | null;
 };
 
+/**
+ * An account whose Settings was launched and whose wallet is not minted yet:
+ * what the second transaction of creating it needs. Public chain data.
+ */
+export type PendingAccount = {
+  owner: string;
+  settingsSeed: AccountParams["settingsSeed"];
+  applyDelayMs: number;
+  minPeriodMs: number;
+  maxPermissions: number;
+  /** The transaction that launches the Settings. */
+  launchTxHash: string;
+};
+
 /** A permission of the wallet, with what the app adds to show it. */
 export type PermissionView = Permission & {
   /** Its position in the wallet's list: the `index` of `Pull` and `Revoke`. */
@@ -145,7 +159,7 @@ export type InstalledWallet = {
   name: string;
 };
 
-/** The wallet the person connected: read only, nothing is signed with it. */
+/** The wallet the person connected, as it describes itself. */
 export type ConnectedWallet = {
   id: string;
   name: string;
@@ -154,6 +168,8 @@ export type ConnectedWallet = {
   /** The payment key hash of that address, or null for a script address. */
   keyHash: string | null;
   lovelace: bigint;
+  /** The tUSDM of the demo it holds, in base units. */
+  tusdm: bigint;
   /** 0 on a test network, 1 on mainnet. */
   networkId: number;
 };

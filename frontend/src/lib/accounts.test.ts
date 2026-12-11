@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { SAMPLE_INSTANCE, WALLET_ADDRESS } from "@/dev/fixtures";
-import type { AccountRecord } from "@/types";
+import { hasBundledBlueprint } from "@off-chain/blueprint.js";
 
-import { createAccountsStore, STORAGE_KEY } from "./accounts";
+import { SAMPLE_INSTANCE, WALLET_ADDRESS } from "@/dev/fixtures";
+import type { AccountRecord, PendingAccount } from "@/types";
+
+import {
+  createAccountsStore,
+  CREATING_KEY,
+  parsePendingAccount,
+  pendingAccount,
+  STORAGE_KEY,
+} from "./accounts";
+import { DEMO_ADDRESS, demoAccount } from "./demo";
 
 const memory = (initial: Record<string, string> = {}) => {
   const data = new Map(Object.entries(initial));
@@ -11,6 +20,7 @@ const memory = (initial: Record<string, string> = {}) => {
     data,
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => void data.set(key, value),
+    removeItem: (key: string) => void data.delete(key),
   };
 };
 
@@ -98,3 +108,74 @@ describe("the accounts store", () => {
     expect(store.get().selected.wallet).toBe(WALLET_ADDRESS);
   });
 });
+
+describe("the account a browser starts with", () => {
+  it("is shown in both views when nothing was ever kept", () => {
+    const storage = memory();
+    const store = createAccountsStore(storage, record);
+    expect(store.get()).toEqual({
+      accounts: [record],
+      selected: { wallet: WALLET_ADDRESS, merchant: WALLET_ADDRESS },
+    });
+    // Nothing is written until something changes.
+    expect(storage.data.has(STORAGE_KEY)).toBe(false);
+  });
+
+  it("gives way to what the browser kept, an empty list included", () => {
+    const storage = memory();
+    const first = createAccountsStore(storage, record);
+    first.select("wallet", null);
+    const reloaded = createAccountsStore(storage, record);
+    // The person chose to see no account in the wallet view: that stands.
+    expect(reloaded.get().selected).toEqual({ wallet: null, merchant: WALLET_ADDRESS });
+
+    first.remove(WALLET_ADDRESS);
+    expect(createAccountsStore(storage, record).get().accounts).toEqual([]);
+  });
+
+  it("is kept with the others once another account is saved", () => {
+    const storage = memory();
+    createAccountsStore(storage, record).save(other, "wallet");
+    const reloaded = createAccountsStore(storage, record);
+    expect(reloaded.get().accounts).toEqual([record, other]);
+    expect(reloaded.get().selected).toEqual({ wallet: other.address, merchant: WALLET_ADDRESS });
+  });
+});
+
+describe.skipIf(!hasBundledBlueprint())("the demo account", () => {
+  it("is the account of deployments/preprod.json, derived again from its parameters", () => {
+    const demo = demoAccount();
+    expect(demo).not.toBeNull();
+    expect(demo?.address).toBe(DEMO_ADDRESS);
+    expect(demo?.address.startsWith("addr_test1")).toBe(true);
+    expect(demo?.tusdm).not.toBeNull();
+  });
+});
+
+describe("an account left halfway", () => {
+  const pending: PendingAccount = {
+    owner: "a1".repeat(28),
+    settingsSeed: { txHash: "51".repeat(32), outputIndex: 1 },
+    applyDelayMs: 60_000,
+    minPeriodMs: 60_000,
+    maxPermissions: 3,
+    launchTxHash: "c1".repeat(32),
+  };
+
+  it("is kept, read back, and forgotten", () => {
+    const storage = memory();
+    expect(pendingAccount.get(storage)).toBeNull();
+    pendingAccount.set(pending, storage);
+    expect(pendingAccount.get(storage)).toEqual(pending);
+    pendingAccount.set(null, storage);
+    expect(storage.data.has(CREATING_KEY)).toBe(false);
+  });
+
+  it("is not read from something of another shape", () => {
+    expect(parsePendingAccount(null)).toBeNull();
+    expect(parsePendingAccount("not json")).toBeNull();
+    expect(parsePendingAccount(JSON.stringify({ ...pending, settingsSeed: "x" }))).toBeNull();
+    expect(parsePendingAccount(JSON.stringify({ ...pending, launchTxHash: undefined }))).toBeNull();
+  });
+});
+
