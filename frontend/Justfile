@@ -22,5 +22,42 @@ test: _install
 dev: _install
     npm run dev
 
+# What `just frontend` at the root runs: everything `dev` needs, then `dev`.
+# Without ./.env it says how to make one and starts all the same: the app then
+# asks for the key too, and its security view needs none. Without a blueprint
+# it builds the validators (../on-chain, which needs Aiken); when that cannot
+# be done the app starts and says that they are missing.
+start: _install
+    @if [ ! -f .env ]; then \
+        echo ''; \
+        echo '{{BOLD + YELLOW}}! frontend/.env is missing: the app cannot read preprod without a provider key.{{NORMAL}}'; \
+        echo '  Create it from the example and set VITE_PROVIDER_API_KEY in it:'; \
+        echo ''; \
+        echo '      cp frontend/.env.example frontend/.env'; \
+        echo ''; \
+        echo '  The key is a Demeter API key for preprod (https://demeter.run) or a Blockfrost'; \
+        echo '  project id for preprod (https://blockfrost.io). Then run this again.'; \
+        echo '  Starting without it: the app asks for the key too.'; \
+        echo ''; \
+    fi
+    @if [ ! -f ../blueprint/plutus.json ]; then \
+        echo '{{BOLD + CYAN}}▶ no blueprint yet · building the validators · Aiken{{NORMAL}}'; \
+        just -f ../on-chain/Justfile build || echo '{{BOLD + YELLOW}}! The validators could not be built (is Aiken installed?). The app will say that they are missing.{{NORMAL}}'; \
+    fi
+    npm run dev
+
+# The whole flow in a headless Chrome against PREPROD, with real transactions:
+# create an account, deposit, subscribe, charge, an attack that must be
+# refused, revoke, a charge that must fail, and a payment. It signs with the
+# test wallets of ../off-chain/.env (MNEMONIC_USER, MNEMONIC_MERCHANT_C),
+# through a CIP-30 provider that exists in the test only: the mnemonics stay
+# in the test's own process and never reach the page or the bundle.
+#
+# It is not part of `test`: it needs those keys, funds on preprod and about
+# twenty minutes. It needs ./.env, a blueprint and Google Chrome (CHROME_PATH
+# names another Chromium). Arguments go to e2e/preprod.mjs, e.g. `--headed`.
+e2e-preprod *args: _install
+    @node e2e/preprod.mjs {{args}}
+
 clean:
     @rm -rf node_modules dist

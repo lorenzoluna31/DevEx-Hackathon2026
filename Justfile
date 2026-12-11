@@ -28,6 +28,23 @@ test-off-chain:
     @echo '{{BOLD + CYAN}}▶ off-chain · testing · MeshJS{{NORMAL}}'
     @just -f off-chain/Justfile test
 
+# --- Frontend (Vite + React) ---
+build-frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · building · Vite{{NORMAL}}'
+    @just -f frontend/Justfile build
+
+test-frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · testing · Vitest{{NORMAL}}'
+    @just -f frontend/Justfile test
+
+# The web app, from a fresh clone, with one command: installs what is missing,
+# checks that frontend/.env names a provider (and says how to make it from
+# .env.example when it does not), builds the blueprint if there is none, and
+# starts the development server at http://localhost:5173. Long-running: it is
+# the frontend's own `dev`, so it is not part of build, test or clean.
+frontend:
+    @just -f frontend/Justfile start
+
 # --- Devnet (Yaci DevKit) ---
 test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
@@ -42,18 +59,19 @@ verify-deployment: build-on-chain
     @just -f off-chain/Justfile verify-deployment
 
 # --- Aggregate tasks ---
-build: build-on-chain build-off-chain
+build: build-on-chain build-off-chain build-frontend
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
 
 # Build the blueprint first (consumers read ../blueprint/plutus.json), then run
 # each component's tests in role order. A fullstack `protocol` component is the
 # blueprint producer, so it builds and tests first.
-test: build-on-chain test-on-chain test-off-chain test-integration
+test: build-on-chain test-on-chain test-off-chain test-frontend test-integration
     @echo '{{BOLD + BLACK + BG_GREEN}}  ✓  All tests passed  {{NORMAL}}'
 
 clean:
     just -f on-chain/Justfile clean
     just -f off-chain/Justfile clean
+    just -f frontend/Justfile clean
     just -f devnet/Justfile clean
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
