@@ -12,6 +12,7 @@ devx-hackathon2026/
 ├── off-chain/                  # MeshJS (TypeScript)
 ├── devnet/                     # Yaci DevKit (TypeScript)
 ├── blueprint/                  # CIP-57 Plutus blueprint (drop or build plutus.json here)
+├── deployments/                # What is deployed on a public network (preprod.json)
 ├── spec/                       # Protocol specification (plain Markdown)
 └── README.md
 ```
@@ -19,9 +20,10 @@ devx-hackathon2026/
 ## Quick Start
 
 ```bash
-just build    # Build all components (on-chain first, so the blueprint exists)
-just test     # Build the blueprint, then run every component's tests in order
-just clean    # Remove build artifacts
+just build               # Build all components (on-chain first, so the blueprint exists)
+just test                # Build the blueprint, then run every component's tests in order
+just clean               # Remove build artifacts
+just verify-deployment   # Check deployments/preprod.json against the validators as built
 ```
 
 ## Development
@@ -139,7 +141,7 @@ just pull b                                            # merchant B charges peri
 just status
 ```
 
-A transaction takes 20 to 60 seconds to reach a block there, and `subscribe` about four minutes: the proposal that makes the merchant a member is valid for two minutes, and the apply has to wait for that and for the delay. That is why period 0 is given a start: a five-minute period that began with the permission would be over, or nearly, before the merchant could charge it.
+A transaction usually takes under a minute to reach a block there, now and then two or more, and `subscribe` about four minutes: the proposal that makes the merchant a member is valid for two minutes, and the apply has to wait for that and for the delay. That is why period 0 is given a start: a five-minute period that began with the permission would be over, or nearly, before the merchant could charge it.
 
 `record-deployment` then writes `deployments/preprod.json`: the account's parameters, every script hash and address that follows from them, its permissions, and the transactions named, each as `<step>=<hash>`. It reads the chain first, so the account and each transaction must be there.
 

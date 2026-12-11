@@ -1042,11 +1042,13 @@ limits of the devnet except for memory (17,500,000 units for a transaction):
 | Apply members | 3,377 | 0.313626 |
 | Charge (`Pull`) | 12,230 | 0.778000 |
 
-The charge used 1,033,672 memory units and 344,123,126 CPU steps, as on the
-devnet ([section 12.4](#124-what-the-transactions-cost)).
+The charge used 1,033,672 memory units and 344,123,126 CPU steps, within 2%
+of what it used on the devnet
+([section 12.4](#124-what-the-transactions-cost)).
 
-**Time on a public network.** A transaction was in a block and indexed 20
-to 60 seconds after it was submitted. Subscribing took about four minutes:
+**Time on a public network.** Most transactions were in a block within a
+minute of being submitted; one waited more than two minutes for the next
+block. Subscribing took about four minutes:
 the permission was in a block at 03:00:01 UTC and the proposal at 03:00:28;
 the proposal could be applied from 03:03:11 (its two minutes of validity,
 then the delay of one), and the apply was in a block at 03:03:42. A
