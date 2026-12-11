@@ -961,6 +961,8 @@ async function main() {
         ),
       );
       if (offered) throw new Error("The merchant is still offered a charge");
+      // The history says who took the permission away, once it is read.
+      await seeText(page, "El cliente revocó tu permiso", 30_000).catch(() => {});
       await shot(page, "charge-after-revoke");
       if (flags.preview) {
         // The production bundle has no modules to call one by one.

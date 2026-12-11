@@ -45,19 +45,9 @@ export function CreateAccountDialog({ open, onClose }: { open: boolean; onClose(
   // The second step begins once the first transaction is confirmed.
   const [launched, setLaunched] = useState(false);
   const second = resume !== null || launched;
-  const progress =
-    running && tx.activity !== null ? <TxProgress activity={tx.activity} /> : undefined;
   const steps: Step[] = [
-    {
-      ...words.steps.settings,
-      state: second ? "done" : "current",
-      aside: second ? undefined : progress,
-    },
-    {
-      ...words.steps.wallet,
-      state: second ? "current" : "upcoming",
-      aside: second ? progress : undefined,
-    },
+    { ...words.steps.settings, state: second ? "done" : "current" },
+    { ...words.steps.wallet, state: second ? "current" : "upcoming" },
   ];
   const reason = tx.gate();
 
@@ -117,6 +107,7 @@ export function CreateAccountDialog({ open, onClose }: { open: boolean; onClose(
         <p className={PROSE}>{words.intro}</p>
         {resume !== null && !running && <Notice kind="warning">{words.resume}</Notice>}
         <Stepper steps={steps} />
+        {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
         <p className="text-small text-ink-2">{words.after}</p>
         {failure !== null && <Notice kind="error">{failure}</Notice>}
       </div>

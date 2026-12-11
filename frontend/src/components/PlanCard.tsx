@@ -121,17 +121,14 @@ export function SubscribeDialog({
     apply: words.apply,
   };
   const steps: Step[] = SUBSCRIBE_STEPS.map((step) => {
-    const state = stepState(SUBSCRIBE_STEPS, step, stage);
     return {
       ...text[step],
-      state,
+      state: stepState(SUBSCRIBE_STEPS, step, stage),
       aside:
         step === "wait" && stage === "wait" && pending !== null ? (
           <p className="text-heading tabular-nums text-ink" role="timer">
             {t.permissions.pending.appliesIn(formatCountdown(pending.applyAfter - now))}
           </p>
-        ) : state === "current" && running && tx.activity !== null ? (
-          <TxProgress activity={tx.activity} />
         ) : undefined,
     };
   });
@@ -224,6 +221,7 @@ export function SubscribeDialog({
             )
           )}
           <Stepper steps={steps} />
+          {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
           {failure !== null && <Notice kind="error">{failure}</Notice>}
         </div>
       )}

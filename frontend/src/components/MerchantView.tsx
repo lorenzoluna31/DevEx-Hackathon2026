@@ -498,8 +498,11 @@ export function MerchantView() {
             ) : (
               <NoPermissionPanel
                 revoked={revocation}
+                // Until the history is read, only what is certain is said.
                 reason={
-                  account.permissions.length === 0 && revocation === null
+                  account.permissions.length === 0 &&
+                  revocation === null &&
+                  history.status === "ready"
                     ? words.noneAtAll
                     : words.none
                 }

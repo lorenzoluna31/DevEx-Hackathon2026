@@ -120,17 +120,14 @@ function RevokeDialog({
     apply: words.apply,
   };
   const steps: Step[] = REVOKE_STEPS.map((step) => {
-    const state = stepState(REVOKE_STEPS, step, stage);
     return {
       ...text[step],
-      state,
+      state: stepState(REVOKE_STEPS, step, stage),
       aside:
         step === "wait" && stage === "wait" && pending !== null ? (
           <p className="text-heading tabular-nums text-ink" role="timer">
             {t.permissions.pending.appliesIn(formatCountdown(pending.applyAfter - now))}
           </p>
-        ) : state === "current" && running && tx.activity !== null ? (
-          <TxProgress activity={tx.activity} />
         ) : undefined,
     };
   });
@@ -201,6 +198,9 @@ function RevokeDialog({
           </div>
         )}
         <Stepper steps={steps} />
+        {/* The transaction on its way, under the steps: the account is read
+            again between two of them, so it belongs to the flow, not to one. */}
+        {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
         {failure !== null && <Notice kind="error">{failure}</Notice>}
       </div>
     </Modal>
