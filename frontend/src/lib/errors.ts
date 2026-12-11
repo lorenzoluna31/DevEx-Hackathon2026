@@ -1,19 +1,40 @@
+import { type AnyTxError, TxError } from "@meshsdk/core";
+
 import { isOneSignError } from "@off-chain/errors.js";
+import { TxNotConfirmedError } from "@off-chain/wait.js";
 
 import type { Messages } from "@/i18n/es";
 
+import { CheatNotReadyError } from "./actions";
 import { formatAmount, formatCountdown } from "./format";
-import { AccountInputError } from "./onesign";
+import { ProviderBehindError } from "./landed";
+import { AccountInputError, tokenOf } from "./onesign";
+import { clip, errorText, nodeRefusal, type NodeRefusal, type ScriptName } from "./refusal";
+import { TxAbortedError, TxExpiredError } from "./tx";
 
 // Errors, in words a person can act on. The off-chain library refuses what
-// cannot be done with a code (`OneSignError`); a provider and a wallet fail in
+// cannot be done with a code (`OneSignError`); MeshJS says with another what
+// went wrong while a transaction was built, signed or sent (`TxError`); a
+// node refuses in the ledger's own vocabulary; a provider and a wallet fail in
 // their own ways. Whatever arrives, the screen gets one sentence that says
-// what happened and what to do, in the language of the interface.
+// what happened and what to do, in the language of the interface, and never a
+// stack. What the node or the provider wrote is kept beside it, for a detail
+// that can be unfolded.
 
 export type HumanError = {
   message: string;
   /** What kind of failure it was: the library's code, or one of this module's. */
   code: string;
+  /** The words of whoever refused, shortened: a detail to unfold, not to read first. */
+  technical?: string;
+  /** Not a failure: the person changed their mind. Said without alarm. */
+  quiet?: boolean;
+};
+
+/** What a sentence may need beyond the error itself. */
+export type ErrorContext = {
+  /** The scripts of the account at hand, by hash, to name the one that refused. */
+  scripts?: ReadonlyMap<string, ScriptName>;
 };
 
 const numberOrNull = (value: unknown) => (typeof value === "number" ? value : null);
@@ -69,15 +90,150 @@ function walletDeclined(error: unknown): boolean | null {
   return null;
 }
 
+/** A refusal of the node, in a sentence. */
+export function describeRefusal(refusal: NodeRefusal | null, t: Messages): string {
+  const e = t.errors;
+  if (refusal === null) return e.rejected;
+  if (refusal.by === "scripts") {
+    const names = refusal.scripts.map((name) => t.security.refusers[name]);
+    return names.length === 0 ? e.rejectedByScript : e.rejectedBy(names.join(" + "));
+  }
+  switch (refusal.rule) {
+    case null:
+      return e.rejected;
+    case "OutsideValidityIntervalUTxO":
+      return e.ledger.outsideValidity;
+    case "BadInputsUTxO":
+      return e.ledger.badInputs;
+    case "InsufficientCollateral":
+    case "NoCollateralInputs":
+      return e.noCollateral;
+    case "StakeKeyRegisteredDELEG":
+      return e.CREDENTIAL_ALREADY_REGISTERED;
+    default:
+      return e.rejectedByRule(refusal.rule);
+  }
+}
+
+/** What a provider's failure is called, when the error is one. */
+function providerError(error: unknown, t: Messages): HumanError | null {
+  const provider = providerFailure(error);
+  if (provider === null) return null;
+  if (provider.network) return { code: "providerUnreachable", message: t.errors.providerUnreachable };
+  const status = provider.status ?? 0;
+  if (status === 401 || status === 402 || status === 403) {
+    return { code: "providerRejectedKey", message: t.errors.providerRejectedKey };
+  }
+  if (status === 418 || status === 429) {
+    return { code: "providerRateLimited", message: t.errors.providerRateLimited };
+  }
+  return { code: "providerFailed", message: t.errors.providerFailed(status) };
+}
+
+/** An error of MeshJS: building, signing, submitting or waiting. */
+function txError(raw: AnyTxError, t: Messages, context: ErrorContext): HumanError {
+  const e = t.errors;
+  const technical = clip(errorText(raw));
+  if (TxError.is(raw, "SIGN_DECLINED")) {
+    return { code: "SIGN_DECLINED", message: e.signDeclined, quiet: true };
+  }
+  if (TxError.is(raw, "SIGNER_FAILED")) {
+    // Some wallets answer a closed prompt with an error of their own.
+    return walletDeclined((raw as { cause?: unknown }).cause) === true
+      ? { code: "SIGN_DECLINED", message: e.signDeclined, quiet: true }
+      : { code: "SIGNER_FAILED", message: e.walletFailed, technical };
+  }
+  if (TxError.is(raw, "MISSING_SIGNATURES")) {
+    return { code: "MISSING_SIGNATURES", message: e.missingSignatures };
+  }
+  if (TxError.is(raw, "REJECTED")) {
+    const refusal = nodeRefusal(errorText(raw), context.scripts);
+    return { code: "REJECTED", message: describeRefusal(refusal, t), technical };
+  }
+  if (TxError.is(raw, "SUBMIT_FAILED")) {
+    const { reason } = raw.details;
+    const message =
+      reason === "unauthorized"
+        ? e.providerRejectedKey
+        : reason === "rateLimited"
+          ? e.providerRateLimited
+          : reason === "unavailable"
+            ? e.providerUnreachable
+            : e.submitFailed;
+    return { code: "SUBMIT_FAILED", message, technical };
+  }
+  if (TxError.is(raw, "CONFIRM_TIMEOUT")) {
+    return { code: "CONFIRM_TIMEOUT", message: e.txNotConfirmed };
+  }
+  if (TxError.is(raw, "INSUFFICIENT_FUNDS")) {
+    const { unit, missing, reason } = raw.details;
+    if (reason === "noUtxos") return { code: "INSUFFICIENT_FUNDS", message: e.walletEmpty };
+    const token = tokenOf(unit);
+    const amount =
+      unit === "lovelace"
+        ? adaRoundedUp(missing, t.locale)
+        : formatAmount(missing, token.decimals, { locale: t.locale });
+    return {
+      code: "INSUFFICIENT_FUNDS",
+      message: e.walletShort(amount === null ? null : `${amount} ${token.symbol}`),
+    };
+  }
+  if (TxError.is(raw, "INSUFFICIENT_COLLATERAL")) {
+    return { code: "INSUFFICIENT_COLLATERAL", message: e.noCollateral };
+  }
+  if (TxError.is(raw, "EVALUATION_FAILED")) {
+    const hashes = raw.details.failures.map((failure) => (failure as { scriptHash?: string }).scriptHash);
+    const names = [...new Set(hashes)]
+      .map((hash) => (hash === undefined ? undefined : context.scripts?.get(hash)))
+      .filter((name): name is ScriptName => name !== undefined)
+      .map((name) => t.security.refusers[name]);
+    return {
+      code: "EVALUATION_FAILED",
+      message: names.length === 0 ? e.wouldBeRefused : e.wouldBeRefusedBy(names.join(" + ")),
+      technical: clip(raw.message),
+    };
+  }
+  if (TxError.is(raw, "NETWORK_MISMATCH")) {
+    return { code: "NETWORK_MISMATCH", message: t.tx.gate.wrongNetwork };
+  }
+  if (TxError.is(raw, "WALLET_FAILED")) return { code: "WALLET_FAILED", message: e.walletFailed };
+  if (TxError.is(raw, "UTXO_NOT_FOUND")) return { code: "UTXO_NOT_FOUND", message: e.stateChanged };
+  if (TxError.is(raw, "PROVIDER_FAILED")) {
+    const provider = providerError((raw as { cause?: unknown }).cause, t);
+    return provider ?? { code: "PROVIDER_FAILED", message: e.providerUnreachable, technical };
+  }
+  return { code: (raw as { code: string }).code, message: e.buildFailed, technical };
+}
+
 /**
  * One sentence for whatever went wrong.
  *
  * @param now POSIX ms on the chain's clock: the errors that name a moment
  *   ("the next period starts in…") count down from it.
  */
-export function humanizeError(error: unknown, t: Messages, now: number): HumanError {
+export function humanizeError(
+  error: unknown,
+  t: Messages,
+  now: number,
+  context: ErrorContext = {},
+): HumanError {
   if (error instanceof AccountInputError) {
     return { message: t.accountForm.problems[error.problem], code: error.problem };
+  }
+  if (error instanceof CheatNotReadyError) {
+    return { message: t.security.cheat.blockers[error.blocker], code: error.blocker };
+  }
+  if (error instanceof TxAbortedError) {
+    return { message: t.errors.aborted, code: "aborted", quiet: true };
+  }
+  if (error instanceof TxExpiredError) {
+    return { message: t.errors.txExpired, code: "txExpired" };
+  }
+  if (error instanceof TxNotConfirmedError) {
+    return { message: t.errors.txNotConfirmed, code: "txNotConfirmed" };
+  }
+  if (error instanceof ProviderBehindError) {
+    return { message: t.errors.providerBehind, code: "providerBehind" };
   }
 
   if (isOneSignError(error)) {
@@ -92,23 +248,18 @@ export function humanizeError(error: unknown, t: Messages, now: number): HumanEr
         return { code, message: e[code](countdownTo(details.applyAfter, now)) };
       case "INSUFFICIENT_WALLET_ADA":
         return { code, message: e[code](adaRoundedUp(details.missing, t.locale)) };
+      case "INVALID_PERMISSION":
+        // The library says which field it refuses; its words are the detail.
+        return { code, message: e[code], technical: error.message };
       default:
         return { code, message: e[code] };
     }
   }
 
-  const provider = providerFailure(error);
-  if (provider !== null) {
-    if (provider.network) return { code: "providerUnreachable", message: t.errors.providerUnreachable };
-    const status = provider.status ?? 0;
-    if (status === 401 || status === 402 || status === 403) {
-      return { code: "providerRejectedKey", message: t.errors.providerRejectedKey };
-    }
-    if (status === 418 || status === 429) {
-      return { code: "providerRateLimited", message: t.errors.providerRateLimited };
-    }
-    return { code: "providerFailed", message: t.errors.providerFailed(status) };
-  }
+  if (TxError.is(error)) return txError(error, t, context);
+
+  const provider = providerError(error, t);
+  if (provider !== null) return provider;
 
   const declined = walletDeclined(error);
   if (declined === true) return { code: "walletDeclined", message: t.errors.walletDeclined };

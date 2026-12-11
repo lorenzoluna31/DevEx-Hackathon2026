@@ -1,12 +1,18 @@
+import { TxBuildError, TxPlanError } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
 import { OneSignError, type OneSignErrorCode } from "@off-chain/errors.js";
+import { TxNotConfirmedError } from "@off-chain/wait.js";
 
+import { SAMPLE_INSTANCE } from "@/dev/fixtures";
 import { en } from "@/i18n/en";
 import { es } from "@/i18n/es";
 
-import { humanizeError } from "./errors";
+import { CheatNotReadyError } from "./actions";
+import { describeRefusal, humanizeError } from "./errors";
 import { AccountInputError } from "./onesign";
+import { scriptsOf } from "./refusal";
+import { TxAbortedError, TxExpiredError } from "./tx";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
 
@@ -96,7 +102,7 @@ describe("humanizeError", () => {
     expect(humanizeError(answered(429), es, NOW).code).toBe("providerRateLimited");
     expect(humanizeError(answered(500), es, NOW)).toEqual({
       code: "providerFailed",
-      message: "El provider respondió con un error (500).",
+      message: "El proveedor respondió con un error (500).",
     });
   });
 
@@ -127,3 +133,192 @@ describe("humanizeError", () => {
     }
   });
 });
+
+// What MeshJS raises while a transaction is signed and sent. The cause is
+// whatever the wallet or the provider answered.
+const scripts = scriptsOf(SAMPLE_INSTANCE);
+const PULL = SAMPLE_INSTANCE.pullPermissions.scriptHash;
+const nodeSaid = (error: string) =>
+  JSON.stringify({
+    data: {
+      error: "Bad Request",
+      message: JSON.stringify({ contents: { error: [error], kind: "ShelleyTxValidationError" } }),
+      status_code: 400,
+    },
+    status: 400,
+  });
+const rejected = (error: string) =>
+  new TxPlanError("REJECTED", "The ledger refused the transaction", {
+    details: {},
+    cause: nodeSaid(error),
+  });
+
+describe("humanizeError: the wallet", () => {
+  it("says that the person cancelled the signature, and nothing else", () => {
+    const declined = new TxPlanError("SIGN_DECLINED", "The user declined to sign", {
+      cause: { code: 2, info: "User declined to sign the transaction." },
+    });
+    expect(humanizeError(declined, es, NOW)).toEqual({
+      code: "SIGN_DECLINED",
+      message: "Cancelaste la firma",
+      quiet: true,
+    });
+    expect(humanizeError(declined, en, NOW).message).toBe("You cancelled the signature");
+  });
+
+  it("reads a prompt that was closed as a cancelled signature too", () => {
+    const closed = new TxPlanError("SIGNER_FAILED", "The signer failed", {
+      details: { reason: "error", walletCode: 2 },
+      cause: { code: 2, info: "user closed the window" },
+    });
+    expect(humanizeError(closed, es, NOW).message).toBe("Cancelaste la firma");
+  });
+
+  it("tells a wallet that failed from a person who declined", () => {
+    const failed = new TxPlanError("SIGNER_FAILED", "The signer failed", {
+      details: { reason: "error" },
+      cause: new Error("extension context invalidated"),
+    });
+    const human = humanizeError(failed, es, NOW);
+    expect(human.code).toBe("SIGNER_FAILED");
+    expect(human.message).toBe(es.errors.walletFailed);
+    expect(human.quiet).toBeUndefined();
+    expect(human.technical).toContain("extension context invalidated");
+  });
+
+  it("says when the connected wallet is not the one that has to sign", () => {
+    const missing = new TxPlanError("MISSING_SIGNATURES", "A key has not signed", {
+      details: { missing: [{ keyHash: "ab".repeat(28), roles: ["guard"] }] },
+    });
+    expect(humanizeError(missing, es, NOW).message).toBe(es.errors.missingSignatures);
+  });
+
+  it("asks for Preprod when the wallet is on another network", () => {
+    const mismatch = new TxBuildError("NETWORK_MISMATCH", "The wallet is on mainnet", {
+      details: {
+        expected: { name: "preprod", networkId: 0 },
+        found: [{ role: "wallet", networkId: 1 }],
+      },
+    });
+    expect(humanizeError(mismatch, es, NOW).message).toBe("Cambiá tu wallet a Preprod");
+  });
+
+  it("says what the wallet is short of", () => {
+    const pool = {
+      given: 1,
+      selectable: 1,
+      scriptLocked: 0,
+      excludedByFilter: 0,
+      readByParts: 0,
+      spentByAfter: 0,
+    };
+    const shortOf = (unit: string, missing: bigint, reason: "payment" | "noUtxos" = "payment") =>
+      new TxBuildError("INSUFFICIENT_FUNDS", "Not enough", {
+        details: { unit, missing, required: missing, available: 0n, reason, pool },
+      });
+    expect(humanizeError(shortOf("lovelace", 2_791_234n), es, NOW).message).toBe(
+      "A tu wallet le faltan 2,80 tADA para esta transacción.",
+    );
+    // A wallet with nothing on preprod is most often a wallet on another network.
+    expect(humanizeError(shortOf("lovelace", 5_000_000n, "noUtxos"), es, NOW).message).toBe(
+      es.errors.walletEmpty,
+    );
+  });
+});
+
+describe("humanizeError: the node", () => {
+  const failure = (hash: string) =>
+    "ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) " +
+    `(FailedUnexpectedly (PlutusFailure "The script hash is:ScriptHash \"${hash}\"" "aGVsbG8=" :| [])))))`;
+
+  it("names the contract that refused, with the node's words as a detail", () => {
+    const human = humanizeError(rejected(failure(PULL)), es, NOW, { scripts });
+    expect(human.code).toBe("REJECTED");
+    expect(human.message).toBe("pull_permissions rechazó la transacción. No se hizo ningún cambio.");
+    expect(human.technical).toContain("ValidationTagMismatch");
+    expect(human.technical).toContain(PULL);
+  });
+
+  it("says that a contract refused when it has no name for it", () => {
+    const human = humanizeError(rejected(failure("7".repeat(56))), es, NOW, { scripts });
+    expect(human.message).toBe(es.errors.rejectedByScript);
+  });
+
+  it("explains a transaction that arrived outside its validity", () => {
+    const late = rejected(
+      "ConwayUtxowFailure (UtxoFailure (OutsideValidityIntervalUTxO (ValidityInterval {invalidBefore = SNothing, invalidHereafter = SJust (SlotNo 9)}) (SlotNo 12)))",
+    );
+    expect(humanizeError(late, es, NOW).message).toBe(es.errors.ledger.outsideValidity);
+  });
+
+  it("explains an input that was spent meanwhile", () => {
+    const spent = rejected("ConwayUtxowFailure (UtxoFailure (BadInputsUTxO (fromList [TxIn 1 2])))");
+    expect(humanizeError(spent, es, NOW).message).toBe(es.errors.ledger.badInputs);
+  });
+
+  it("names a rule it has no sentence for, and never shows the raw answer as the message", () => {
+    const odd = rejected("ConwayUtxowFailure (UtxoFailure (ValueNotConservedUTxO (MaryValue 1) (MaryValue 2)))");
+    const human = humanizeError(odd, es, NOW);
+    expect(human.message).toBe(
+      "El ledger rechazó la transacción (ValueNotConservedUTxO). No se hizo ningún cambio.",
+    );
+    expect(human.message).not.toContain("MaryValue");
+    expect(human.technical).toContain("MaryValue");
+  });
+
+  it("has a sentence for every refusal, in both languages", () => {
+    for (const t of [es, en]) {
+      expect(describeRefusal(null, t)).toBe(t.errors.rejected);
+      expect(describeRefusal({ by: "ledger", rule: null }, t)).toBe(t.errors.rejected);
+      expect(
+        describeRefusal({ by: "scripts", scripts: ["pullPermissions", "smartWallet"], unknown: [] }, t),
+      ).toContain("pull_permissions + Smart Wallet");
+    }
+  });
+
+  it("tells a submission that failed from a transaction that was refused", () => {
+    const unknown = new TxPlanError("SUBMIT_FAILED", "The outcome is unknown", {
+      details: { reason: "unavailable", status: 503 },
+      cause: new Error("socket hang up"),
+    });
+    expect(humanizeError(unknown, es, NOW).message).toBe(es.errors.providerUnreachable);
+    const limited = new TxPlanError("SUBMIT_FAILED", "Too many requests", {
+      details: { reason: "rateLimited", status: 429 },
+    });
+    expect(humanizeError(limited, es, NOW).message).toBe(es.errors.providerRateLimited);
+  });
+
+  it("says that a transaction expired, or was not seen yet, without calling it lost", () => {
+    const hash = "ab".repeat(32);
+    expect(humanizeError(new TxExpiredError(hash, NOW), es, NOW)).toEqual({
+      code: "txExpired",
+      message: es.errors.txExpired,
+    });
+    expect(humanizeError(new TxNotConfirmedError(hash, 300_000), es, NOW).message).toContain(
+      "Puede entrar igual",
+    );
+    expect(humanizeError(new TxAbortedError(), es, NOW).quiet).toBe(true);
+  });
+
+  it("never leaves a provider's key in the detail", () => {
+    const leaky = new TxPlanError("SUBMIT_FAILED", "The outcome is unknown", {
+      details: { reason: "unknown" },
+      cause: new Error(
+        "POST https://dmtr_blockfrost1secretsecret.cardano-preprod.blockfrost-m1.demeter.run/api/v0/tx/submit failed",
+      ),
+    });
+    const human = humanizeError(leaky, es, NOW);
+    expect(human.technical).not.toContain("dmtr_blockfrost1secretsecret");
+    expect(human.technical).toContain("<key>.cardano-preprod");
+  });
+});
+
+describe("humanizeError: the attacks of the security view", () => {
+  it("says why an attack has nothing to try yet", () => {
+    expect(humanizeError(new CheatNotReadyError("notChargedYet"), es, NOW)).toEqual({
+      code: "notChargedYet",
+      message: es.security.cheat.blockers.notChargedYet,
+    });
+  });
+});
+

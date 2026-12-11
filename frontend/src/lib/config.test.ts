@@ -3,12 +3,20 @@ import { describe, expect, it } from "vitest";
 import DEPLOYED from "../../../deployments/preprod.json";
 
 import { ATTACK_IDS, ATTACKS, CHEATS } from "@/config/attacks";
-import { explorerAddressUrl, explorerTxUrl, TUSDM, TUSDM_TEAM_KEY_HASH } from "@/config/network";
+import {
+  explorerAddressUrl,
+  explorerTxUrl,
+  NETWORK,
+  TUSDM,
+  TUSDM_TEAM_KEY_HASH,
+} from "@/config/network";
 import { planById, planOfMerchant, PLANS } from "@/config/plans";
 import { en } from "@/i18n/en";
 import { es } from "@/i18n/es";
 
-import { demeterUrl, readProviderSettings } from "./provider";
+import { demeterUrl } from "@off-chain/network.js";
+
+import { readProviderSettings } from "./provider";
 import { pathOf, routeOf } from "./router";
 import { paymentKeyHashOf } from "./wallet";
 
@@ -132,7 +140,7 @@ describe("readProviderSettings", () => {
 
 describe("the provider key", () => {
   it("sits in the hostname of Demeter's address for preprod", () => {
-    expect(demeterUrl("dmtr_abc")).toBe(
+    expect(demeterUrl(NETWORK, "dmtr_abc")).toBe(
       "https://dmtr_abc.cardano-preprod.blockfrost-m1.demeter.run/api/v0",
     );
   });

@@ -23,7 +23,8 @@ export type Plan = {
   payee: string;
 };
 
-const FIVE_MINUTES = 5 * 60_000;
+const MINUTE = 60_000;
+const FIVE_MINUTES = 5 * MINUTE;
 
 export const PLANS: readonly Plan[] = [
   {
@@ -37,11 +38,14 @@ export const PLANS: readonly Plan[] = [
       "addr_test1qpaun8k5q70m6kj8caem2g5l25pxg3epgkdqkgr65elq0anpl638lfwc45ckjlwtmw8a5ak3m3pmmtv0krr5rlqr3xdsy99sld",
   },
   {
-    // Merchant C.
+    // Merchant C: the shortest period an account of the demo allows
+    // (`min_period_ms`, one minute), so that several periods go by while
+    // someone watches. A period that short is easy to miss on a public
+    // network, which is the point: what is not charged in time is lost.
     id: "demo-analytics",
     name: "Demo Analytics",
     amount: 10n * ONE_TUSDM,
-    periodMs: FIVE_MINUTES,
+    periodMs: MINUTE,
     merchantKeyHash: "fc6fbdeeaf286fbe2ae8d88658dc7fdbe7b75607117127fa6ae9c3fb",
     payee:
       "addr_test1qr7xl00w4u5xl032arvgvkxu0ld70d6kqughzfl6dt5u877lewl52h0jrqvxtgc5mlmv5urulst2r9se8hwq35ufcj8srv9pf5",

@@ -14,8 +14,9 @@ import { enableWallet, installedWallets, readWallet, type WalletSession } from "
 import type { ConnectedWallet, InstalledWallet } from "@/types";
 
 // The person's CIP-30 wallet: which extensions the browser has, which one is
-// connected, and its address and balance, read again every 20 seconds. This
-// phase reads only: nothing is signed.
+// connected, and its address and balance, read again every 20 seconds and
+// after each transaction of this page. What signs is the session, which
+// `useTx` asks for when a transaction is sent.
 
 export type WalletState =
   | { status: "disconnected" }
@@ -36,6 +37,10 @@ export type WalletContext = WalletState & {
   disconnect(): void;
   /** Whether the connected wallet is on another network than the app. */
   wrongNetwork: boolean;
+  /** The connected wallet, to sign with; null when none is connected. */
+  session(): WalletSession | null;
+  /** Read the wallet's address and balance again now. */
+  refresh(): Promise<void>;
 };
 
 const STORAGE_KEY = "onesign.wallet";
@@ -64,6 +69,8 @@ const Context = createContext<WalletContext>({
   connect: () => Promise.reject(new Error("No wallet provider")),
   disconnect: () => {},
   wrongNetwork: false,
+  session: () => null,
+  refresh: () => Promise.resolve(),
 });
 
 export function WalletProvider({ children }: { children: ReactNode }) {
@@ -113,27 +120,33 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     };
   }, [connect, rescan]);
 
+  const refresh = useCallback(async () => {
+    const current = session.current;
+    if (current === null) return;
+    try {
+      const read = await readWallet(current);
+      if (session.current === current) setState({ status: "connected", wallet: read });
+    } catch {
+      // A locked wallet does not answer: what was read stays on screen.
+    }
+  }, []);
+  const currentSession = useCallback(() => session.current, []);
+
   // The balance moves, and the person can switch accounts in the extension.
   const connected = state.status === "connected";
   useEffect(() => {
     if (!connected) return;
-    const refresh = async () => {
-      const current = session.current;
-      if (current === null || document.visibilityState === "hidden") return;
-      try {
-        const read = await readWallet(current);
-        if (session.current === current) setState({ status: "connected", wallet: read });
-      } catch {
-        // A locked wallet does not answer: what was read stays on screen.
-      }
+    // A tab nobody looks at does not poll.
+    const poll = () => {
+      if (document.visibilityState !== "hidden") void refresh();
     };
-    const timer = window.setInterval(refresh, REFRESH_MS);
-    window.addEventListener("focus", refresh);
+    const timer = window.setInterval(poll, REFRESH_MS);
+    window.addEventListener("focus", poll);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", poll);
     };
-  }, [connected]);
+  }, [connected, refresh]);
 
   const value = useMemo(
     () => ({
@@ -143,8 +156,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       connect,
       disconnect,
       wrongNetwork: state.status === "connected" && state.wallet.networkId !== NETWORK_ID,
+      session: currentSession,
+      refresh,
     }),
-    [state, installed, rescan, connect, disconnect],
+    [state, installed, rescan, connect, disconnect, currentSession, refresh],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

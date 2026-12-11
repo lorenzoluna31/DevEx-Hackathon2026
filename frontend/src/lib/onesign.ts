@@ -4,7 +4,7 @@ import { type AccountInstance, type AccountParams, instantiate } from "@off-chai
 import { type AssetId, type Permission, unitOf } from "@off-chain/codec.js";
 import { isOneSignError } from "@off-chain/errors.js";
 import { type AccountState, fetchAccountState } from "@off-chain/state.js";
-import { periodEnd, pullWindow, type SlotClock } from "@off-chain/time.js";
+import { periodEnd, pullWindow, type PullWindowOptions, type SlotClock } from "@off-chain/time.js";
 import { TUSDM_DECIMALS } from "@off-chain/tx/tusdm.js";
 
 import { NETWORK, NETWORK_ID, TUSDM } from "@/config/network";
@@ -12,6 +12,7 @@ import { planOfMerchant } from "@/config/plans";
 import type { AccountRecord, AccountView, ChargeView, TokenInfo } from "@/types";
 
 import { shorten } from "./format";
+import { freshState } from "./landed";
 import type { ChainReader } from "./provider";
 
 // The adapter between the off-chain library and the views. The library reads
@@ -71,6 +72,24 @@ export type Chain = {
 
 export function openChain(reader: ChainReader): Chain {
   return { reader, builder: new TxBuilder({ network: NETWORK, provider: reader }) };
+}
+
+const blindBuilders = new WeakMap<Chain, TxBuilder>();
+
+/**
+ * A builder that runs no script: what it builds, the node judges. Every
+ * redeemer has to state its execution units, which are taken unchecked. It is
+ * what the security view sends its attacks with, as the battery of attacks on
+ * the devnet does: the ordinary builder would refuse them before the node
+ * could.
+ */
+export function blindBuilder(chain: Chain): TxBuilder {
+  let blind = blindBuilders.get(chain);
+  if (blind === undefined) {
+    blind = new TxBuilder({ network: NETWORK, provider: chain.reader, evaluator: null });
+    blindBuilders.set(chain, blind);
+  }
+  return blind;
 }
 
 let clock: SlotClock | undefined;
@@ -257,13 +276,18 @@ async function confirmAbsent(reader: ChainReader, instance: AccountInstance): Pr
  * Read an account from the chain, as the views show it.
  *
  * @throws OneSignError ACCOUNT_NOT_FOUND when the account is not on preprod;
- *   whatever the provider throws when it cannot be reached
+ *   ProviderBehindError when the provider keeps answering from before a
+ *   transaction this page saw confirmed; whatever the provider throws when it
+ *   cannot be reached
  */
 export async function readAccount(chain: Chain, record: AccountRecord): Promise<AccountView> {
   const instance = instanceOf(record.params);
+  const read = () => fetchAccountState(chain.reader, instance, chain.builder);
   let state: AccountState;
   try {
-    state = await fetchAccountState(chain.reader, instance, chain.builder);
+    // Not an answer from before a transaction this page just saw confirmed:
+    // the screen must not go back in time (`lib/landed.ts`).
+    state = await freshState(read, { attempts: 6, pollMs: 2_500 });
   } catch (error) {
     if (isOneSignError(error, "ACCOUNT_NOT_FOUND")) await confirmAbsent(chain.reader, instance);
     throw error;
@@ -320,13 +344,16 @@ export function toAccountView(state: AccountState, tusdm: AssetId | null = null)
  * next period opens, or never again.
  *
  * @param now POSIX ms, on the chain's clock
+ * @param options How the range of a charge is chosen: a merchant about to
+ *   send one asks that enough of the period be left for it to land.
  */
 export function chargeStatus(
   permission: Permission,
   now: number,
   slotClock: SlotClock = networkClock(),
+  options: PullWindowOptions = {},
 ): ChargeView {
-  const window = pullWindow(permission, now, slotClock);
+  const window = pullWindow(permission, now, slotClock, options);
   if (window.chargeable) {
     return {
       status: "chargeable",

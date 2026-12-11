@@ -1,12 +1,15 @@
 import { BrowserWallet, deserializeAddress } from "@meshsdk/core";
 
+import { TUSDM } from "@/config/network";
 import type { ConnectedWallet, InstalledWallet } from "@/types";
 
 // The person's own wallet, through CIP-30 (MeshJS `BrowserWallet`): Lace,
 // Eternl, Nami or any other extension that injects itself in the page.
 //
-// This phase only reads from it: its address, its balance and its network.
-// Nothing here asks the wallet to sign or to submit.
+// The app reads its address, its balance and its network, and asks it for one
+// thing more: a signature for each transaction, `signTx(cbor, true)`. The
+// keys never leave the wallet, and the app never asks it to submit: a signed
+// transaction goes to the provider (`lib/tx.ts`).
 
 /** The wallet extensions this browser has, by name. */
 export function installedWallets(): InstalledWallet[] {
@@ -28,7 +31,7 @@ export function paymentKeyHashOf(address: string): string | null {
   }
 }
 
-/** A wallet the person let this page read. */
+/** A wallet the person let this page use. */
 export type WalletSession = {
   id: string;
   name: string;
@@ -47,17 +50,38 @@ export async function enableWallet(wallet: InstalledWallet): Promise<WalletSessi
 
 /** What the wallet says about itself now: address, balance and network. */
 export async function readWallet(session: WalletSession): Promise<ConnectedWallet> {
-  const [address, lovelace, networkId] = await Promise.all([
+  const [address, balance, networkId] = await Promise.all([
     session.api.getChangeAddress(),
-    session.api.getLovelace(),
+    session.api.getBalance(),
     session.api.getNetworkId(),
   ]);
+  const held = (unit: string) =>
+    balance
+      .filter((asset) => asset.unit === unit)
+      .reduce((sum, asset) => sum + BigInt(asset.quantity), 0n);
   return {
     id: session.id,
     name: session.name,
     address,
     keyHash: paymentKeyHashOf(address),
-    lovelace: BigInt(lovelace),
+    lovelace: held("lovelace"),
+    tusdm: held(TUSDM.unit),
     networkId,
   };
+}
+
+/**
+ * The addresses whose UTxOs pay for the wallet's transactions: its change
+ * address first, then the others it has used, a handful at most. A wallet
+ * with one address, as Lace has by default, gives that one.
+ */
+export async function payingAddresses(session: WalletSession, limit = 5): Promise<string[]> {
+  const change = await session.api.getChangeAddress();
+  let used: string[] = [];
+  try {
+    used = await session.api.getUsedAddresses();
+  } catch {
+    // The change address alone will do.
+  }
+  return [...new Set([change, ...used])].slice(0, limit);
 }
