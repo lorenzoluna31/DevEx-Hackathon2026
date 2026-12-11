@@ -823,6 +823,17 @@ validity range that starts ahead of the node's slot is rejected.
   refusals, each with the first slot of the next period that can be charged.
   A caller can also ask that a minimum of the period be left (`minWindowMs`),
   so that a transaction is not built only to expire on its way to a block.
+- **The collector charges at the start of each period.** A charge is valid
+  only inside its own period, and a period that went by without one cannot be
+  collected later (rule 1 of section 1): being late costs the merchant that
+  period. So a collector schedules each charge for the moment its period
+  opens, not for some time within it. The state read from the chain says when
+  that is: for each permission, the next period that can be charged and its
+  first slot (`charge.chargeableFrom`). A collector that arrives with less
+  than `minWindowMs` of the period left does not send a transaction that
+  would expire on its way to a block: the builder refuses with
+  `PERIOD_ENDING` and names the start of the next period. The CLI's `pull`
+  asks for 5 seconds on a devnet and 60 seconds on a public network.
 - **Add a permission.** The transaction is valid for three minutes by
   default, and `start` defaults to the current slot, well within the ten
   minutes the script allows before the upper bound.
