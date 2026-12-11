@@ -30,8 +30,9 @@ The same model already runs on other chains: Coinbase's Spend Permissions on Bas
 |---|---|
 | Project scaffold (`cardano-init --contracts-library`) | ✅ Done |
 | `pull_permissions` and `owner_deposit` validators, with unit and property tests | ✅ Done |
-| Off-chain transaction builders | ⏳ Planned |
-| End-to-end tests on a local devnet (Yaci) | ⏳ Planned |
+| Off-chain transaction builders (TypeScript, MeshJS) and a development CLI | ✅ Done |
+| End-to-end test of the happy path on a local devnet (Yaci) | ✅ Done |
+| End-to-end battery of rejected attacks on the devnet | ⏳ Planned |
 | Preprod deployment | ⏳ Planned |
 | Web frontend (user and merchant views) | ⏳ Planned |
 
@@ -46,13 +47,16 @@ The same model already runs on other chains: Coinbase's Spend Permissions on Bas
 
 ```bash
 just build    # build everything (on-chain first)
-just test     # run all tests
+just test     # run all tests, the end-to-end ones on a throwaway local devnet
 ```
+
+To try the whole flow by hand on a local devnet (create an account, subscribe to a merchant, charge, revoke), see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).
 
 Design: [docs/design.md](docs/design.md). Developer details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Third-party code
 
-- **[cardano-init](https://github.com/input-output-hk/cardano-init)** generated the project scaffold: the Justfiles, the devnet scripts and the gift-card example (Aiken, MeshJS, Yaci DevKit).
+- **[cardano-init](https://github.com/input-output-hk/cardano-init)** generated the project scaffold: the Justfiles, the devnet scripts, and the blueprint bundling and environment set-up of the off-chain component. Its gift-card example was removed.
 - **IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library)** v0.2.0 provides the Smart Wallet and Settings validators, their Aiken library and their MeshJS builders. They are used as is, not forked.
 - **[aiken-lang/stdlib](https://github.com/aiken-lang/stdlib)** v4.0.0 is the Aiken standard library, and **[aiken-lang/fuzz](https://github.com/aiken-lang/fuzz)** v3.0.0 drives the property tests. No validator imports the latter.
+- **[MeshJS](https://meshjs.dev)** (`@meshsdk/core` 2.0.1) builds, evaluates and signs the transactions, and **[Yaci DevKit](https://devkit.yaci.xyz)** runs the local devnet of the end-to-end tests.

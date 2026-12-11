@@ -39,9 +39,10 @@ just build-on-chain
 just test-on-chain
 ```
 
-- `validators/pull_permissions.ak` and `validators/owner_deposit.ak` are the OneSign validators. `validators/giftcard.ak` is the scaffold's example.
+- `validators/pull_permissions.ak` and `validators/owner_deposit.ak` are the OneSign validators, and the only ones in the blueprint.
 - `lib/onesign/` holds the permission types and the rules that need no transaction.
 - Tests live next to the code, in `*.test.ak` files. To run one module, from `on-chain/`: `aiken check -m "onesign/logic"`.
+- `lib/onesign/encoding.test.ak` pins the CBOR of the data both sides exchange. The off-chain encoders are tested against the same bytes (`off-chain/src/codec.test.ts`): change a layout, and update both.
 
 The specification is [design.md](design.md).
 
@@ -54,23 +55,59 @@ just build-off-chain
 just test-off-chain
 ```
 
-## contracts-library (beta)
+Every operation is a function that builds an **unsigned** transaction from data: the payer's address and UTxOs, the parameters, and the account's state as read from the chain. Signing and submitting are a separate step, so the same builders serve a Node process with a mnemonic and a browser with a CIP-30 wallet. [design.md, section 12](design.md#12-off-chain-implementation) lists the functions.
 
-The gift card is gated by a **Settings** instance from IOG's [contracts-library](https://github.com/input-output-hk/contracts-library): while its `pause_protocol` flag is `true`, no gift card can be redeemed. The Settings validator ships precompiled in `@contracts-library/meshjs`, so it isn't in `blueprint/plutus.json`. Drive it from the off-chain component, launching Settings before creating any gift card:
+| File (under `off-chain/src/`) | Contents |
+|---|---|
+| `account.ts` | `instantiate`: an account's scripts, hashes and addresses from its parameters |
+| `codec.ts` | Encoders and decoders of the permissions, the redeemers and the datums |
+| `time.ts` | Periods, and the validity range of a charge (`pullWindow`) |
+| `state.ts` | Reading an account: balance, members, permissions, next period to charge |
+| `tx/` | The builders: `account.ts` (create), `owner.ts` (deposit, add, revoke, pay), `members.ts` (propose, apply), `pull.ts` (charge), `tusdm.ts` (the test token) |
+| `sign.ts` | Signing and submitting an unsigned transaction |
+| `node.ts`, `cli.ts` | Node only: environment, provider, mnemonic wallets, and the development CLI |
+| `testing/` | Test support: fixtures, an in-memory chain, devnet helpers |
+
+The unit tests need no network. `flow.test.ts` builds a whole account flow in memory and still runs every script, so most mistakes show up in a second or two:
 
 ```bash
-just -f off-chain/Justfile settings-init          # launch Settings (unpaused); saves settings.json
-just -f off-chain/Justfile create <name> <lovelace>
-just -f off-chain/Justfile pause                  # redeeming now fails
-just -f off-chain/Justfile unpause
-just -f off-chain/Justfile redeem <create-tx-hash>
+cd off-chain && npx vitest run src/flow.test.ts
 ```
 
-The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions.
+The tests named `*.integration.test.ts` need a devnet and skip without one.
+
+### Try it on a local devnet
+
+In one terminal, start a devnet that stays up (it writes its address into `.env`):
+
+```bash
+just -f devnet/Justfile dev
+```
+
+In another, copy `off-chain/.env.example` to `off-chain/.env`, give it four throwaway mnemonics, and from `off-chain/`:
+
+```bash
+just account-create 0 20000       # no apply delay, 20-second minimum period
+just mint-tusdm 500               # the team mints test tokens for the user
+just deposit 100                  # 100 tUSDM, plus the ADA a full list needs
+just subscribe b 20 20000         # 20 tUSDM every 20 seconds to merchant B
+just pull b                       # merchant B charges; the user signs nothing
+just pull b                       # refused: the period was already charged
+just revoke b                     # from here on, merchant B's charges fail
+just status
+```
+
+Wallets without funds are topped up from the devnet's faucet. `just --list` describes every recipe.
+
+## contracts-library (beta)
+
+A user's account is a **Smart Wallet** from IOG's [contracts-library](https://github.com/input-output-hk/contracts-library), with a **Settings** instance of the same library as its M-of-N floor. Both validators ship precompiled in `@contracts-library/meshjs`, so they are not in `blueprint/plutus.json`; `pull_permissions` and `owner_deposit` plug into the wallet as its delegated spender and depositor. The off-chain builders use the library's own transaction parts wherever it has one (launch, mint, deposit, propose, apply, owner spend).
+
+The library is pre-release and not audited: its behavior and script hashes may change between v0.x versions. Keep `input-output-hk/contracts-library-aiken` (in `on-chain/aiken.toml`) and `@contracts-library/meshjs` (in `off-chain/package.json`) pinned to the same version.
 
 ## Devnet: Yaci DevKit
 
-The `devnet/` directory runs a local throwaway chain via Yaci DevKit. `just test-integration` spins it up, runs an integration smoke test, and tears it down; `just -f devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `.env`).
+The `devnet/` directory runs a local throwaway chain via Yaci DevKit. `just test-integration` spins it up, runs a smoke test and then the off-chain end-to-end tests against it, and tears it down; `just -f devnet/Justfile dev` starts a persistent devnet that off-chain components connect to automatically (via `.env`).
 
 ```bash
 just test-integration
@@ -78,9 +115,9 @@ just test-integration
 
 ## Network
 
-The active network is controlled by a single variable — `CARDANO_NETWORK` in [`.env`](../.env) — which every component reads at runtime. This project is generated for **preview**:
+The active network is controlled by a single variable — `CARDANO_NETWORK` in [`.env`](../.env) — which every component reads at runtime. This project targets **preprod**:
 
 ```bash
-CARDANO_NETWORK=preview
+CARDANO_NETWORK=preprod
 ```
 To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`) — set it alongside `CARDANO_NETWORK` in `.env`.
