@@ -15,3 +15,6 @@ coverage/
 
 # OS / editor
 .DS_Store
+
+# What the browser test on preprod keeps between runs (public chain data)
+e2e/.state/
