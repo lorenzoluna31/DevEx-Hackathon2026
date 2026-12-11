@@ -8,7 +8,6 @@ import {
   toUtxo,
   type TxBuilder,
   type Utxo,
-  type UtxoInput,
   utxosAfter,
 } from "@meshsdk/core";
 import {

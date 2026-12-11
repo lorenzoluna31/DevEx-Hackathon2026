@@ -11,22 +11,22 @@ import {
 } from "@meshsdk/core";
 
 import type { AccountParams } from "./account.js";
+import { demeterUrl, type Network, NETWORK_IDS } from "./network.js";
 import { signAndSubmit } from "./sign.js";
-import { chainTime } from "./state.js";
 import type { Payer, UnsignedTx } from "./tx/common.js";
+import { waitForTx } from "./wait.js";
 
 // Node-only helpers: reading configuration from the environment, wiring up a
 // provider, a transaction builder and mnemonic wallets, and keeping the
 // account parameters in a file. Importing this in a browser bundle would pull
 // in `node:fs` (via dotenv); a frontend imports the package root, builds its
 // own `TxBuilder` and signs with the user's CIP-30 wallet.
-
-const NETWORK_IDS = { preview: 0, preprod: 0, mainnet: 1 } as const;
-export type Network = keyof typeof NETWORK_IDS;
-
-/** Demeter's Blockfrost-compatible API, authenticated by the key in the hostname. */
-export const demeterUrl = (network: Network, apiKey: string) =>
-  `https://${apiKey}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`;
+//
+// What a browser needs too lives in modules without Node, and is passed on
+// from here so that the CLI and the tests keep one place to import from: the
+// address of the provider (./network.ts) and the waits (./wait.ts).
+export { demeterUrl, type Network } from "./network.js";
+export { waitForTx, waitUntil } from "./wait.js";
 
 // How this project reaches the chain. The choice is driven entirely by the
 // shared ../.env, which is the cardano-init interface contract's connection
@@ -216,58 +216,6 @@ export async function createWallet(
  */
 export async function payerOf(builder: TxBuilder, wallet: MeshWallet): Promise<Payer> {
   return builder.readPayer(await wallet.getChangeAddress());
-}
-
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/**
- * Wait until a submitted tx is on chain (its outputs are queryable). Indexers
- * return 404 for a not-yet-included tx, so errors are retried. With `address`,
- * also wait until that address lists the tx's outputs: an indexer can serve a
- * tx before its address index catches up, and the next build would see a stale
- * wallet.
- */
-export async function waitForTx(
-  provider: ChainProvider,
-  txHash: string,
-  address?: string,
-  timeoutMs = 180_000,
-  pollMs = 1000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      if (
-        (await provider.fetchUTxOs(txHash)).length > 0 &&
-        (address === undefined ||
-          (await provider.fetchAddressUTxOs(address)).some((u) => u.input.txHash === txHash))
-      )
-        return;
-    } catch {
-      // not indexed yet
-    }
-    await wait(pollMs);
-  }
-  throw new Error(`tx ${txHash} was not confirmed in time`);
-}
-
-/**
- * Wait until the chain (its latest block) reaches `time` (POSIX ms), so a
- * validity range starting there is accepted.
- */
-export async function waitUntil(
-  provider: ChainProvider,
-  time: number,
-  timeoutMs = 600_000,
-  pollMs = 1000,
-): Promise<void> {
-  const ms = time - Date.now();
-  if (ms > 0) await wait(ms);
-  const deadline = Date.now() + timeoutMs;
-  while ((await chainTime(provider)) < time) {
-    if (Date.now() > deadline) throw new Error("the chain did not advance in time");
-    await wait(pollMs);
-  }
 }
 
 /**
