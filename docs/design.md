@@ -944,3 +944,10 @@ builders: `account-create`, `mint-tusdm`, `deposit`, `subscribe`, `pull`,
 (`MNEMONIC_USER`, `MNEMONIC_MERCHANT_B`, `MNEMONIC_MERCHANT_C` and
 `MNEMONIC_TEAM`, the key of the tUSDM policy), which is not committed, and
 keep the account's parameters in `off-chain/account.json`.
+
+Two more recipes look after those four wallets. `wallets` makes a test-only
+mnemonic for every role that has none, writes it to `off-chain/.env` once
+`git check-ignore` has confirmed that git ignores the file, and prints the
+address of each wallet, never a mnemonic. `balances` shows the ADA and the
+tUSDM each one holds on preprod, read through Demeter with the
+`DEMETER_API_KEY` of the same file.

@@ -29,6 +29,12 @@
 _install:
     @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
 
+# The CLI imports the blueprint as a generated module. This writes it (a
+# placeholder when the on-chain component has not been built), for the recipes
+# that must work on a fresh clone.
+_bundle:
+    @npm run --silent bundle-blueprint > /dev/null
+
 # Build the importable library into dist/ (JS + type declarations).
 build: _install
     @npm run --silent build
@@ -82,6 +88,22 @@ revoke merchant: _install
 # The user pays <tusdm> from the wallet to <address>.
 pay address tusdm: _install
     npx tsx src/cli.ts pay {{address}} {{tusdm}}
+
+# ------------------------------------------------------- the test wallets
+
+# Make the four test wallets the CLI signs with: a role without a mnemonic in
+# ./.env (MNEMONIC_USER, MNEMONIC_MERCHANT_B, MNEMONIC_MERCHANT_C,
+# MNEMONIC_TEAM) gets a new, test-only one, and the ones already there are
+# kept. Before writing, it checks that git ignores ./.env, and refuses
+# otherwise. Prints the preprod address of each wallet, to fund from the
+# faucet, and never a mnemonic.
+wallets: _install _bundle
+    @npx tsx src/cli.ts wallets
+
+# What each test wallet holds on preprod (ADA and tUSDM), read through Demeter
+# with the DEMETER_API_KEY of ./.env. Says so when the key is missing.
+balances: _install _bundle
+    @npx tsx src/cli.ts balances
 
 clean:
     @rm -rf node_modules dist

@@ -1,4 +1,4 @@
-import type { MeshWallet, TxBuilder } from "@meshsdk/core";
+import { BlockfrostProvider, type MeshWallet, type TxBuilder } from "@meshsdk/core";
 
 import {
   type AccountInstance,
@@ -35,6 +35,7 @@ import {
   type ChainProvider,
   connect,
   createWallet,
+  demeterUrl,
   loadAccount,
   loadEnv,
   mnemonicOf,
@@ -46,6 +47,7 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
+import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
 
 // The development CLI: one command per operation of an account, signed with
 // the mnemonics of off-chain/.env. It is a thin layer: every command reads the
@@ -61,6 +63,8 @@ import {
 //   npx tsx src/cli.ts pull <b|c>
 //   npx tsx src/cli.ts revoke <b|c>
 //   npx tsx src/cli.ts pay <address> <tusdm>
+//   npx tsx src/cli.ts wallets                  # make the test wallets, show their addresses
+//   npx tsx src/cli.ts balances                 # what they hold on preprod
 
 type Session = {
   env: OneSignEnv;
@@ -535,6 +539,82 @@ async function pay(args: string[]): Promise<void> {
   ]);
 }
 
+// ------------------------------------------------------- the test wallets
+
+/** The secrets file of the CLI, from the directory the recipes run in. */
+const SECRETS_FILE = ".env";
+
+/**
+ * Make the test wallets and show where to fund them. A role without a
+ * mnemonic in the secrets file gets a new one; the addresses are printed, the
+ * mnemonics never are.
+ */
+async function wallets(): Promise<void> {
+  const generated = ensureMnemonics(SECRETS_FILE);
+  const all = await testWallets(SECRETS_FILE);
+  console.log(
+    generated.length === 0
+      ? `Every role already has a mnemonic in off-chain/${SECRETS_FILE}: nothing was written.`
+      : `New test mnemonics written to off-chain/${SECRETS_FILE} (ignored by git) for: ` +
+          `${generated.join(", ")}.`,
+  );
+  console.log("");
+  console.log("Addresses on preprod:");
+  for (const wallet of all) {
+    console.log(`  ${wallet.role.padEnd(10)} ${wallet.variable.padEnd(20)} ${wallet.address}`);
+  }
+  console.log("");
+  console.log("These are throwaway wallets, for the devnet and preprod only. Fund each");
+  console.log("address with test ADA from the preprod faucet, then:  just balances");
+}
+
+/** What each test wallet holds on preprod, read through Demeter. */
+async function balances(): Promise<void> {
+  // The key comes from the secrets file; the shared ../.env has no secrets.
+  loadEnv();
+  const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
+  if (apiKey === "") {
+    throw new Error(
+      `DEMETER_API_KEY is not set. Put a Demeter key for preprod in off-chain/${SECRETS_FILE} ` +
+        "(see .env.example; https://demeter.run) and run this again.",
+    );
+  }
+  const all = await testWallets(SECRETS_FILE);
+  const missing = ROLES.filter((role) => !all.some((wallet) => wallet.role === role));
+  if (missing.length > 0) {
+    throw new Error(
+      `No mnemonic for ${missing.join(", ")} in off-chain/${SECRETS_FILE}. ` +
+        "Make the test wallets first:  just wallets",
+    );
+  }
+  const provider = new BlockfrostProvider(demeterUrl("preprod", apiKey));
+  // The provider reads an address it cannot reach as an empty one, so the
+  // connection is tried first: a wrong key must not show up as four zeros.
+  let tip: { height?: number; time?: number };
+  try {
+    tip = await provider.get("blocks/latest");
+  } catch (cause) {
+    throw new Error(
+      "Preprod could not be read through Demeter with this DEMETER_API_KEY. " +
+        "Check that it is a key for preprod, and the connection.",
+      { cause },
+    );
+  }
+  const held = await balancesOf(provider, all);
+  console.log(
+    `Balances on preprod, at block ${tip.height} (${formatTime(Number(tip.time) * 1000)}):`,
+  );
+  for (const wallet of held) {
+    console.log(
+      `  ${wallet.role.padEnd(10)} ${formatAda(wallet.lovelace).padStart(18)}  ` +
+        `${formatTusdm(wallet.tusdm).padStart(10)} tUSDM  ${String(wallet.utxos).padStart(3)} UTxO(s)  ` +
+        wallet.address,
+    );
+  }
+  const unfunded = held.filter((wallet) => wallet.lovelace === 0n).map((wallet) => wallet.role);
+  if (unfunded.length > 0) console.log(`Without funds yet: ${unfunded.join(", ")}.`);
+}
+
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   switch (command) {
@@ -555,10 +635,14 @@ async function main(): Promise<void> {
       return revoke(args);
     case "pay":
       return pay(args);
+    case "wallets":
+      return wallets();
+    case "balances":
+      return balances();
     default:
       throw new Error(
         `Unknown command "${command}". Use: status | account-create | mint-tusdm | ` +
-          "deposit | subscribe | pull | revoke | pay",
+          "deposit | subscribe | pull | revoke | pay | wallets | balances",
       );
   }
 }

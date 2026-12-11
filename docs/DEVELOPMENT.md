@@ -66,6 +66,7 @@ Every operation is a function that builds an **unsigned** transaction from data:
 | `tx/` | The builders: `account.ts` (create), `owner.ts` (deposit, add, revoke, pay), `members.ts` (propose, apply), `pull.ts` (charge), `tusdm.ts` (the test token) |
 | `sign.ts` | Signing and submitting an unsigned transaction |
 | `node.ts`, `cli.ts` | Node only: environment, provider, mnemonic wallets, and the development CLI |
+| `wallets.ts` | Node only: the test wallets of the CLI, their mnemonics in `off-chain/.env` and their balances |
 | `testing/` | Test support: fixtures, an in-memory chain, devnet helpers |
 
 The unit tests need no network. `flow.test.ts` builds a whole account flow in memory and still runs every script, so most mistakes show up in a second or two:
@@ -88,9 +89,10 @@ In one terminal, start a devnet that stays up (it writes its address into `.env`
 just -f devnet/Justfile dev
 ```
 
-In another, copy `off-chain/.env.example` to `off-chain/.env`, give it four throwaway mnemonics, and from `off-chain/`:
+In another, from `off-chain/`:
 
 ```bash
+just wallets                      # four throwaway mnemonics, written to off-chain/.env
 just account-create 0 20000       # no apply delay, 20-second minimum period
 just mint-tusdm 500               # the team mints test tokens for the user
 just deposit 100                  # 100 tUSDM, plus the ADA a full list needs
@@ -102,6 +104,16 @@ just status
 ```
 
 Wallets without funds are topped up from the devnet's faucet. `just --list` describes every recipe.
+
+### Test wallets and preprod
+
+`just wallets` makes the four wallets the CLI signs with (the user, merchant B, merchant C and the team key of the tUSDM policy). A role without a mnemonic in `off-chain/.env` gets a new one; the ones that are there are kept. The file is ignored by git, and the recipe checks that with `git check-ignore` before it writes: it prints the address of each wallet and never a mnemonic. The addresses are the same on preprod and on a devnet.
+
+On preprod there is no faucet to call: fund each address from the [Cardano testnet faucet](https://docs.cardano.org/cardano-testnets/tools/faucet), put a [Demeter](https://demeter.run) key for preprod in `off-chain/.env` as `DEMETER_API_KEY`, and check what arrived:
+
+```bash
+just balances                     # ADA and tUSDM of the four wallets, on preprod
+```
 
 ## contracts-library (beta)
 
