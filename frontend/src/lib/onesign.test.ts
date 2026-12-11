@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { hasBundledBlueprint } from "@off-chain/blueprint.js";
 import { decodeAccountState } from "@off-chain/state.js";
 
+import DEPLOYED from "../../../deployments/preprod.json";
+
 import { TUSDM } from "@/config/network";
 import {
   MERCHANT_B,
@@ -35,31 +37,8 @@ import {
 
 const MINUTE = 60_000;
 
-// The account deployed on preprod for the demo: public chain data, as
-// `deployments/preprod.json` records it.
-const DEPLOYED = {
-  network: "preprod",
-  parameters: {
-    owner: "f4495c36dc155afb17766c890734d72d5e946a1a7073a18e8410c6fd",
-    settingsSeed: {
-      txHash: "193583c5e013da0d255fca989f2693a1919cdf0e758cf10c60c0957464f79386",
-      outputIndex: 1,
-    },
-    applyDelayMs: 60000,
-    walletSeed: {
-      txHash: "21505ee5950ac92509327ec5cbd6396994946aeab0f854db01e8e6e663e23d34",
-      outputIndex: 1,
-    },
-    minPeriodMs: 60000,
-    maxPermissions: 3,
-  },
-  wallet: { address: "addr_test1wrk9tdq5zv2ykfyhpdekmfv8z5h2szug8crmmhxke8xyr0sprkl55" },
-  tusdm: {
-    teamKeyHash: "0741151db3c50c02ed3f228319c34724510e47683868b52d0ef1a51c",
-    policyId: "daaa0a6cd66f8284863bb404e5a07599dc08b6df85a8cdf441f6c246",
-    assetName: "745553444d",
-  },
-};
+// `DEPLOYED` is the record of the account deployed on preprod for the demo,
+// as the repository keeps it: the file a person pastes into the app.
 
 const problemOf = (text: string) => {
   try {
@@ -199,13 +178,6 @@ describe("tokenOf", () => {
     });
     const unnamed = `${"ab".repeat(28)}00ff`;
     expect(tokenOf(unnamed)).toEqual({ unit: unnamed, symbol: "abababab…00ff", decimals: 0 });
-  });
-});
-
-describe("the demo's configuration", () => {
-  it("derives the tUSDM policy that is deployed on preprod from the team's key", () => {
-    expect(TUSDM.policyId).toBe(DEPLOYED.tusdm.policyId);
-    expect(TUSDM.assetName).toBe(DEPLOYED.tusdm.assetName);
   });
 });
 

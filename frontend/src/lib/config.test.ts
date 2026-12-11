@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import DEPLOYED from "../../../deployments/preprod.json";
+
 import { ATTACK_IDS, ATTACKS, CHEATS } from "@/config/attacks";
-import { explorerAddressUrl, explorerTxUrl } from "@/config/network";
+import { explorerAddressUrl, explorerTxUrl, TUSDM, TUSDM_TEAM_KEY_HASH } from "@/config/network";
 import { planById, planOfMerchant, PLANS } from "@/config/plans";
 import { en } from "@/i18n/en";
 import { es } from "@/i18n/es";
@@ -31,6 +33,30 @@ describe("the demo's plans", () => {
 
   it("uses generic names: no real company is named", () => {
     expect(PLANS.map((plan) => plan.name)).toEqual(["Demo API Pro", "Demo Analytics"]);
+  });
+
+  it("offers the terms the demo account on preprod agreed to", () => {
+    // Each permission the deployment record lists for a merchant of the demo
+    // is that merchant's plan: same payee, same amount, same period, in tUSDM.
+    const recorded = DEPLOYED.permissions.filter(
+      (permission) => planOfMerchant(permission.puller) !== undefined,
+    );
+    expect(recorded.length).toBeGreaterThan(0);
+    for (const permission of recorded) {
+      const plan = planOfMerchant(permission.puller)!;
+      expect(permission.payee, plan.name).toBe(plan.payee);
+      expect(BigInt(permission.amount), plan.name).toBe(plan.amount);
+      expect(permission.periodMs, plan.name).toBe(plan.periodMs);
+      expect(permission.asset.policyId, plan.name).toBe(TUSDM.policyId);
+    }
+  });
+});
+
+describe("the test token", () => {
+  it("is the tUSDM of the deployment record: the same team key, the same policy", () => {
+    expect(TUSDM_TEAM_KEY_HASH).toBe(DEPLOYED.tusdm.teamKeyHash);
+    expect(TUSDM.policyId).toBe(DEPLOYED.tusdm.policyId);
+    expect(TUSDM.assetName).toBe(DEPLOYED.tusdm.assetName);
   });
 });
 
