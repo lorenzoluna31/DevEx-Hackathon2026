@@ -1,0 +1,26 @@
+# Frontend component (Vite + React + Tailwind): the OneSign web app
+# Part of devx-hackathon2026
+#
+# It imports the off-chain library as source (../off-chain/src) and reads the
+# on-chain blueprint from ../blueprint/plutus.json. Without a blueprint it
+# builds all the same, and the app says that the validators are missing. The
+# provider key is read from ./.env (see .env.example).
+
+# Install dependencies only when needed: node_modules is missing, or
+# package.json changed since the last install.
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Type-check, then build the static site into dist/.
+build: _install
+    @npm run --silent build
+
+test: _install
+    @npm run --silent test
+
+# The development server, with the /playground page: http://localhost:5173
+dev: _install
+    npm run dev
+
+clean:
+    @rm -rf node_modules dist

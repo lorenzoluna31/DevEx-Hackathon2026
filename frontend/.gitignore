@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secrets: the provider API key lives in .env, never in git.
+# .env.example carries the names only.
+.env
+.env.*
+!.env.example
+
+# Vite and Vitest caches
+.vite/
+coverage/
+
+# OS / editor
+.DS_Store
