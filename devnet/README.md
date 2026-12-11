@@ -24,10 +24,16 @@ wait until the chain is advancing and the faucet can fund an address → run
 always tear down). `just dev` is only for interactive work where you want a
 devnet to stay up.
 
-The off-chain suite holds the end-to-end test of OneSign
-(`../off-chain/src/happy-path.integration.test.ts`): it creates an account,
-deposits the test token, subscribes to a merchant, charges two periods, revokes
-and pays a third party, with throwaway wallets funded by the faucet.
+The off-chain suite holds the end-to-end tests of OneSign, in
+`../off-chain/src/`, all with throwaway wallets funded by the faucet:
+
+- `happy-path.integration.test.ts` creates an account, deposits the test
+  token, subscribes to a merchant, charges two periods, revokes and pays a
+  third party.
+- `attacks.integration.test.ts` submits the battery of attacks of
+  [`../docs/security.md`](../docs/security.md) and checks that the node
+  refuses each one.
+- `limitations.integration.test.ts` shows the two known limitations.
 
 ## How off-chain connects to it
 

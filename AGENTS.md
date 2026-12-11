@@ -33,6 +33,8 @@ devx-hackathon2026/
 ├── devnet/                     # Yaci DevKit — local throwaway chain
 ├── frontend/                   # Vite + React — the web app (wallet, merchant and security views)
 ├── blueprint/                  # CIP-57 Plutus blueprint (plutus.json lands here after on-chain build)
+├── deployments/                # The account deployed on preprod (preprod.json)
+├── docs/                       # design.md (the specification), security.md, DEVELOPMENT.md
 ├── spec/                       # Protocol specification (plain Markdown, not executed)
 └── README.md
 ```
@@ -46,6 +48,7 @@ just build    # Build all components (on-chain / protocol first, so the blueprin
 just test     # Build the blueprint, then run each component's tests in role order
 just clean    # Remove build artifacts (and blueprint/plutus.json)
 just frontend # Start the web app's development server at http://localhost:5173
+just verify-deployment # Check deployments/preprod.json against the validators built from source (no network)
 ```
 `build`, `test`, and `clean` are the only **aggregated** targets — they terminate and compose. Long-running or interactive modes live per component and are **not** aggregated. Discover and run them directly:
 
@@ -54,7 +57,7 @@ just -f <dir>/Justfile --list     # see a component's targets
 just -f <dir>/Justfile dev        # run its dev/watch/devnet mode (only where it exists)
 ```
 
-`just -f devnet/Justfile dev` starts a persistent local devnet and writes its connection details into `.env`; off-chain/consumer components then pick it up automatically. `just test-integration` spins the devnet up, runs a smoke test, and tears it down.
+`just -f devnet/Justfile dev` starts a persistent local devnet and writes its connection details into `.env`; off-chain/consumer components then pick it up automatically. `just test-integration` spins the devnet up, runs a smoke test and the off-chain end-to-end tests on it, and tears it down.
 
 ## Components
 

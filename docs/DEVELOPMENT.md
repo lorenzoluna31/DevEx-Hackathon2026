@@ -1,6 +1,6 @@
 # Development guide
 
-Technical notes from the `cardano-init` scaffold. For what OneSign is, see the [README](../README.md).
+How the repository is laid out, and how to build, test and run each component. For what OneSign is, see the [README](../README.md); the layout and the `just` recipes come from the `cardano-init` scaffold.
 
 ## Architecture
 
@@ -12,9 +12,10 @@ devx-hackathon2026/
 ├── off-chain/                  # MeshJS (TypeScript)
 ├── devnet/                     # Yaci DevKit (TypeScript)
 ├── frontend/                   # Vite + React (TypeScript): the web app
-├── blueprint/                  # CIP-57 Plutus blueprint (drop or build plutus.json here)
+├── blueprint/                  # CIP-57 Plutus blueprint (plutus.json lands here after a build)
 ├── deployments/                # What is deployed on a public network (preprod.json)
-├── spec/                       # Protocol specification (plain Markdown)
+├── docs/                       # design.md (the specification), security.md, this guide, screenshots
+├── spec/                       # Where the scaffold keeps specifications: it points at docs/design.md
 └── README.md
 ```
 
@@ -196,9 +197,10 @@ just test-integration
 
 ## Network
 
-The active network is controlled by a single variable — `CARDANO_NETWORK` in [`.env`](../.env) — which every component reads at runtime. This project targets **preprod**:
+The network the development CLI works on is set by one variable, `CARDANO_NETWORK` in the root [`.env`](../.env). This project targets **preprod**:
 
 ```bash
 CARDANO_NETWORK=preprod
 ```
-To target a different network, edit that one line to `preview`, `preprod`, or `mainnet` and re-run your component's `just` task. Public networks also require a [Demeter](https://demeter.run) API key for that network (`DEMETER_API_KEY`) — set it alongside `CARDANO_NETWORK` in `.env`.
+
+On a public network the CLI needs a [Demeter](https://demeter.run) API key for that network: `DEMETER_API_KEY`, in `off-chain/.env`, which git ignores. Never put a key in the root `.env`: it is committed. The web app and the deployed account are on preprod only, and mainnet is out of scope ([design.md, section 7](design.md#7-out-of-scope)).
