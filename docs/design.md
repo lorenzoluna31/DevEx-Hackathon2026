@@ -10,7 +10,9 @@ and sections 1–8 disagree, the deviation is the rule. Section 10 lists the
 known limitations. Section 11 records what was checked in the library and
 where.
 
-Status: deviations D1–D5 are approved. `pull_permissions` is being implemented.
+Status: `pull_permissions` and `owner_deposit` are implemented and unit-tested
+in `on-chain/` (section 3.6). The off-chain builders and the end-to-end tests
+on a devnet come next.
 
 ## 1. Security rationale
 
@@ -32,7 +34,8 @@ Each rule in this design exists to close one attack or problem.
 - **ContractsLibrary Smart Wallet (used as is, no fork).** The user's wallet.
   - `admin` = the user's key.
   - `spenders` = [`pull_permissions`].
-  - `depositors` = the user's signature (see [D1](#d1-deposits-gated-by-the-owners-signature)).
+  - `depositors` = [`owner_deposit`], which requires the user's signature
+    (see [D1](#d1-deposits-gated-by-the-owners-signature)).
 - **ContractsLibrary Settings (used as is).** The wallet's M-of-N floor.
   - `members` = [user, merchants…], threshold 1.
   - `propose_auth` and `apply_auth` = the user's key.
@@ -42,6 +45,10 @@ Each rule in this design exists to close one attack or problem.
 - **`pull_permissions` (our own validator, Aiken).** A withdraw-0 + publish
   script, delegated by the Smart Wallet. It keeps its state in the delegate's
   `Data`, using the `contracts_library/smart_wallet/withdrawal` helpers.
+- **`owner_deposit` (our own validator, Aiken).** A stateless withdraw-0 +
+  publish script, delegated by the Smart Wallet as its only depositor: a
+  `Deposit` needs the user's signature
+  (see [D1](#d1-deposits-gated-by-the-owners-signature)).
 - **tUSDM.** A test token minted by the team, for preprod and Yaci.
 
 ## 3. `pull_permissions`
@@ -77,6 +84,20 @@ Permission {
 }
 ```
 
+Periods are the half-open buckets
+`[start + p·period_ms, start + (p+1)·period_ms)`, for `p = 0, 1, 2…`, and
+`end` is the first instant at which the permission no longer holds.
+
+The state is stored as this script's `Data` in the `spenders` map of the wallet
+datum. As Plutus data:
+
+- The state is a list of permissions. The empty state is the empty **list**
+  (CBOR `80`), not an empty map.
+- A `Permission` is `Constr 0` with the eight fields in the order above.
+- `payee` is a Plutus `Address`; `asset` is the two-element list
+  `[policy, name]`.
+- `end` is `Constr 0 [time]` when present and `Constr 1 []` when absent.
+
 ### 3.3 Withdraw redeemers
 
 The redeemer type has four constructors, in this order:
@@ -97,7 +118,8 @@ therefore pay from the wallet with the library builder unchanged.
 
 1. `owner_vkh` did **not** sign.
 2. The `puller` of permission `index` is among the signers.
-3. There is exactly one wallet input (the one holding `wallet_nft`).
+3. There is exactly one wallet input (the one holding `wallet_nft`) and
+   exactly one wallet output.
 4. Validity range: `lower` and `upper` are finite, `lower ≥ start`, and both
    lie in the same period: `p = (lower − start) / period_ms` and
    `upper ≤ start + (p+1)·period_ms`. If there is an `end`, `upper ≤ end`.
@@ -117,7 +139,8 @@ therefore pay from the wallet with the library builder unchanged.
 3. The new state is the old one plus one permission appended at the end, which
    satisfies:
    - `amount > 0` and `period_ms ≥ min_period_ms`;
-   - `start ≥ lower − 10 min`;
+   - `start ≥ lower − 10 min`, where `lower` is the lower bound of the
+     validity range, which must be finite;
    - `end`, if present, `> start`;
    - `last_period = -1`;
    - the asset is neither `wallet_nft` nor ADA;
@@ -129,7 +152,8 @@ therefore pay from the wallet with the library builder unchanged.
 
 1. `owner_vkh` signed.
 2. The wallet continuation holds the same value as the input.
-3. The new state is the old one without permission `index`.
+3. The new state is the old one without permission `index`, which must
+   exist.
 
 **`OwnerSpend`: the user uses the wallet normally.**
 
@@ -139,10 +163,15 @@ therefore pay from the wallet with the library builder unchanged.
 
 ### 3.4 Publish
 
-- **Registration:** the initial state is the empty list.
+- **Registration:** the initial state is the empty list. It is read from the
+  wallet output of the registering transaction, which must list the script in
+  `spenders`.
 - **Deregistration:** only if the Settings, read as a reference input, has
   `members == [owner]` and no pending change. (See
-  [D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet).)
+  [D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet).) The
+  library's reference scripts also accept a deregistration that the same
+  transaction undoes with a new registration; this script does not.
+- **Any other certificate** (a delegation, for example) is rejected.
 
 ### 3.5 Invariants (each one is a test)
 
@@ -156,6 +185,45 @@ therefore pay from the wallet with the library builder unchanged.
 5. After `Revoke`, the revoked `puller` cannot charge anything.
 6. Adding or revoking a permission moves no funds.
 7. The script cannot be deregistered while merchants are in `members`.
+
+The tests that hold each invariant, all in
+`on-chain/validators/pull_permissions.test.ak`:
+
+| # | Tests |
+|---|---|
+| 1 | `pull_rejects_more_than_the_amount`, `pull_rejects_a_second_charge_in_the_same_period`, `pull_rejects_a_period_before_the_last_one_charged`, `pull_after_missed_periods_charges_a_single_amount`, `prop_pull_accepts_the_amount_and_no_other_quantity`, `prop_pull_rejects_any_period_not_after_the_last_charged` |
+| 2 | `pull_rejects_a_range_across_two_periods`, `pull_rejects_a_range_without_a_lower_bound`, `pull_rejects_a_range_without_an_upper_bound`, `pull_rejects_a_range_that_begins_before_start`, `pull_rejects_a_range_that_passes_end`, `pull_rejects_an_inclusive_upper_bound_on_the_period_end`, `pull_rejects_an_inclusive_upper_bound_on_end`, `prop_pull_accepts_any_range_inside_the_current_period` |
+| 3 | `pull_rejects_a_continuation_that_loses_lovelace`, `pull_rejects_a_continuation_that_loses_another_token`, `pull_rejects_a_payment_below_the_amount`, `pull_rejects_a_payment_to_another_address`, `pull_rejects_a_payment_without_a_datum`, `pull_rejects_a_payment_tagged_with_another_wallet`, `pull_rejects_two_wallet_inputs`, `pull_rejects_two_wallet_outputs` |
+| 4 | `pull_rejects_raising_the_amount_of_the_permission`, `pull_rejects_redirecting_the_payee_of_the_permission`, `pull_rejects_dropping_the_permission_of_another_merchant`, `pull_rejects_leaving_the_state_as_it_was`, `pull_rejects_a_signer_who_is_not_the_puller`, `pull_rejects_a_member_charging_the_permission_of_another`, `add_permission_rejects_a_missing_owner_signature`, `revoke_rejects_a_missing_owner_signature`, `owner_spend_rejects_a_missing_owner_signature` |
+| 5 | `revoke_removes_the_permission`, `pull_rejects_a_puller_whose_permission_was_revoked` |
+| 6 | `add_permission_rejects_moving_value`, `revoke_rejects_moving_value` |
+| 7 | `deregister_rejects_a_merchant_still_in_members`, `deregister_rejects_members_without_the_owner`, `deregister_rejects_a_pending_settings_change`, `deregister_rejects_a_wallet_that_keeps_the_script`, `deregister_rejects_a_transaction_that_does_not_spend_the_wallet` |
+
+### 3.6 Implementation
+
+| File (under `on-chain/`) | Contents |
+|---|---|
+| `lib/onesign/types.ak` | `Permission` and the withdraw redeemer, `WithdrawRedeemer` |
+| `lib/onesign/logic.ak` | The rules that need no transaction: the period a charge falls in, the validity of a new permission, and the state and value that must follow each action |
+| `lib/onesign/logic.test.ak` | Unit and property tests of those rules |
+| `validators/pull_permissions.ak` | The validator: it reads the transaction and applies the rules |
+| `validators/pull_permissions.test.ak` | Tests on synthetic transactions: one case per test, each rejection differing from an accepted transaction in one detail |
+| `validators/owner_deposit.ak`, `validators/owner_deposit.test.ak` | The depositor of [D1](#d1-deposits-gated-by-the-owners-signature) and its tests |
+
+The tests run with `just test-on-chain` (`aiken check`). The transactions that
+must pass are also run through the Smart Wallet's own `Spend` and `Deposit`
+checks, taken from the library (**[A]** `smart_wallet/checks.ak`), so that the
+accepted cases are spends the wallet itself would allow. They do not run the
+compiled wallet validator or a ledger: that is the job of the end-to-end tests.
+
+Compiled sizes (`aiken build`, traces removed), to weigh against the 16,384-byte
+transaction limit and the 5,926 bytes of the wallet script
+([Q9](#q9-compiled-size-of-smart_wallet)):
+
+| Script | Unparameterised | With sample parameters |
+|---|---|---|
+| `pull_permissions` | 4,912 bytes | 5,057 bytes |
+| `owner_deposit` | 1,689 bytes | 1,774 bytes |
 
 ## 4. Transactions
 
@@ -223,6 +291,10 @@ therefore pay from the wallet with the library builder unchanged.
   used unmodified.
 - The project scaffold (Justfiles, devnet scripts, the gift-card example) was
   generated by [cardano-init](https://github.com/input-output-hk/cardano-init).
+- The on-chain code builds on the Aiken standard library
+  ([`aiken-lang/stdlib`](https://github.com/aiken-lang/stdlib) v4.0.0). The
+  property tests use [`aiken-lang/fuzz`](https://github.com/aiken-lang/fuzz)
+  v3.0.0, which no validator imports.
 
 ## 9. Deviations
 
@@ -234,8 +306,8 @@ now the rule. Source references are explained in
 
 ### D1. Deposits gated by the owner's signature
 
-- **Status.** Approved. `owner_deposit` is built after `pull_permissions` and
-  its tests pass.
+- **Status.** Approved and implemented in
+  `on-chain/validators/owner_deposit.ak`.
 - **Original rule.** `depositors` = the user's signature (section 2; attack 6
   in section 1).
 - **Library.** `depositors` is not a credential. It is a map of withdraw-0
@@ -369,6 +441,24 @@ stops the transaction.
 The dApp never lists `pull_permissions` in `depositors`, and it never builds
 the removal while `members ≠ [owner]`: it first proposes and applies
 `members = [owner]`.
+
+### L2. A credential registered ahead of the wallet blocks its creation
+
+The wallet's mint must register each delegated script itself (**[A]**
+`smart_wallet/mint.ak:77-78`). The library notes that the older registration
+certificate, the one without a deposit field, needs no approval from the
+script (**[A]** `withdraw_zero.ak:5-8`). Where the ledger still accepts that
+certificate, anyone who learns a script hash before the wallet exists can
+register that credential first, at the cost of the stake deposit, and the mint
+transaction is then rejected. This has not been tried on Yaci or preprod.
+
+The library's reference scripts recover by deregistering and registering again
+in the mint transaction. `pull_permissions` cannot: it accepts a
+deregistration only while leaving a wallet
+([D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet)). The way out
+is to mint from another seed UTxO, which changes the wallet hash and with it
+the hash of both delegates. No funds are at risk: the wallet does not exist
+yet.
 
 ## 11. Library verification (ContractsLibrary v0.2.0)
 
