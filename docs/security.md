@@ -50,6 +50,18 @@ The battery was also turned against a weakened contract once, on 11 December
 2026: with the tag check of rule 8 removed from `pull_permissions`, the node
 accepted attacks 4a and 8, and the battery failed on both.
 
+**Three of the attacks can be sent by anyone, from a browser, against
+preprod.** The security view of the web app has a button for attacks 1, 2 and
+3: with a merchant's wallet connected, each builds the attack as the battery
+does (the charge of `pullParts` with one thing changed, built without running
+its scripts), has the wallet sign it, and submits it. On 11 December 2026
+merchant B sent the three against the demo account of
+[the README](../README.md#deployed-on-preprod), right after charging it: the
+preprod node refused each with `ValidationTagMismatch` and the hash of that
+account's `pull_permissions`, and the wallet held 60 tUSDM before and after.
+[design.md, section 13.4](design.md#134-try-to-cheat) says how they are built
+and read, and [section 13.6](design.md#136-tests) records the run.
+
 ## The attacks
 
 "Invariant" is the numbered list of

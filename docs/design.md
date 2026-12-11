@@ -9,7 +9,8 @@ v0.2.0 forces a change. Every deviation there is approved: where a deviation
 and sections 1–8 disagree, the deviation is the rule. Section 10 lists the
 known limitations. Section 11 records what was checked in the library and
 where. Section 12 describes the off-chain code as built, with what its
-transactions cost, and the account deployed on preprod.
+transactions cost, and the account deployed on preprod. Section 13 describes
+the web frontend, which sends those transactions from a browser.
 
 Status: `pull_permissions` and `owner_deposit` are implemented and unit-tested
 in `on-chain/` (section 3.6). The off-chain builders are implemented in
@@ -18,7 +19,10 @@ the compiled Smart Wallet and Settings (section 12). So does the battery of
 attacks, each one submitted to the node and refused: [security.md](security.md)
 lists them. One account is deployed on preprod, recorded in
 `deployments/preprod.json` and checked against the source by
-`just verify-deployment` (section 12.7). The frontend comes next.
+`just verify-deployment` (section 12.7). The web frontend reads an account
+from preprod and sends every transaction of it from a browser, signed by the
+person's CIP-30 wallet; its whole flow ran in a browser against preprod, with
+real transactions, on 11 December 2026 (section 13).
 
 ## 1. Security rationale
 
@@ -327,9 +331,11 @@ transaction limit and the 5,926 bytes of the wallet script
 
 Points where ContractsLibrary v0.2.0 does not allow the rule as written above.
 Each entry gives the original rule, what the library does, and the change that
-was proposed. All five were approved on 10 December 2026, so each proposal is
+was proposed. D1 to D5 were approved on 10 December 2026, so each proposal is
 now the rule. Source references are explained in
-[section 11](#11-library-verification-contractslibrary-v020).
+[section 11](#11-library-verification-contractslibrary-v020). D6 is of
+another kind: it is where the demo as built differs from section 5, and the
+library has no part in it.
 
 ### D1. Deposits gated by the owner's signature
 
@@ -450,6 +456,27 @@ now the rule. Source references are explained in
 - **Proposal.** Do the same: `upper < period_end` when
   `upper_bound.is_inclusive`, `upper ≤ period_end` otherwise. The same applies
   to `upper ≤ end`.
+
+### D6. Three of the demo's attacks are sent from the browser
+
+- **Status.** As built on 11 December 2026. The three were chosen when the
+  frontend was planned; nothing on chain depends on it.
+- **Original rule.** Step 4 of the demo (section 5) shows seven attacks
+  rejected on screen.
+- **What was built.** The security view of the web app sends three of them
+  to preprod from the merchant's own wallet: a second charge in a period, a
+  charge of more than the amount, and a charge to another address
+  ([section 13.4](#134-try-to-cheat)). The other four are shown as cards,
+  with the rest of the battery, and are not sent from the browser.
+- **Why.** Each of the three is the honest charge with one thing changed, so
+  one wallet and one click send it. The others need more than a browser with
+  one wallet has at hand: a fee taken from the wallet's ADA is a continuation
+  written by hand, a batch of two wallets needs a second account and
+  reference scripts published beforehand, a charge by C needs a second
+  merchant's wallet in the same session, and a clock set back is refused by
+  the ledger before any script runs. All seven, and eight more, are submitted
+  to a node and refused in the battery of
+  [security.md](security.md), which the cards list one by one.
 
 ## 10. Known limitations
 
@@ -749,7 +776,8 @@ These do not change any rule, but the off-chain code has to respect them.
 
 The off-chain code is a TypeScript library, `off-chain/src/`, built on MeshJS 2
 and on the library's own MeshJS parts. A development CLI and the tests sit on
-top of it; the frontend will use the same functions from a browser.
+top of it; the frontend uses the same functions from a browser
+([section 13](#13-web-frontend)).
 
 ### 12.1 Shape of the API
 
@@ -978,6 +1006,11 @@ funds the others.
 `record-deployment` and `verify-deployment` write and check the record of an
 account on a public network ([section 12.7](#127-deployment-on-preprod)).
 
+Every recipe that submits waits until its transaction is in a block and
+indexed, for five minutes at most (`wait.ts`, which the frontend waits with
+too). It was three minutes until a gap of 2 min 22 s between two blocks was
+seen on preprod.
+
 ### 12.7 Deployment on preprod
 
 One account is deployed on preprod, for the demo of
@@ -985,7 +1018,9 @@ One account is deployed on preprod, for the demo of
 It was made on 11 December 2026 with the development CLI, signing with the
 four test wallets, and left where step 3 of the demo ends: merchant B has
 charged period 0 of its plan and the wallet holds 80 tUSDM. Nothing was
-revoked, and merchant C has no permission yet.
+revoked, and merchant C has no permission yet. Later that day merchant B
+charged it once more, period 36, from the web app
+([section 13.6](#136-tests)): it holds 60 tUSDM since.
 
 | Parameter | Value |
 |---|---|
@@ -1059,3 +1094,253 @@ open at :00, :05, :10 and so on, which is also easier to follow in a live
 demo. The charge of period 0 was in a block at 03:10:16. A dApp should do the
 same and start a plan when the merchant can first charge it, not when the
 user signs.
+
+## 13. Web frontend
+
+`frontend/` is the browser side of OneSign: a Vite and React app with three
+views, "My wallet", "Merchant" and "Security". It adds no rule of its own. It
+reads an account with `fetchAccountState`, asks `pullWindow` what can be
+charged, builds every transaction with the builders of
+[section 12.1](#121-shape-of-the-api), has the person's CIP-30 wallet sign it,
+and submits it through its provider. It imports those functions as source
+(`off-chain/src`, through the `@off-chain` alias of its Vite and TypeScript
+configuration), so the app and the CLI cannot disagree about a transaction.
+`just frontend` starts it from a fresh clone.
+
+### 13.1 What it reads
+
+- **The chain,** through a Blockfrost-compatible provider (Demeter or
+  Blockfrost), whose key is in `frontend/.env`. Vite puts that key in the
+  bundle, so it has to be a key of a test network.
+- **An account** is known by its six parameters
+  ([section 12.2](#122-the-account)). A browser that has kept none starts
+  with the demo account of `deployments/preprod.json`
+  ([section 12.7](#127-deployment-on-preprod)): its scripts are derived again
+  from the recorded parameters and this build's validators, and a record
+  whose wallet address is another one is refused. Accounts made or pasted in
+  the app are kept in the browser's local storage. No key is.
+- **Nothing is shown ahead of the chain.** An account is read again every 20
+  seconds, and as soon as a transaction of the page is confirmed. Between
+  sending a transaction and seeing it in a block the page says "Confirming…"
+  with the hash, and the balances stay as they were.
+- **The chart** of the wallet view shows the periods of a permission from its
+  `start` to now, 24 at most, and beyond that the latest ones, always with the
+  last period that was charged. A period that went by uncharged stays at
+  zero: it is lost to the merchant (rule 1 of [section 1](#1-security-rationale)),
+  and the chart says so.
+
+The interface is in Spanish by default, and in English.
+
+### 13.2 Sending a transaction from a browser
+
+One operation runs at a time, in four steps (`frontend/src/lib/tx.ts`):
+
+1. **The payer** is the connected wallet: its change address, and the UTxOs
+   of its addresses read through the provider. They are not taken from the
+   wallet, whose own view of the chain can lag the provider's.
+2. **The wallet signs,** through CIP-30: `signTx(cbor, true)`. Its witnesses
+   are added to the transaction; the keys never leave the wallet. A key that
+   is still missing afterwards is an error: the connected wallet is not the
+   one that has to sign.
+3. **The provider submits,** not the wallet, so that a refusal comes back in
+   the node's own words whatever the wallet is.
+4. **The transaction is waited for** until it is in a block and the provider
+   lists its outputs at the addresses that the next read depends on, for five
+   minutes at most (`waitForTx`, the wait of the CLI). A transaction with an
+   end of validity that the chain has passed without including it is given
+   up on at once: nothing it did happened, and the person is told so.
+
+**A read is checked against what the page saw confirmed.** On 11 December
+2026, in the browser test, a proposal built a second after its `AddPermission`
+was confirmed was refused by the node with `BadInputsUTxO`: one of its inputs
+was already spent. The payer's UTxOs had been read past the builder's cache,
+after the provider listed the confirmed transaction at that very address, so
+the likeliest cause is a provider that answers from more than one replica,
+one of them a block behind; it was not seen again, and was not pinned down.
+Whatever the cause, the page no longer depends on it: it keeps the
+transactions it saw confirmed for a few minutes (`lib/landed.ts`) and checks
+every read against them. A payer's list is brought up to date with what they
+spent and what they left, and an account read from before one of them is read
+again.
+
+A wallet on another network cannot send anything: every button that would is
+disabled and says "Switch your wallet to Preprod". CIP-30 gives a network id
+and no more, so preprod cannot be told from preview: a wallet with no UTxO on
+preprod is asked to check which one it is on.
+
+### 13.3 The operations
+
+Each is a function over that session (`frontend/src/lib/actions.ts`) that
+reads the state, calls a builder and sends what it returns.
+
+| Operation | Builders | What the app adds |
+|---|---|---|
+| Charge | `buildPull` | `pullWindow` decides first, every second, with the reason on the button when no charge can be made. A charge is sent only with a minute of the period left, or a quarter of a period shorter than four minutes |
+| Create an account | `buildLaunchSettings`, then `buildMintWallet` | The second is built once the first is in a block: some wallets do not sign over an output they have not seen confirmed. What it needs is kept in the browser, so an account left between the two is picked up. On [L2](#l2-a-credential-registered-ahead-of-the-wallet-blocks-its-creation) the wallet is minted again from another seed, three times at most |
+| Deposit | `buildDeposit` | Without an amount of ADA, `lovelaceToDeposit`: what a full list of permissions needs |
+| Pay someone | `buildOwnerPay` | — |
+| Subscribe | `buildAddPermission`, `buildProposeMembers`, `buildApplyMembers` | The stepper of [D2](#d2-subscribe-and-revoke-in-one-transaction), and the start of the plan |
+| Revoke | `buildRevoke`, `buildProposeMembers`, `buildApplyMembers` | The same stepper. The permission dies with the first transaction, and the page says so then: "Revoked. The merchant can no longer charge." |
+
+**The screen and the chain keep two clocks.** The screen counts on the local
+clock, corrected when it is far from the chain's; a builder counts from the
+time of the latest block, since a node takes a transaction whose validity
+starts at the slot after its tip at the latest. Neither is enough alone. The
+latest block can be a minute old, and the period it falls in over: no block
+to come will be in that period, so a charge built for it expires, or is
+refused as soon as the tip moves on. That happened in the browser test on
+11 December 2026, with periods of a minute (`OutsideValidityIntervalUTxO`).
+So the later of the two clocks says which period it is, and whether enough of
+it is left; when the chain has not reached that period, its first block is
+waited for, the account is read again, and the charge is built then. The same
+holds for an apply at the end of its delay.
+
+**Where a flow stands is read from the chain** (`frontend/src/lib/flows.ts`).
+Subscribing is at its first step while the wallet holds no permission for
+the merchant, at the proposal while it holds one and no pending change adds
+the merchant, waiting while that change is pending, at the apply once its
+delay has passed, and done when the merchant is a member. Revoking reads the
+same facts the other way round. Nothing about a flow is kept in the browser:
+a tab closed halfway, or another device, goes on from the step that is left.
+A merchant that was revoked and is still a member is listed, with the way to
+finish taking it out. A proposal stays valid for two minutes, as in the CLI.
+
+**The start of a plan** is the first edge of a period after `now +
+apply_delay + 3 minutes`, the edges being the multiples of the period since
+the epoch: what [section 12.7](#127-deployment-on-preprod) found a dApp
+should do. With the demo's delay of a minute, period 0 starts four to nine
+minutes after a five-minute plan is asked for, and is whole when the merchant
+becomes a member.
+
+**The demo's plans** are merchant B's, 20 tUSDM every five minutes, as the
+demo account holds it, and merchant C's, 10 tUSDM every minute: the shortest
+period an account of the demo allows, so that several periods go by while
+someone watches.
+
+### 13.4 Try to cheat
+
+The security view lists the battery of [security.md](security.md) as cards
+and, with the merchant's wallet connected, sends three of the attacks to
+preprod against the account picked in the merchant view
+([D6](#d6-three-of-the-demos-attacks-are-sent-from-the-browser)):
+
+- a second charge of a period that was charged already;
+- a charge of a quarter more than the permission's amount: 25 tUSDM with a
+  permission of 20;
+- a charge paid to another address than the payee: the wallet's own when the
+  plan pays elsewhere, else the address of the merchant's key without its
+  stake part, which `pull_permissions` tells apart since it compares the
+  whole address.
+
+Each is `pullParts` over the state as read, with that one thing changed; the
+permission list written back is the honest one. It is built by a `TxBuilder`
+with `evaluator: null`, with execution units stated by hand, exactly as the
+battery builds its attacks: the ordinary builder would refuse it before a
+node could. The merchant's wallet signs it and the provider submits it. The
+node runs the scripts when it is handed the transaction and refuses it there
+(`ValidationTagMismatch`): it reaches no block, and neither a fee nor the
+collateral is taken. An attack is sent while the chain is in the present
+period, like a charge, so that what refuses it is a script and not the clock;
+it needs only five seconds of the period left, since it is not meant to land.
+
+The page reads the refusal as the battery does
+(`frontend/src/lib/refusal.ts`): the hashes of the scripts that failed, by
+the names of the account's own scripts, or the rule of the ledger when no
+script ran. It shows who refused in a toast, with the node's words folded
+under it, and keeps the result in the card, next to the account's balance
+read again from the chain, before and after.
+
+### 13.5 Errors, for people
+
+Whatever goes wrong is said in one sentence, in the language of the
+interface, and never as a stack (`frontend/src/lib/errors.ts`):
+
+| What happened | What the page says |
+|---|---|
+| The library refuses (`OneSignError`) | A sentence per code, with the countdown or the amount the error carries: "This period was already charged. The next one starts in 04:32." |
+| The person declines in the wallet (CIP-30 `TxSignError` 2) | "You cancelled the signature", and nothing else |
+| The node refuses, a script failed | Which contract refused, by name, and that nothing changed; the node's words as a detail to unfold |
+| The node refuses, a ledger rule | A sentence for the rules a person can act on (`OutsideValidityIntervalUTxO`: signed too late; `BadInputsUTxO`: the account or the wallet just changed); otherwise the rule's name |
+| The wallet cannot pay | What it is short of, or that nothing of it was found on preprod |
+| Not seen on chain in five minutes | That it may still land, and to look it up before repeating it |
+| The provider fails | Unreachable, key refused, or rate limited |
+
+A provider's key is left out of every technical detail.
+
+### 13.6 Tests
+
+- **Unit tests** (`just test-frontend`, part of `just test`): the start of a
+  plan; the step a subscription and a revocation stand at, from accounts in
+  each state; the reading of a node's refusal and the sentence for each error
+  of the wallet, the node and the library; the wait for a confirmation, with
+  a clock that is moved by hand; the check of every read against what the
+  page saw confirmed; the chart's periods; and both dictionaries.
+- **The operations on a chain in memory**
+  (`frontend/src/lib/actions.test.ts`, among the unit tests): creating an
+  account, depositing, subscribing, charging, revoking and paying run over
+  the off-chain library's in-memory chain
+  ([section 12.5](#125-tests)), where the builder runs the compiled Smart
+  Wallet, Settings, `pull_permissions` and `owner_deposit` on every
+  transaction. A subscription and a revocation that are cut short go on from
+  where they were. Each of the three attacks is refused there by
+  `pull_permissions`, next to a charge of the same state that passes.
+- **In a browser, on preprod** (`just -f frontend/Justfile e2e-preprod`, not
+  part of `just test`: it needs funded test wallets). The app runs in a
+  headless Chrome, untouched. A CIP-30 provider injected by the test stands
+  in for a wallet extension: each call of the page is answered in the test's
+  own process by a MeshJS wallet made from a mnemonic of `off-chain/.env`,
+  which never reaches the page or the bundle, and it signs for real.
+
+**The run of 11 December 2026.** A new account,
+`addr_test1wzexvj4lh4pg8f4ls8lmy9vam3efze7kgd6xwl4nnmrjhjstnku4s`, with the
+test wallets of the user and of merchant C signing. The balances are read by
+the test through the provider, not from the page.
+
+| Step | What happened | Transactions |
+|---|---|---|
+| A wallet that says it is on mainnet | The Deposit button is disabled, with "Cambiá tu wallet a Preprod" | — |
+| Create the account | Two signatures; the second transaction is built once the first is confirmed. 76 s | [`057cc267…`](https://preprod.cexplorer.io/tx/057cc267ab5a12b02d6a0d207a54521f353d9309810c625f7e33d50fbb462227) Settings, [`018755e7…`](https://preprod.cexplorer.io/tx/018755e76a597acd4fba9ebdfb0cf6a20f2b8c392c706e29b498681d0e03efa6) wallet |
+| Deposit 50 tUSDM | 0 → 50 tUSDM. 28 s | [`4c7bebe8…`](https://preprod.cexplorer.io/tx/4c7bebe8495a22760ce09a4b8f46cc603f067b5429f4a8fe27a8fe3e253f0e49) |
+| Subscribe to merchant C, 10 tUSDM every minute | Three signatures and the wait for the delay, in one go. 247 s | [`679693a9…`](https://preprod.cexplorer.io/tx/679693a9ee7aec024419ac938e093d61f80f02ab679877ecbf0aca2197f8975a) `AddPermission`, [`971a69fa…`](https://preprod.cexplorer.io/tx/971a69fa798b9e476ec1c215443489ab8f29fcf9a375e74842db37e96c16d312) propose, [`0cc8758d…`](https://preprod.cexplorer.io/tx/0cc8758df0c254f10c956fc223cf494eddfb7cdd3151d1c61fcbd6d599412022) apply |
+| Merchant C declines a signature | A toast, "Cancelaste la firma", and nothing else | — |
+| Merchant C charges | 50 → 40 tUSDM, at the first attempt. 51 s | [`998111e2…`](https://preprod.cexplorer.io/tx/998111e2542a04ca01fbc17b388dcc388442f5352b84aea2502ee2e1161a65a2) |
+| Attack: 12.5 tUSDM with a permission of 10 | Refused by the node: `ValidationTagMismatch`, naming the hash of the account's `pull_permissions`. 40 tUSDM before and after | refused |
+| Attack: the charge paid to another address | The same refusal. 40 tUSDM before and after | refused |
+| Merchant C charges the next period | 40 → 30 tUSDM | [`ab5bcb76…`](https://preprod.cexplorer.io/tx/ab5bcb769d37a346be63eb678a7442b5bf043a4d1b661096c6b630c10f5b96a5) |
+| Revoke merchant C | "Revocado. El comercio ya no puede cobrar." once the first transaction is confirmed; three signatures. 242 s | [`9a0e5bbf…`](https://preprod.cexplorer.io/tx/9a0e5bbfc4678c2ac1de093826af41dc083de7bed94f4fcdda6c44d243b4c11e) `Revoke`, [`63d71506…`](https://preprod.cexplorer.io/tx/63d715061b6e53c05f1698018c86170bde80cd7fed22adb140b3e8019fb06577) propose, [`631f0ab0…`](https://preprod.cexplorer.io/tx/631f0ab079e9afdab2741a33824c8e1142ebea9e0e83557d9b5c453871f700bd) apply |
+| Merchant C charges after the revocation | No charge is offered, and the operation itself refuses before building anything (`NO_PERMISSION`). 30 tUSDM before and after | — |
+| Pay 5 tUSDM to a third party | 30 → 25 tUSDM; the third party holds 5. 56 s | [`07b54613…`](https://preprod.cexplorer.io/tx/07b5461345bb5be561781d9f9d558ecc0b4c2edf0f89b446478f62c1941ee62e) |
+
+The last two steps ran in a second invocation of the test, on the same
+account: the first stopped at a wrong expectation of the test itself, the
+words the merchant's view shows for an account that has given no permission
+to anyone.
+
+**The second charge of a period** could not be tried on that account. With
+periods of a minute, the period had closed by the time the first charge was
+in a block and listed. It was tried on the demo account, whose periods last
+five minutes (`e2e-preprod --only demo`): merchant B charged period 36 from
+the merchant view (80 → 60 tUSDM,
+[`8b70f9d3…`](https://preprod.cexplorer.io/tx/8b70f9d3be28d2fa628ded8c663f0b6b4e16d278fd61793d5d7617b3ff634878)), and
+then sent the three attacks from the security view. The node refused each
+with `ValidationTagMismatch` and the hash of the demo account's
+`pull_permissions`, `3499b4a7…3950`, and the wallet held 60 tUSDM before and
+after each.
+
+**A subscription picked up halfway**, in a browser: an earlier run of that
+day, on another account, stopped after its `AddPermission`
+([`d985c867…`](https://preprod.cexplorer.io/tx/d985c86757b832534cb9a6c214eedb508d1f404e46fd313f5b7c471095664a50)) at
+the refusal that [section 13.2](#132-sending-a-transaction-from-a-browser)
+describes. Started again, the stepper opened at its second step and went on
+with the proposal and the apply
+([`ec8fb18e…`](https://preprod.cexplorer.io/tx/ec8fb18ef14bf9c95957f1c91853ae38f30e4f088ae2e7ff657593864634d80a),
+[`1d569571…`](https://preprod.cexplorer.io/tx/1d5695719c6bcaed64b1a6c685394d6faf8dc20405db3b8cc0981dda2a13f574)).
+
+**The production bundle** was put through the same test (`--preview`, which
+builds the app and serves `dist/`) for the check of the network and one
+deposit on that account, which was built, evaluated and signed in the browser
+as in the development build
+([`42bab4d8…`](https://preprod.cexplorer.io/tx/42bab4d820e3eca49182e7a263841c725fd73095868a4508a5c88459690f4e14)).
+
+What the browser test does not do is sign with a wallet extension: Lace,
+Eternl and the others were not driven by it.

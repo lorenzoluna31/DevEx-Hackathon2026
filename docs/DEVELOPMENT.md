@@ -11,6 +11,7 @@ devx-hackathon2026/
 ├── on-chain/                   # Aiken
 ├── off-chain/                  # MeshJS (TypeScript)
 ├── devnet/                     # Yaci DevKit (TypeScript)
+├── frontend/                   # Vite + React (TypeScript): the web app
 ├── blueprint/                  # CIP-57 Plutus blueprint (drop or build plutus.json here)
 ├── deployments/                # What is deployed on a public network (preprod.json)
 ├── spec/                       # Protocol specification (plain Markdown)
@@ -24,6 +25,7 @@ just build               # Build all components (on-chain first, so the blueprin
 just test                # Build the blueprint, then run every component's tests in order
 just clean               # Remove build artifacts
 just verify-deployment   # Check deployments/preprod.json against the validators as built
+just frontend            # Start the web app's development server (http://localhost:5173)
 ```
 
 ## Development
@@ -67,6 +69,7 @@ Every operation is a function that builds an **unsigned** transaction from data:
 | `state.ts` | Reading an account: balance, members, permissions, next period to charge |
 | `tx/` | The builders: `account.ts` (create), `owner.ts` (deposit, add, revoke, pay), `members.ts` (propose, apply), `pull.ts` (charge), `tusdm.ts` (the test token) |
 | `sign.ts` | Signing and submitting an unsigned transaction |
+| `network.ts`, `wait.ts` | The address of the provider, and the waits for a transaction to be in a block and for the chain to reach a time (five minutes at most for a transaction). Without Node: the CLI and the frontend use the same ones |
 | `node.ts`, `cli.ts` | Node only: environment, provider, mnemonic wallets, and the development CLI |
 | `wallets.ts` | Node only: the test wallets of the CLI, their mnemonics in `off-chain/.env` and their balances |
 | `deployment.ts` | The record of an account deployed on a public network, and the check that the blueprint and its parameters give the same hashes |
@@ -152,6 +155,30 @@ just record-deployment launch-settings=<hash> mint-wallet=<hash> deposit=<hash>
 The `parameters` of the record are what `off-chain/account.json` holds, which git ignores. To use the CLI with the deployed account from another checkout, copy that object into `off-chain/account.json` and put the mnemonics of the same four wallets in `off-chain/.env`.
 
 `just verify-deployment`, from the project root, checks that record without a network: it builds the validators, applies the recorded parameters, and compares every script hash, policy and address with the recorded ones. After a change to a validator it fails until the account is deployed again, since the scripts on chain are then no longer the ones the source gives.
+
+## Frontend: Vite + React
+
+The `frontend/` directory is the web app: the wallet view of a user, the collector view of a merchant and the security page. It reads preprod and sends transactions to it, signed by a CIP-30 wallet.
+
+```bash
+just build-frontend      # type-check, then a production build in frontend/dist
+just test-frontend       # unit tests (Vitest)
+just frontend            # the development server, at http://localhost:5173
+```
+
+`just frontend` is the one command from a fresh clone: it installs the dependencies when they are missing, says how to make `frontend/.env` from `frontend/.env.example` when it is not there, builds the validators when `blueprint/plutus.json` is missing, and starts the server. The provider key of `frontend/.env` ends up inside the bundle, so it must be a key of a test network.
+
+- **It imports the off-chain library as source.** The `@off-chain` alias (`frontend/vite.config.ts`, `frontend/tsconfig.json`) points at `off-chain/src`, so a builder changed there is the builder the app uses, with no package to build in between. Only the modules without Node are imported. The blueprint reaches those sources through a Vite plugin that serves `blueprint/plutus.json` as the module they expect.
+- **Its unit tests need no network**, and `just test` runs them. One of them, `src/lib/actions.test.ts`, runs the browser's operations (create an account, deposit, subscribe, charge, the three attacks, revoke, pay) against the off-chain library's chain in memory, with the compiled scripts evaluated on every transaction.
+- **Its browser test needs preprod**, and is not part of `just test`:
+
+```bash
+just -f frontend/Justfile e2e-preprod
+```
+
+It opens the app in a headless Chrome and goes through the whole flow with real transactions: create an account, deposit, subscribe to merchant C, charge, three attacks that the node refuses, revoke, a charge after the revocation, and a payment. What signs is a CIP-30 provider that exists in the test only (`frontend/e2e/preprod.mjs`): each call of the page is answered in the test's own process by a MeshJS wallet made from `MNEMONIC_USER` or `MNEMONIC_MERCHANT_C` of `off-chain/.env`, so the mnemonics never reach the page. It needs those two wallets funded on preprod (`just balances`, in `off-chain/`), `frontend/.env`, and Google Chrome (`CHROME_PATH` names another Chromium). It takes about twenty minutes, and what it did is kept in `frontend/e2e/.state/`, which git ignores, so a run that stopped goes on with the same account. `--only <step,step>` runs some of its steps, `--fresh` starts over with a new account, `--shots <folder>` saves screenshots as it goes, and `--preview` serves the production bundle instead of the development server. One step runs on request only, `--only demo`: merchant B (`MNEMONIC_MERCHANT_B`) charges the demo account once and tries the three attacks of the security view on it, which takes one charge out of that account.
+
+[frontend/README.md](../frontend/README.md) describes the app itself, and [design.md, section 13](design.md#13-web-frontend) how it sends a transaction.
 
 ## contracts-library (beta)
 

@@ -40,7 +40,8 @@ A battery of 16 attacks runs as an end-to-end test: a merchant that charges twic
 | End-to-end test of the happy path on a local devnet (Yaci) | ✅ Done |
 | End-to-end battery of rejected attacks on the devnet ([docs/security.md](docs/security.md)) | ✅ Done |
 | Preprod deployment: [a demo account](#deployed-on-preprod), verifiable against this source | ✅ Done |
-| Web frontend (user and merchant views) | ⏳ Planned |
+| [Web app](#web-app): the user's wallet, the merchant's collector and a security page, signing with a CIP-30 wallet | ✅ Done |
+| The web app's whole flow in a browser, with real transactions on preprod (`just -f frontend/Justfile e2e-preprod`) | ✅ Done |
 
 ## Deployed on preprod
 
@@ -83,6 +84,21 @@ just verify-deployment
 
 It builds the validators from source, applies the parameters recorded in that file, and compares every script hash, policy and address with the recorded ones, which are the ones in the table. It fails if a validator or a parameter is not the one the account was made from. Once the dependencies are installed, which `just build` does, it uses no network and no key. The links above show the same values on a block explorer.
 
+## Web app
+
+`frontend/` is the browser side of OneSign, on preprod. It opens on the demo account above, read from the chain: its balance, who may charge it and when the next period opens, what was charged in each period, and its history. With a CIP-30 wallet on preprod (Lace, Eternl and others) every operation is a real transaction, built by the same off-chain library the CLI uses and signed in the wallet:
+
+- **My wallet**: create an account, deposit, subscribe to a plan step by step, revoke a merchant, pay someone.
+- **Merchant**: charge the current period of a permission. When it cannot be charged, the button says why.
+- **Security**: the battery of attacks as cards, and three of them to try yourself. Each is a real transaction sent to preprod; the node refuses it, and the page shows what refused it and that the balance did not change.
+
+```bash
+cp frontend/.env.example frontend/.env   # then set VITE_PROVIDER_API_KEY: a preprod key of Demeter or Blockfrost
+just frontend                            # http://localhost:5173
+```
+
+`just frontend` installs the dependencies and builds the validators when they are missing. More in [frontend/README.md](frontend/README.md).
+
 ## Team Sobrevivientes
 
 - Lorenzo Luna
@@ -96,6 +112,7 @@ It builds the validators from source, applies the parameters recorded in that fi
 just build               # build everything (on-chain first)
 just test                # run all tests, the end-to-end ones on a throwaway local devnet
 just verify-deployment   # check the preprod deployment against this source
+just frontend            # start the web app at http://localhost:5173 (see "Web app")
 ```
 
 To try the whole flow by hand on a local devnet (create an account, subscribe to a merchant, charge, revoke), see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).
@@ -108,3 +125,4 @@ Design: [docs/design.md](docs/design.md). Security: [docs/security.md](docs/secu
 - **IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library)** v0.2.0 provides the Smart Wallet and Settings validators, their Aiken library and their MeshJS builders. They are used as is, not forked.
 - **[aiken-lang/stdlib](https://github.com/aiken-lang/stdlib)** v4.0.0 is the Aiken standard library, and **[aiken-lang/fuzz](https://github.com/aiken-lang/fuzz)** v3.0.0 drives the property tests. No validator imports the latter.
 - **[MeshJS](https://meshjs.dev)** (`@meshsdk/core` 2.0.1) builds, evaluates and signs the transactions, and **[Yaci DevKit](https://devkit.yaci.xyz)** runs the local devnet of the end-to-end tests.
+- The web app is built with **[React](https://react.dev)**, **[Vite](https://vite.dev)**, **[Tailwind CSS](https://tailwindcss.com)**, **[Recharts](https://recharts.org)** (the chart), **[Lucide](https://lucide.dev)** (icons) and the **[Bricolage Grotesque](https://github.com/ateliertriay/bricolage)** typeface, with **[vite-plugin-node-polyfills](https://github.com/davidmyersdev/vite-plugin-node-polyfills)** for what MeshJS needs in a browser; its browser test drives Chrome with **[Puppeteer](https://pptr.dev)**. [frontend/README.md](frontend/README.md#third-party-code) lists each with its licence.
