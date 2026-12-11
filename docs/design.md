@@ -3,22 +3,29 @@
 Direct debit for Cardano: a merchant pulls a capped amount each period from the
 user's wallet, and the user revokes with one signature.
 
-This document is the specification the code is reviewed against. Sections 1–8
-state the intended design. Section 9 lists the points where ContractsLibrary
-v0.2.0 forces a change. Every deviation there is approved: where a deviation
-and sections 1–8 disagree, the deviation is the rule. Section 10 lists the
-known limitations. Section 11 records what was checked in the library and
-where. Section 12 describes the off-chain code as built, with what its
-transactions cost, and the account deployed on preprod. Section 13 describes
-the web frontend, which sends those transactions from a browser.
+This document is the specification the code is reviewed against, and it
+describes OneSign **as built**: what the tag `v1.0-hackathon` of this
+repository holds, on 11 December 2026.
 
-Status: `pull_permissions` and `owner_deposit` are implemented and unit-tested
-in `on-chain/` (section 3.6). The off-chain builders are implemented in
-`off-chain/`, and the happy path runs end to end on a local devnet, next to
-the compiled Smart Wallet and Settings (section 12). So does the battery of
-attacks, each one submitted to the node and refused: [security.md](security.md)
-lists them. One account is deployed on preprod, recorded in
-`deployments/preprod.json` and checked against the source by
+- Sections 1–8 state the design, with the deviations applied.
+- Section 9 lists the deviations: the points where ContractsLibrary v0.2.0, or
+  the demo as it was built, did not allow a rule as it was first written. Each
+  entry keeps the original rule next to what was built. Where a deviation and
+  sections 1–8 disagree, the deviation is what the code does.
+- Section 10 lists the known limitations.
+- Section 11 records what was checked in the library and where.
+- Section 12 describes the off-chain code, with what its transactions cost,
+  and the account deployed on preprod.
+- Section 13 describes the web frontend, which sends those transactions from a
+  browser.
+
+**Status: as built.** `pull_permissions` and `owner_deposit` are implemented
+and unit-tested in `on-chain/` (section 3.6). The off-chain builders are
+implemented in `off-chain/`, and the happy path runs end to end on a local
+devnet, next to the compiled Smart Wallet and Settings (section 12). So does
+the battery of attacks, each one submitted to the node and refused:
+[security.md](security.md) lists them. One account is deployed on preprod,
+recorded in `deployments/preprod.json` and checked against the source by
 `just verify-deployment` (section 12.7). The web frontend reads an account
 from preprod and sends every transaction of it from a browser, signed by the
 person's CIP-30 wallet; its whole flow ran in a browser against preprod, with
@@ -135,7 +142,8 @@ therefore pay from the wallet with the library builder unchanged.
 4. Validity range: `lower` and `upper` are finite, `lower ≥ start`, and both
    lie in the same period: `p = (lower − start) / period_ms` and
    `upper ≤ start + (p+1)·period_ms`. If there is an `end`, `upper ≤ end`.
-   (See [D5](#d5-inclusive-upper-bound).)
+   Both comparisons are strict (`<`) when the upper bound is inclusive
+   ([D5](#d5-inclusive-upper-bound)).
 5. `p > last_period`.
 6. The new state is identical except for `last_period := p` in that permission.
 7. The wallet continuation holds exactly `input − amount` of the asset.
@@ -187,9 +195,10 @@ row.
   wallet output of the registering transaction, which must list the script in
   `spenders` and must not list it in `depositors`
   (see [L1](#l1-pull_permissions-cannot-veto-an-updatepermissions)).
-- **Deregistration:** only if the Settings, read as a reference input, has
-  `members == [owner]` and no pending change. (See
-  [D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet).) The
+- **Deregistration:** only in a transaction that takes the script out of the
+  wallet, and only if the Settings, read as a reference input, has
+  `members == [owner]` and no pending change
+  ([D4](#d4-deregistration-must-also-be-a-removal-from-the-wallet)). The
   library's reference scripts also accept a deregistration that the same
   transaction undoes with a new registration; this script does not.
 - **Any other certificate** (a delegation, for example) is rejected.
@@ -252,19 +261,22 @@ transaction limit and the 5,926 bytes of the wallet script
 
 ## 4. Transactions
 
-1. **Create account** (user):
+1. **Create account** (user), two transactions and a deposit:
    1. `launch` the Settings with members = [user], threshold 1.
-   2. Mint the Smart Wallet with `registerScripts: [pull_permissions]`.
+   2. Mint the Smart Wallet with `spenders = [pull_permissions]` and
+      `depositors = [owner_deposit]`, registering both
+      (`registerScripts`; [D1](#d1-deposits-gated-by-the-owners-signature)).
    3. Deposit tUSDM and ADA.
-2. **Subscribe** (user, built by the dApp):
-   1. `propose` members = [user, merchant] + `AddPermission`, in one
-      transaction. (See [D2](#d2-subscribe-and-revoke-in-one-transaction).)
-   2. Once `apply_delay` has passed, `apply`.
+2. **Subscribe** (user, built by the dApp), three transactions
+   ([D2](#d2-subscribe-and-revoke-in-one-transaction)):
+   1. `AddPermission`.
+   2. `propose` members = [user, merchant].
+   3. Once `apply_delay` has passed, `apply`.
 3. **Charge** (merchant): `Pull`.
-4. **Revoke** (user): `Revoke` + `propose` to remove the merchant from
-   `members`. The permission dies immediately; the removal from `members` is
-   applied after the delay. (See
-   [D2](#d2-subscribe-and-revoke-in-one-transaction).)
+4. **Revoke** (user), three transactions
+   ([D2](#d2-subscribe-and-revoke-in-one-transaction)): `Revoke`, with which
+   the permission dies immediately; then `propose` and, after the delay,
+   `apply`, which take the merchant out of `members`.
 5. **Pay a third party** (user): `OwnerSpend`.
 
 ## 5. Demo (preprod, three team wallets: user A, merchant B, merchant C)
@@ -284,6 +296,16 @@ transaction limit and the 5,926 bytes of the wallet script
 5. A also subscribes to C. Both merchants charge from the same wallet.
 6. A revokes B. B tries to charge the next period and fails.
 7. A pays 10 tUSDM to a third party with their own signature.
+
+As built: steps 1 to 3 are the account deployed on preprod
+([section 12.7](#127-deployment-on-preprod)). Of the seven attacks of step 4,
+three are sent from the browser and the other four are shown as cards
+([D6](#d6-three-of-the-demos-attacks-are-sent-from-the-browser)); all seven
+are submitted to a node and refused in the battery of
+[security.md](security.md). Steps 6 and 7 ran in a browser on preprod on a
+second account, with merchant C and a payment of 5 tUSDM
+([section 13.6](#136-tests)), and two merchants charging one wallet (step 5)
+is test 16 of that battery.
 
 ## 6. Business (for the pitch)
 
@@ -316,9 +338,9 @@ transaction limit and the 5,926 bytes of the wallet script
   used unmodified.
 - The project scaffold was generated by
   [cardano-init](https://github.com/input-output-hk/cardano-init): the
-  Justfiles, the devnet scripts, and in `off-chain/` the blueprint bundling
-  and the environment and provider set-up of `src/node.ts`. Its gift-card
-  example was removed.
+  Justfiles, the `devnet/` component, and in `off-chain/` the blueprint
+  bundling and the environment and provider set-up of `src/node.ts`. Its
+  example contract was removed, with its off-chain code, tests and spec.
 - The transactions are built, evaluated and signed with
   [MeshJS](https://meshjs.dev) (`@meshsdk/core` 2.0.1), and the local devnet
   is [Yaci DevKit](https://devkit.yaci.xyz).
@@ -326,13 +348,17 @@ transaction limit and the 5,926 bytes of the wallet script
   ([`aiken-lang/stdlib`](https://github.com/aiken-lang/stdlib) v4.0.0). The
   property tests use [`aiken-lang/fuzz`](https://github.com/aiken-lang/fuzz)
   v3.0.0, which no validator imports.
+- The web frontend is built with React, Vite, Tailwind CSS, Recharts and
+  Lucide; [frontend/README.md](../frontend/README.md#third-party-code) lists
+  each dependency with its licence.
 
 ## 9. Deviations
 
-Points where ContractsLibrary v0.2.0 does not allow the rule as written above.
-Each entry gives the original rule, what the library does, and the change that
-was proposed. D1 to D5 were approved on 10 December 2026, so each proposal is
-now the rule. Source references are explained in
+Points where ContractsLibrary v0.2.0 did not allow a rule as it was first
+written. Each entry gives the original rule, what the library does, and the
+change that was proposed. D1 to D5 were approved on 10 December 2026 and are
+implemented: each proposal is the rule, and sections 1–8 state it. Source
+references are explained in
 [section 11](#11-library-verification-contractslibrary-v020). D6 is of
 another kind: it is where the demo as built differs from section 5, and the
 library has no part in it.
@@ -341,8 +367,8 @@ library has no part in it.
 
 - **Status.** Approved and implemented in
   `on-chain/validators/owner_deposit.ak`.
-- **Original rule.** `depositors` = the user's signature (section 2; attack 6
-  in section 1).
+- **Original rule.** `depositors` = the user's signature (section 2 as first
+  written; attack 6 in section 1).
 - **Library.** `depositors` is not a credential. It is a map of withdraw-0
   scripts, `Pairs<ScriptHash, Data>` (**[A]** `smart_wallet/types.ak:28`), and
   a `Deposit` only checks that each of them was invoked
@@ -375,7 +401,7 @@ library has no part in it.
   on-chain rule depends on it.
 - **Original rule.** Subscribe: `propose` of the new `members` plus
   `AddPermission` in one transaction. Revoke: `Revoke` plus `propose` in one
-  transaction (section 4, transactions 2 and 4).
+  transaction (section 4 as first written, transactions 2 and 4).
 - **Library.** `AddPermission` and `Revoke` run inside a wallet `Spend`, which
   reads the Settings UTxO as a **reference input** (**[C]**
   `onchain/validators/smart_wallet/smart_wallet.ak:51` → **[A]**
@@ -427,7 +453,7 @@ library has no part in it.
 
 - **Status.** Approved.
 - **Original rule.** Deregistration is allowed only if the Settings has
-  `members == [owner]` and no pending change (section 3.4).
+  `members == [owner]` and no pending change (section 3.4 as first written).
 - **Library.** A delegate's `publish` is expected to accept
   `UnregisterCredential` only when the script is actually leaving the wallet
   in that transaction (**[A]** `smart_wallet/withdrawal.ak:73-93`; **[C]**
@@ -448,7 +474,8 @@ library has no part in it.
 ### D5. Inclusive upper bound
 
 - **Status.** Approved.
-- **Original rule.** `upper ≤ start + (p+1)·period_ms` (`Pull`, rule 4).
+- **Original rule.** `upper ≤ start + (p+1)·period_ms` (`Pull`, rule 4, as
+  first written).
 - **Library.** The reference period script distinguishes an inclusive upper
   bound from an exclusive one and requires a strict `<` when it is inclusive
   (**[A]**
@@ -1047,6 +1074,25 @@ parameter, and the compiler that made the blueprint.
 `just record-deployment` (in `off-chain/`) writes it from
 `off-chain/account.json`, after reading the account and each transaction
 from the chain. It holds public chain data only.
+
+**The transactions that made it,** in order:
+
+| Step | Signed by | Transaction |
+|---|---|---|
+| Mint 1,000 tUSDM for the user | team | [`b55e6e0e…`](https://preprod.cexplorer.io/tx/b55e6e0e816fe32ccf6f9c551b488a130da2fd288fb6b3d560f908d32285cfb3) |
+| Mint 100 tUSDM for merchant B | team | [`6928092f…`](https://preprod.cexplorer.io/tx/6928092f9a52c844174c21b48dac6663818dfef6a42535fe67296779f662cb45) |
+| Mint 100 tUSDM for merchant C | team | [`79386b61…`](https://preprod.cexplorer.io/tx/79386b61d0c244420c6f415c9dd0b5149ea99a3601b39626eacf6481d42b8663) |
+| Create the account, 1 of 2: launch its Settings | user | [`21505ee5…`](https://preprod.cexplorer.io/tx/21505ee5950ac92509327ec5cbd6396994946aeab0f854db01e8e6e663e23d34) |
+| Create the account, 2 of 2: mint its Smart Wallet and register both validators | user | [`1b36dec6…`](https://preprod.cexplorer.io/tx/1b36dec6e2bca5b4235ae56e0cd9dc84f521450830597c0db079f13ff2a148e5) |
+| Deposit 100 tUSDM, and the ADA a full list of permissions needs | user | [`f9e92afc…`](https://preprod.cexplorer.io/tx/f9e92afc1b39923b549a19223351e107c81153fce8b32fd860f1e42b01ddf3c3) |
+| Subscribe to merchant B, 1 of 3: add its permission | user | [`66a74e14…`](https://preprod.cexplorer.io/tx/66a74e1458cda43634ea09e641fe95eee2b9d5a09270eb80c2461226ab678803) |
+| Subscribe to merchant B, 2 of 3: propose it as a member | user | [`df8c662f…`](https://preprod.cexplorer.io/tx/df8c662f8be14387313a1d19d0821e58561c0d17d5ad0cdcde0c1d13df9a9a9c) |
+| Subscribe to merchant B, 3 of 3: apply the members, after the delay | user | [`68567ba4…`](https://preprod.cexplorer.io/tx/68567ba40ff91c9df4c2edc97929d2a5bf2a0bdb2590e317d65d8e0384b0c744) |
+| Merchant B charges period 0: 20 tUSDM | merchant B | [`b4228e51…`](https://preprod.cexplorer.io/tx/b4228e51cbdfd4b33ba158ee964ef5d8d4a3f6cefa59c279f1cf26096b60af3a) |
+
+The charge of period 36, from the web app, is
+[`8b70f9d3…`](https://preprod.cexplorer.io/tx/8b70f9d3be28d2fa628ded8c663f0b6b4e16d278fd61793d5d7617b3ff634878);
+it came after the record was written and is not in it.
 
 **The check.** `just verify-deployment` builds the validators, applies the
 recorded parameters to the blueprint, and compares every script hash, policy
