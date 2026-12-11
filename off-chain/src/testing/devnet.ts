@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
-import { MeshWallet, TxBuilder, YaciProvider } from "@meshsdk/core";
+import { MeshWallet, output, TxBuilder, YaciProvider } from "@meshsdk/core";
 
 import { hasBundledBlueprint } from "../blueprint.js";
 import { resolveNetwork } from "../node.js";
@@ -104,4 +104,44 @@ export async function freshWallet(
     );
   }
   return wallet;
+}
+
+/**
+ * Several fresh throwaway wallets at once: wallet `i` holds one UTxO per entry
+ * of `fundAda[i]`, in ADA. The faucet is asked once, for a wallet that then
+ * pays all the others in a single transaction, so a scenario with many actors
+ * costs one top-up instead of one per UTxO.
+ */
+export async function freshWallets(
+  provider: YaciProvider,
+  builder: TxBuilder,
+  fundAda: number[][],
+): Promise<MeshWallet[]> {
+  const wallets: MeshWallet[] = [];
+  for (let i = 0; i < fundAda.length; i++) wallets.push(await freshWallet(provider, []));
+  const addresses = await Promise.all(wallets.map((wallet) => wallet.getChangeAddress()));
+
+  const total = fundAda.flat().reduce((sum, ada) => sum + ada, 0);
+  if (total === 0) return wallets;
+  // A little more than what is handed out, for the fee.
+  const bank = await freshWallet(provider, [String(total + 5)]);
+  const payment = await builder.build(
+    fundAda.flatMap((utxos, i) =>
+      utxos.map((ada) =>
+        output({ address: addresses[i]!, value: { lovelace: BigInt(ada) * 1_000_000n } }),
+      ),
+    ),
+    { payer: await bank.getChangeAddress() },
+  );
+  await payment.sign({ signers: [bank], partial: false });
+  await payment.submit();
+  await Promise.all(
+    addresses.map((address, i) =>
+      poll(
+        () => provider.fetchAddressUTxOs(address),
+        (utxos) => utxos.length >= fundAda[i]!.length,
+      ),
+    ),
+  );
+  return wallets;
 }
