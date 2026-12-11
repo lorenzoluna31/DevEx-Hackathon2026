@@ -1,0 +1,353 @@
+import {
+  type Data,
+  deserializeAddress,
+  guard,
+  minCoin,
+  type TxBuilder,
+} from "@meshsdk/core";
+import {
+  walletDepositParts,
+  walletSpendParts as libraryWalletSpendParts,
+} from "@contracts-library/meshjs";
+
+import {
+  addPermissionRedeemer,
+  type AssetId,
+  NEVER_CHARGED,
+  type Permission,
+  permissionToData,
+  plutusJsonToData,
+  revokeRedeemer,
+  unitOf,
+} from "../codec.js";
+import { OneSignError } from "../errors.js";
+import type { AccountState, PermissionState } from "../state.js";
+import { MAX_BACKDATING_MS, slotStart } from "../time.js";
+import { assetsOf, subtractValue, type Value } from "../value.js";
+import {
+  buildUnsigned,
+  type Payer,
+  requireMinAda,
+  type UnsignedTx,
+  walletDatumOf,
+  walletOutput,
+  walletSpendParts,
+} from "./common.js";
+
+// The transactions only the owner can make: deposit, add a permission, revoke
+// one, and pay a third party. Every one needs the owner's signature, which
+// `owner_deposit` and `pull_permissions` check on chain.
+//
+// This module has no Node-only dependencies.
+
+/** The permission list as it stands, ready to be written back unchanged. */
+function currentPermissions(state: AccountState): Data[] {
+  return state.permissionsJson.map(plutusJsonToData);
+}
+
+// ----------------------------------------------------------------- deposit
+
+export type DepositInput = {
+  state: AccountState;
+  /** The owner: pays the fee and provides what is deposited. */
+  payer: Payer;
+  /** What to add to the wallet, by unit (`lovelace` for ADA). */
+  deposit: Value;
+};
+
+/**
+ * Build a deposit into the wallet, through the library's `walletDepositParts`
+ * and the wallet's only depositor, `owner_deposit`, which requires the
+ * owner's signature. A deposit can only add value, and leaves the permissions
+ * as they are.
+ */
+export async function buildDeposit(
+  builder: TxBuilder,
+  input: DepositInput,
+): Promise<UnsignedTx> {
+  const { state } = input;
+  const { instance } = state;
+  if (Object.values(input.deposit).some((quantity) => quantity < 0n)) {
+    throw new OneSignError("INVALID_ARGUMENT", "A deposit cannot be negative");
+  }
+  const parts = [
+    // The library's parts invoke `owner_deposit`; the signature it asks for
+    // is not theirs to know.
+    guard.pubKey({ keyHash: instance.params.owner }),
+    walletDepositParts({
+      script: instance.wallet.script,
+      walletUtxo: state.walletUtxo,
+      datum: walletDatumOf(state, currentPermissions(state)),
+      deposit: assetsOf(input.deposit),
+      depositorScripts: [instance.ownerDeposit.script],
+    }),
+  ];
+  return buildUnsigned(builder, parts, input.payer);
+}
+
+/**
+ * The ADA (lovelace) the wallet needs to hold `count` permissions, with the
+ * tokens it holds now: the minimum of its UTxO with a datum of that size.
+ * Each permission is counted at the largest it can be. Deposit the difference
+ * before adding permissions, since a spend cannot add ADA to the wallet.
+ */
+export async function lovelaceForPermissions(
+  builder: TxBuilder,
+  state: AccountState,
+  count: number = state.instance.params.maxPermissions,
+): Promise<bigint> {
+  const largest = permissionToData({
+    puller: state.instance.params.owner,
+    // A base address: payment and stake credentials.
+    payee: builder.scriptAddress(state.instance.wallet.script, {
+      type: "KEY",
+      value: state.instance.params.owner,
+    }),
+    asset: { policyId: state.instance.wallet.scriptHash, assetName: "00".repeat(32) },
+    amount: 2n ** 63n,
+    periodMs: Number.MAX_SAFE_INTEGER,
+    start: Number.MAX_SAFE_INTEGER,
+    end: Number.MAX_SAFE_INTEGER,
+    lastPeriod: Number.MAX_SAFE_INTEGER,
+  });
+  const datum = walletDatumOf(
+    state,
+    Array.from({ length: count }, () => largest),
+  );
+  const { params } = await builder.chain();
+  return minCoin(walletOutput(state, state.value, datum), params);
+}
+
+// ---------------------------------------------------------- add permission
+
+/** A permission to add: what the user agrees to. */
+export type NewPermission = {
+  /** Who may charge: the merchant's payment key hash, in hex. */
+  puller: string;
+  /** Where the money goes: a bech32 address. */
+  payee: string;
+  /** Which token. */
+  asset: AssetId;
+  /** How much per period, in base units of `asset`. */
+  amount: bigint;
+  /** Length of a period, in ms. */
+  periodMs: number;
+  /** Start of period 0, POSIX ms. Default: the slot the state was read in. */
+  start?: number;
+  /** The first instant the permission no longer holds, POSIX ms. */
+  end?: number | null;
+};
+
+export type AddPermissionInput = {
+  state: AccountState;
+  /** The owner: pays the fee. */
+  payer: Payer;
+  permission: NewPermission;
+  /** How long the transaction stays valid, in ms. Default: 3 minutes. */
+  ttlMs?: number;
+};
+
+export type AddPermissionTx = UnsignedTx & {
+  /** The permission as it is written to the wallet. */
+  permission: Permission;
+  /** Its position in the list. */
+  index: number;
+  /** Upper bound of the validity range, POSIX ms. */
+  validUntil: number;
+};
+
+/** How long an `AddPermission` stays valid when the caller does not say. */
+export const DEFAULT_ADD_TTL_MS = 180_000;
+
+/**
+ * Refuse, with a reason, a permission that `pull_permissions` would reject
+ * (`AddPermission`, rules 3 and 4).
+ */
+function checkNewPermission(
+  state: AccountState,
+  permission: Permission,
+  validUntil: number,
+): void {
+  const { instance } = state;
+  const reject = (message: string): never => {
+    throw new OneSignError("INVALID_PERMISSION", message);
+  };
+  if (!/^[0-9a-f]{56}$/.test(permission.puller)) {
+    reject("The puller must be a 28-byte key hash in lower-case hex");
+  }
+  if (permission.amount <= 0n) reject("The amount must be positive");
+  if (!Number.isSafeInteger(permission.periodMs) || !Number.isSafeInteger(permission.start)) {
+    reject("The period and the start must be whole numbers of milliseconds");
+  }
+  if (permission.periodMs < instance.params.minPeriodMs) {
+    reject(`The period must be at least ${instance.params.minPeriodMs} ms`);
+  }
+  if (permission.start < validUntil - MAX_BACKDATING_MS) {
+    reject(
+      "The permission starts more than 10 minutes before the transaction " +
+        "stops being valid: start it later, or shorten the validity",
+    );
+  }
+  if (permission.end !== null && permission.end <= permission.start) {
+    reject("The permission must end after it starts");
+  }
+  if (permission.asset.policyId === "") reject("ADA cannot be the asset of a permission");
+  if (unitOf(permission.asset) === instance.wallet.unit) {
+    reject("The wallet's own NFT cannot be the asset of a permission");
+  }
+  if (deserializeAddress(permission.payee).scriptHash === instance.wallet.scriptHash) {
+    reject("The wallet itself cannot be the payee");
+  }
+  if (state.permissions.some((other) => other.puller === permission.puller)) {
+    reject("This puller already has a permission: revoke it first");
+  }
+  if (state.permissions.length >= instance.params.maxPermissions) {
+    reject(`The wallet already holds ${instance.params.maxPermissions} permissions`);
+  }
+}
+
+/**
+ * Build the transaction that adds one permission to the wallet
+ * (`AddPermission`). No value moves; the permission is appended to the list.
+ *
+ * The merchant can charge only once it is also in the wallet's `members`: see
+ * `buildProposeMembers` and `buildApplyMembers`.
+ *
+ * @throws OneSignError INVALID_PERMISSION for a permission the script would
+ *   reject; INSUFFICIENT_WALLET_ADA when the larger datum needs ADA the wallet
+ *   does not hold
+ */
+export async function buildAddPermission(
+  builder: TxBuilder,
+  input: AddPermissionInput,
+): Promise<AddPermissionTx> {
+  const { state } = input;
+  // A bound at a slot start is the value the script reads.
+  const now = slotStart(builder, state.now);
+  const validUntil = slotStart(builder, now + (input.ttlMs ?? DEFAULT_ADD_TTL_MS));
+  const permission: Permission = {
+    puller: input.permission.puller,
+    payee: input.permission.payee,
+    asset: input.permission.asset,
+    amount: input.permission.amount,
+    periodMs: input.permission.periodMs,
+    start: input.permission.start ?? now,
+    end: input.permission.end ?? null,
+    lastPeriod: NEVER_CHARGED,
+  };
+  checkNewPermission(state, permission, validUntil);
+
+  const permissions = [...currentPermissions(state), permissionToData(permission)];
+  const continuation = walletOutput(state, state.value, walletDatumOf(state, permissions));
+  await requireMinAda(builder, continuation, state.value);
+
+  const parts = walletSpendParts(state, {
+    redeemer: addPermissionRedeemer(),
+    signer: state.instance.params.owner,
+    continuation,
+    // `start ≥ upper − 10 min`: the script needs a finite upper bound.
+    validUntil,
+  });
+  const tx = await buildUnsigned(builder, parts, input.payer);
+  return { ...tx, permission, index: state.permissions.length, validUntil };
+}
+
+// ------------------------------------------------------------------ revoke
+
+/** The permission of `puller`, or a refusal that says there is none. */
+export function permissionOf(state: AccountState, puller: string): PermissionState {
+  const permission = state.permissions.find((p) => p.puller === puller);
+  if (permission === undefined) {
+    throw new OneSignError(
+      "NO_PERMISSION",
+      `The wallet holds no permission for the puller ${puller}`,
+      { puller },
+    );
+  }
+  return permission;
+}
+
+export type RevokeInput = {
+  state: AccountState;
+  /** The owner: pays the fee. */
+  payer: Payer;
+  /** Whose permission to remove: the merchant's payment key hash. */
+  puller: string;
+};
+
+export type RevokeTx = UnsignedTx & {
+  /** The permission that was removed. */
+  permission: PermissionState;
+};
+
+/**
+ * Build the transaction that removes a merchant's permission (`Revoke`). No
+ * value moves, and it takes effect at once: the merchant's next charge fails.
+ *
+ * The merchant stays in the wallet's `members` until a proposal without it is
+ * applied (`buildProposeMembers`); without a permission, being a member lets
+ * it charge nothing.
+ */
+export async function buildRevoke(
+  builder: TxBuilder,
+  input: RevokeInput,
+): Promise<RevokeTx> {
+  const { state } = input;
+  const permission = permissionOf(state, input.puller);
+  const permissions = currentPermissions(state).filter((_, i) => i !== permission.index);
+  const parts = walletSpendParts(state, {
+    redeemer: revokeRedeemer(permission.index),
+    signer: state.instance.params.owner,
+    continuation: walletOutput(state, state.value, walletDatumOf(state, permissions)),
+  });
+  const tx = await buildUnsigned(builder, parts, input.payer);
+  return { ...tx, permission };
+}
+
+// --------------------------------------------------------------- owner pay
+
+export type OwnerPayInput = {
+  state: AccountState;
+  /** The owner: pays the fee. */
+  payer: Payer;
+  /** Who is paid: a bech32 address. */
+  recipient: string;
+  /** What leaves the wallet, by unit (`lovelace` for ADA). */
+  amount: Value;
+};
+
+/**
+ * Build a payment from the wallet to a third party, signed by the owner. It
+ * uses the library's `walletSpendParts` unchanged: the redeemer that builder
+ * sends to every spender, `Constr 0 []`, is our `OwnerSpend`, which lets value
+ * move and leaves the permissions as they are.
+ *
+ * When the payment holds no ADA, the ADA its output needs comes from the
+ * payer, not from the wallet.
+ */
+export async function buildOwnerPay(
+  builder: TxBuilder,
+  input: OwnerPayInput,
+): Promise<UnsignedTx> {
+  const { state } = input;
+  const { instance } = state;
+  if (instance.wallet.unit in input.amount) {
+    throw new OneSignError("INVALID_ARGUMENT", "The wallet's own NFT cannot be paid out");
+  }
+  const remaining = subtractValue(state.value, input.amount);
+  const datum = walletDatumOf(state, currentPermissions(state));
+  await requireMinAda(builder, walletOutput(state, remaining, datum), remaining);
+
+  const parts = libraryWalletSpendParts({
+    script: instance.wallet.script,
+    walletUtxo: state.walletUtxo,
+    settingsUtxo: state.settingsUtxo,
+    datum,
+    payoutAddress: input.recipient,
+    payoutAmount: assetsOf(input.amount),
+    changeAmount: assetsOf(remaining),
+    signers: [instance.params.owner],
+    spenderScripts: [instance.pullPermissions.script],
+  });
+  return buildUnsigned(builder, parts, input.payer);
+}
