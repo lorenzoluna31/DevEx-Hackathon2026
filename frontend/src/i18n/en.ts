@@ -20,10 +20,10 @@ export const en: Messages = {
 
   common: {
     appName: "OneSign",
-    availableIn6b: "Available in 6b",
     close: "Close",
     cancel: "Cancel",
     retry: "Try again",
+    continue: "Continue",
     loading: "Loading…",
     refresh: "Refresh",
     merchant: (shortKey: string) => `Merchant ${shortKey}`,
@@ -61,25 +61,26 @@ export const en: Messages = {
   wallet: {
     title: "Connect wallet",
     intro:
-      "Pick a wallet installed in this browser. OneSign reads your address and your balance; this version does not sign anything yet.",
+      "Pick a wallet installed in this browser. OneSign reads your address and your balance, and asks you for one signature per transaction: your keys never leave the wallet.",
     none: "No wallet was found in this browser. Install Lace, Eternl or Nami, switch it to preprod and look again.",
     rescan: "Look again",
     connecting: (name: string) => `Approve the connection in ${name}…`,
     connected: (name: string) => `Wallet connected: ${name}`,
     disconnected: "Wallet disconnected",
-    wrongNetwork: "That wallet is on mainnet. Switch it to preprod and connect it again.",
+    wrongNetwork: "That wallet is on mainnet. Switch it to Preprod and connect it again.",
     menu: "Connected wallet",
     copyAddress: "Copy address",
     addressCopied: "Address copied",
     copyFailed: "Could not copy. Select the text and copy it by hand.",
     disconnect: "Disconnect",
     balance: "Balance",
+    tusdm: "Test tUSDM",
   },
 
   setup: {
     providerTitle: "The chain reader is not set up",
     missingKey:
-      "Copy frontend/.env.example to frontend/.env, fill in VITE_PROVIDER_API_KEY with a preprod key and restart npm run dev.",
+      "Copy frontend/.env.example to frontend/.env, fill in VITE_PROVIDER_API_KEY with a preprod key and run just frontend again.",
     unknownProvider: (value: string) =>
       `VITE_PROVIDER says "${value}". The providers this app knows are demeter and blockfrost.`,
     wrongNetwork:
@@ -97,6 +98,7 @@ export const en: Messages = {
     haveOne: "Already have an account?",
     saved: "Accounts you already loaded in this browser",
     paste: "Paste the account's data",
+    demo: "See the demo account",
   },
 
   accountForm: {
@@ -120,7 +122,8 @@ export const en: Messages = {
 
   createAccount: {
     title: "Create your OneSign account",
-    intro: "Two transactions, both signed by you. Neither gives anyone a permission.",
+    intro:
+      "Two transactions, both signed by you, one after the other. Neither gives anyone a permission.",
     steps: {
       settings: {
         title: "Create the settings",
@@ -133,6 +136,12 @@ export const en: Messages = {
     },
     after: "Then you deposit tUSDM and ADA, and you can subscribe to a plan.",
     submit: "Create account",
+    resume:
+      "An account of yours is half made: its settings are on chain and its Smart Wallet is still to be created.",
+    running: "Creating your account",
+    done: "Account created",
+    seedRetry:
+      "Someone registered one of the account's scripts first. Trying again from another UTxO: the wallet will ask for one more signature.",
   },
 
   account: {
@@ -162,8 +171,13 @@ export const en: Messages = {
     title: "Deposit into your account",
     amount: "Amount in tUSDM",
     ada: "ADA for the account (optional)",
+    adaHint: "Left empty, the deposit adds the ADA the account needs to hold its permissions.",
     help: "Only you can deposit: owner_deposit requires your signature.",
     submit: "Deposit",
+    inWallet: (amount: string) => `Your wallet holds ${amount} tUSDM.`,
+    tooMuch: "That is more than your wallet holds.",
+    running: (amount: string) => `Depositing ${amount}`,
+    done: "Deposit confirmed",
   },
 
   pay: {
@@ -176,6 +190,9 @@ export const en: Messages = {
     notAnAmount: "Type an amount, for example 12.5.",
     tooMuch: "That is more than the account holds.",
     notAnAddress: "That does not look like a Cardano address.",
+    notTestnet: "That address is not of a test network: it has to start with addr_test1.",
+    running: (amount: string) => `Paying ${amount}`,
+    done: "Payment confirmed",
   },
 
   permissions: {
@@ -195,6 +212,7 @@ export const en: Messages = {
     },
     lastNever: "Not charged yet",
     revoke: "Revoke",
+    finish: "Finish activating",
     badges: {
       active: "Active",
       charged: "Charged",
@@ -209,13 +227,20 @@ export const en: Messages = {
       appliesIn: (countdown: string) => `Can be applied in ${countdown}`,
       ready: "Ready to apply",
       apply: "Apply",
+      applying: "Applying the change of members",
+      applied: "Change of members applied",
+    },
+    leftover: {
+      title: (name: string) => `${name} is still a member of the account`,
+      body: "It holds no permission any more, so it cannot charge. The change of members that takes it out is still to be proposed.",
+      action: "Take it out of the members",
     },
   },
 
   revoke: {
     title: (name: string) => `Revoke the permission of ${name}`,
     body: (name: string) =>
-      `With your signature, ${name} can no longer charge you, at once. Then its removal from your account's members is proposed.`,
+      `With your signature, ${name} can no longer charge you, at once. Then it is taken out of your account's members, with two more signatures.`,
     steps: {
       revoke: {
         title: "Revoke the permission",
@@ -235,12 +260,16 @@ export const en: Messages = {
       },
     },
     submit: "Revoke",
+    revoked: "Revoked. The merchant can no longer charge.",
+    running: (name: string) => `Revoking the permission of ${name}`,
+    done: (name: string) => `${name} is no longer a member of your account`,
   },
 
   plans: {
     title: "Available plans",
     subscribe: "Subscribe",
     subscribed: "Active",
+    inProgress: "In progress",
     merchant: "Merchant",
     payee: "Paid to",
     needAccount: "You need a OneSign account to subscribe.",
@@ -269,6 +298,14 @@ export const en: Messages = {
       },
     },
     submit: "Start",
+    signatures:
+      "Three signatures, one per transaction. You can close this window: what was done stays on chain and is picked up from there.",
+    starts: (clock: string, countdown: string) =>
+      `The first period starts at ${clock}, in ${countdown}: by then the merchant will be able to charge.`,
+    startsAt: (when: string) => `The first period starts on ${when}.`,
+    running: (name: string) => `Subscribing to ${name}`,
+    done: (name: string) => `Subscription active: ${name} can charge now`,
+    active: "Subscription active. The merchant can charge every period, until you revoke it.",
   },
 
   stepper: {
@@ -304,8 +341,12 @@ export const en: Messages = {
     empty: "Once a merchant holds a permission, every period and what it charged shows up here.",
     choose: "Permission",
     period: "Period",
-    summary: (charged: string, limit: string, symbol: string) =>
-      `Charged ${charged} of a possible ${limit} ${symbol}`,
+    summary: (amount: string, charged: number, shown: number) =>
+      `Charged ${amount} in ${charged} of ${shown === 1 ? "1 period" : `${shown} periods`}`,
+    lost: "Periods that go uncharged are lost: the merchant cannot charge them later.",
+    skipped: (count: number) =>
+      count === 1 ? "1 uncharged period is not shown." : `${count} uncharged periods are not shown.`,
+    skippedTick: "…",
   },
 
   merchant: {
@@ -334,6 +375,8 @@ export const en: Messages = {
       closesIn: (countdown: string) => `Closes in ${countdown}`,
       nextIn: (countdown: string) => `Next in ${countdown}`,
       charge: (amount: string) => `Charge ${amount}`,
+      charging: (amount: string) => `Charging ${amount}`,
+      charged: (amount: string, period: number) => `Charge confirmed: ${amount}, period ${period}`,
     },
     reasons: {
       connect: "Connect the merchant's wallet.",
@@ -341,6 +384,7 @@ export const en: Messages = {
         "You are not a member of this account yet: the customer has to apply the change of members.",
       insufficient: (held: string) =>
         `The account cannot cover this charge: it holds ${held}.`,
+      sample: "Sample data: this button sends nothing.",
     },
     charges: {
       title: "Charges made",
@@ -381,6 +425,7 @@ export const en: Messages = {
       pullPermissions: "pull_permissions",
       ownerDeposit: "owner_deposit",
       smartWallet: "Smart Wallet",
+      settings: "Settings",
       ledger: "The ledger",
     },
     rejected: "Refused",
@@ -453,11 +498,42 @@ export const en: Messages = {
     },
     cheat: {
       title: "Try to cheat",
-      body: "Each button will build the cheating transaction with the merchant's wallet, submit it to preprod and show who refuses it.",
+      body: "Each button builds a cheating transaction, signs it with the merchant's wallet and really submits it to preprod. The node refuses it, and here you see what stopped it. It costs nothing: a refused transaction reaches no block.",
+      account: (address: string) => `Against the account ${address}, the one picked in Merchant.`,
+      noAccount: "Pick a customer's account in the Merchant view.",
+      noPermission:
+        "The connected wallet holds no permission on that account. Connect the merchant's wallet.",
       buttons: {
         chargeTwice: "Charge twice",
         charge25: "Charge 25",
         chargeElsewhere: "Charge another address",
+      },
+      chargeMore: (amount: string) => `Charge ${amount}`,
+      running: {
+        chargeTwice: "Attack: charge twice in the period",
+        charge25: "Attack: charge more than the permission",
+        chargeElsewhere: "Attack: charge another address",
+      },
+      blockers: {
+        notChargedYet:
+          "This period was not charged yet. Charge it from Merchant, then try to charge it again.",
+        nothingMoreToTake:
+          "The account holds no more than the permission's amount: there is nothing more to try to take.",
+        noOtherAddress: "There is no other address to send the charge to.",
+      },
+      result: {
+        refused: "Refused by the node",
+        accepted: "The node ACCEPTED the transaction",
+        acceptedBody: "This must never happen: it would be a hole in the contract. Keep the hash.",
+        what: {
+          chargeTwice: (period: number) => `A second charge of period ${period}.`,
+          charge25: (tried: string, limit: string) => `A charge of ${tried} with a permission of ${limit}.`,
+          chargeElsewhere: (address: string) =>
+            `A charge paid to ${address} instead of the permission's address.`,
+        },
+        unchanged: (amount: string) => `The account's balance did not change: ${amount} before and after.`,
+        changed: (before: string, after: string) =>
+          `The account's balance went from ${before} to ${after}.`,
       },
     },
   },
@@ -465,6 +541,25 @@ export const en: Messages = {
   toasts: {
     region: "Notifications",
     dismiss: "Dismiss",
+    technical: "Technical detail",
+  },
+
+  tx: {
+    phase: {
+      preparing: "Building the transaction…",
+      waitingChain: "Waiting for the chain…",
+      signing: "Sign in your wallet…",
+      submitting: "Submitting to preprod…",
+      confirming: "Confirming…",
+    },
+    gate: {
+      noProvider: "The provider has to be set up before a transaction can be sent.",
+      connect: "Connect your wallet to sign.",
+      wrongNetwork: "Switch your wallet to Preprod",
+      noKey: "That wallet has no key of its own to sign with.",
+      notOwner: "This account belongs to another wallet. Connect its owner's wallet to sign.",
+      busy: "Another transaction is on its way. Wait for it to finish.",
+    },
   },
 
   errors: {
@@ -510,8 +605,41 @@ export const en: Messages = {
       "The provider refused the key. Check VITE_PROVIDER_API_KEY in frontend/.env: it must be a preprod key.",
     providerRateLimited: "The provider is limiting requests. Wait a few seconds.",
     providerFailed: (status: number) => `The provider answered with an error (${status}).`,
+    providerBehind:
+      "The provider does not show the latest confirmed transaction yet. Wait a few seconds and try again.",
     walletDeclined: "You declined the request in the wallet.",
     walletFailed: "The wallet did not answer as expected. Open it and try again.",
+    signDeclined: "You cancelled the signature",
+    missingSignatures: "The connected wallet is not the one that has to sign this transaction.",
+    rejected: "The node refused the transaction. Nothing was changed.",
+    rejectedBy: (who: string) => `${who} refused the transaction. Nothing was changed.`,
+    rejectedByScript: "A contract refused the transaction. Nothing was changed.",
+    rejectedByRule: (rule: string) =>
+      `The ledger refused the transaction (${rule}). Nothing was changed.`,
+    ledger: {
+      outsideValidity:
+        "The transaction arrived outside its validity window: it was signed late, or the period closed first. Nothing was changed; try again.",
+      badInputs:
+        "One of the transaction's inputs was already spent: the account or your wallet just changed. Try again.",
+    },
+    submitFailed: "The transaction could not be submitted. Try again: nothing is paid twice.",
+    txExpired:
+      "The transaction did not reach a block before it expired. Nothing was changed: try again.",
+    txNotConfirmed:
+      "Five minutes went by and the transaction is not on chain yet. It may still land: look it up in the explorer before repeating it.",
+    walletEmpty:
+      "No funds of your wallet were found on Preprod. Check that it is on Preprod (not Preview) and that it holds test ADA.",
+    walletShort: (missing: string | null) =>
+      missing === null
+        ? "Your wallet does not hold enough for this transaction."
+        : `Your wallet is ${missing} short for this transaction.`,
+    noCollateral:
+      "Your wallet has nothing to put up as collateral: it needs about 5 tADA free, without other tokens.",
+    wouldBeRefused: "The contract would refuse this transaction, so it was not sent.",
+    wouldBeRefusedBy: (who: string) => `${who} would refuse this transaction, so it was not sent.`,
+    stateChanged: "The account or your wallet changed while the transaction was being built. Try again.",
+    buildFailed: "The transaction could not be built.",
+    aborted: "Operation stopped.",
     unknown: "Something failed and it is not clear what. Try again.",
   },
 };

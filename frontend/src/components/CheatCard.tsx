@@ -1,0 +1,250 @@
+import { ExternalLink, FlaskConical, ShieldX } from "lucide-react";
+import { useState } from "react";
+
+import { type CheatId, CHEATS } from "@/config/attacks";
+import { explorerTxUrl, NETWORK_ID } from "@/config/network";
+import { useAccount } from "@/hooks/useAccount";
+import { useFormat } from "@/hooks/useFormat";
+import { useNow } from "@/hooks/useNow";
+import { useSavedAccounts } from "@/hooks/useSavedAccounts";
+import { useTx } from "@/hooks/useTx";
+import { useWallet } from "@/hooks/useWallet";
+import { useT } from "@/i18n";
+import { cheat, type CheatResult, minPullWindowMs, overchargeOf } from "@/lib/actions";
+import { describeRefusal } from "@/lib/errors";
+import { formatCountdown, shorten } from "@/lib/format";
+import { chargeStatus, tokenOf } from "@/lib/onesign";
+import type { AccountView, ConnectedWallet, PermissionView } from "@/types";
+import { Badge } from "@/ui/Badge";
+import { Button } from "@/ui/Button";
+import { Card } from "@/ui/Card";
+import { Notice, Soon } from "@/ui/Notice";
+import { GLASS_INSET, META, MONO } from "@/ui/tokens";
+
+import { useToasts } from "./Toasts";
+
+/**
+ * Why an attack cannot be tried right now, in words, or null when it can.
+ * The same conditions `cheat` checks on the chain's own clock before it
+ * builds anything (`lib/actions.ts`).
+ */
+function cheatBlocker(
+  id: CheatId,
+  permission: PermissionView,
+  account: AccountView,
+  now: number,
+  t: ReturnType<typeof useT>,
+): string | null {
+  if (!permission.pullerIsMember) return t.merchant.reasons.notMember;
+  // The range of the attack is the one a charge of the current period would
+  // carry: asked as if the period had not been charged.
+  const current = chargeStatus({ ...permission, lastPeriod: -1 }, now, undefined, {
+    minWindowMs: minPullWindowMs(permission.periodMs),
+  });
+  if (current.status === "ended") return t.errors.PERMISSION_ENDED;
+  if (current.status === "waiting") {
+    const countdown = formatCountdown(current.opensAt - now);
+    return current.reason === "notStarted"
+      ? t.errors.PERMISSION_NOT_STARTED(countdown)
+      : t.errors.PERIOD_ENDING(countdown);
+  }
+  const words = t.security.cheat.blockers;
+  if (id === "chargeTwice" && permission.lastPeriod !== current.period) return words.notChargedYet;
+  if (id === "charge25") {
+    const held =
+      account.tokens.find((each) => each.token.unit === permission.token.unit)?.quantity ?? 0n;
+    if (held <= permission.amount) return words.nothingMoreToTake;
+  }
+  return null;
+}
+
+/** What an attack came to: who refused it, and that the wallet did not change. */
+function CheatOutcome({ result }: { result: CheatResult }) {
+  const t = useT();
+  const format = useFormat();
+  const words = t.security.cheat.result;
+  const token = tokenOf(result.unit);
+  const amount = (quantity: bigint) => format.token({ token, quantity });
+  const what = {
+    chargeTwice: words.what.chargeTwice(result.tried.period),
+    charge25: words.what.charge25(amount(result.tried.amount), amount(result.tried.limit)),
+    chargeElsewhere: words.what.chargeElsewhere(shorten(result.tried.payee, 14, 6)),
+  }[result.id];
+  const refused = result.verdict === "refused";
+
+  return (
+    <li className={`flex flex-col gap-2 p-4 ${GLASS_INSET}`} data-cheat={result.id} data-verdict={result.verdict}>
+      <div className="flex flex-wrap items-center gap-3">
+        {refused ? (
+          <Badge tone="alert">{t.security.rejected}</Badge>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DC2626] px-2.5 py-1 text-xs font-bold text-white">
+            <ShieldX aria-hidden className="size-3.5" />
+            {words.accepted}
+          </span>
+        )}
+        <p className="min-w-0 flex-1 basis-48 font-semibold text-[#0F172A]">{what}</p>
+      </div>
+      <p className="text-sm leading-6 text-slate-600">
+        {refused ? describeRefusal(result.refusal, t) : words.acceptedBody}{" "}
+        {result.untouched && result.before === result.after
+          ? words.unchanged(amount(result.after))
+          : words.changed(amount(result.before), amount(result.after))}
+      </p>
+      {!refused && (
+        <a
+          href={explorerTxUrl(result.txHash)}
+          target="_blank"
+          rel="noreferrer"
+          className={`inline-flex items-center gap-1.5 text-[#0033AD] underline underline-offset-2 ${MONO}`}
+        >
+          {shorten(result.txHash, 10, 8)}
+          <ExternalLink aria-hidden className="size-3.5" />
+        </a>
+      )}
+      {result.technical !== "" && (
+        <details className="text-[0.8125rem]">
+          <summary className="cursor-pointer font-semibold text-slate-600 hover:text-[#0F172A]">
+            {t.toasts.technical}
+          </summary>
+          <p className={`mt-1.5 max-h-48 overflow-y-auto break-all text-slate-600 ${MONO}`}>
+            {result.technical}
+          </p>
+        </details>
+      )}
+    </li>
+  );
+}
+
+/** The amount "charge more" would try to take, with its symbol. */
+function overchargeLabel(permission: PermissionView, format: ReturnType<typeof useFormat>): string {
+  return format.amount(overchargeOf(permission.amount), permission.token.decimals);
+}
+
+/**
+ * "Try to cheat": three attacks a person sends themselves, with the merchant's
+ * wallet connected, against the account picked in the merchant view. Each is a
+ * real transaction, signed and submitted to preprod, that the node must
+ * refuse. What comes back is shown in a toast and kept in the card: who
+ * refused it, the node's own words, and the wallet's balance, unchanged.
+ */
+export function CheatCard() {
+  const t = useT();
+  const format = useFormat();
+  const now = useNow();
+  const tx = useTx();
+  const toasts = useToasts();
+  const wallet = useWallet();
+  const saved = useSavedAccounts();
+  const record =
+    saved.accounts.find((account) => account.address === saved.selected.merchant) ?? null;
+  const query = useAccount(record);
+  const [results, setResults] = useState<CheatResult[]>([]);
+  const words = t.security.cheat;
+
+  const connected: ConnectedWallet | null = wallet.status === "connected" ? wallet.wallet : null;
+  const account = query.status === "ready" ? query.account : null;
+  const permission =
+    account?.permissions.find((each) => each.puller === connected?.keyHash) ?? null;
+
+  // What stands in the way of every attack, before each one's own reasons.
+  const gate =
+    record === null
+      ? words.noAccount
+      : connected === null
+        ? t.merchant.reasons.connect
+        : connected.networkId !== NETWORK_ID
+          ? t.tx.gate.wrongNetwork
+          : account === null
+            ? query.status === "missing" || query.status === "error"
+              ? t.account.errorTitle
+              : t.common.loading
+            : permission === null
+              ? words.noPermission
+              : tx.gate();
+
+  const attempt = async (id: CheatId) => {
+    if (record === null) return;
+    const result = await tx.run({ key: `cheat:${id}`, title: words.running[id], record }, (session) =>
+      cheat(session, record, id),
+    );
+    if (!result.ok) return;
+    const outcome = result.value;
+    setResults((earlier) => [outcome, ...earlier].slice(0, 6));
+    const token = tokenOf(outcome.unit);
+    const held = (quantity: bigint) => format.token({ token, quantity });
+    const balance =
+      outcome.untouched && outcome.before === outcome.after
+        ? words.result.unchanged(held(outcome.after))
+        : words.result.changed(held(outcome.before), held(outcome.after));
+    if (outcome.verdict === "refused") {
+      toasts.push({
+        kind: "refused",
+        title: words.result.refused,
+        detail: `${describeRefusal(outcome.refusal, t)} ${balance}`,
+        technical: outcome.technical,
+      });
+    } else {
+      toasts.push({
+        kind: "error",
+        title: words.result.accepted,
+        detail: `${words.result.acceptedBody} ${balance}`,
+        txHash: outcome.txHash,
+      });
+    }
+  };
+
+  return (
+    <Card title={words.title}>
+      <p className="max-w-[70ch] text-[0.9375rem] leading-7 text-slate-600">{words.body}</p>
+      {record !== null && (
+        <p className={`mt-2 ${META}`}>{words.account(shorten(record.address, 14, 6))}</p>
+      )}
+
+      <ul className="mt-5 grid gap-3 @2xl:grid-cols-3">
+        {CHEATS.map((each) => {
+          const blocker =
+            gate ??
+            (permission === null || account === null
+              ? null
+              : cheatBlocker(each.id, permission, account, now, t));
+          const running = tx.activity?.key === `cheat:${each.id}`;
+          const label =
+            each.id === "charge25" && permission !== null
+              ? words.chargeMore(`${overchargeLabel(permission, format)} ${permission.token.symbol}`)
+              : words.buttons[each.id];
+          return (
+            <li key={each.id} className="flex flex-col gap-2">
+              <Button
+                variant="dark"
+                block
+                icon={<FlaskConical />}
+                disabled={blocker !== null && !running}
+                loading={running}
+                onClick={() => attempt(each.id)}
+                data-cheat-button={each.id}
+              >
+                {label}
+              </Button>
+              {blocker !== null && !running && <Soon>{blocker}</Soon>}
+            </li>
+          );
+        })}
+      </ul>
+
+      {query.status === "ready" && query.refreshError !== null && (
+        <div className="mt-4">
+          <Notice kind="error">{t.account.stale}</Notice>
+        </div>
+      )}
+
+      {results.length > 0 && (
+        <ul className="mt-5 flex flex-col gap-3" aria-live="polite">
+          {results.map((result, index) => (
+            <CheatOutcome key={`${result.txHash}:${index}`} result={result} />
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}

@@ -7,9 +7,12 @@ import { useFormat } from "@/hooks/useFormat";
 import { useHistory } from "@/hooks/useHistory";
 import { useNow } from "@/hooks/useNow";
 import { useSavedAccounts } from "@/hooks/useSavedAccounts";
+import { useTx } from "@/hooks/useTx";
 import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
+import { NETWORK_ID } from "@/config/network";
 import { accountsStore } from "@/lib/accounts";
+import { charge as sendCharge, minPullWindowMs } from "@/lib/actions";
 import { humanizeError } from "@/lib/errors";
 import { formatCountdown, shorten } from "@/lib/format";
 import { chargeStatus } from "@/lib/onesign";
@@ -22,6 +25,7 @@ import { GLASS_INSET, INPUT, LABEL, META, MONO } from "@/ui/tokens";
 
 import { AccountDataForm } from "./AccountDataForm";
 import { MerchantMark } from "./PermissionRow";
+import { useToasts } from "./Toasts";
 import { HistoryCard, SetupCard } from "./WalletView";
 
 /**
@@ -38,6 +42,7 @@ function chargeBlocker(
   held: string,
 ): string | null {
   if (wallet === null) return t.merchant.reasons.connect;
+  if (wallet.networkId !== NETWORK_ID) return t.tx.gate.wrongNetwork;
   if (wallet.keyHash !== permission.puller) return t.errors.NO_PERMISSION;
   if (charge.status === "ended") return t.errors.PERMISSION_ENDED;
   if (!permission.pullerIsMember) return t.merchant.reasons.notMember;
@@ -58,27 +63,46 @@ type ChargePanelProps = {
   account: AccountView;
   /** The merchant's wallet, when one is connected. */
   wallet: ConnectedWallet | null;
+  /** Charges the current period. Without it the panel only shows: sample data. */
+  onCharge?(permission: PermissionView): void;
+  /** Whether this permission's charge is on its way. */
+  charging?: boolean;
+  /** Whether another transaction of the page is on its way. */
+  busy?: boolean;
 };
 
 /**
  * A permission, for the merchant that holds it: what it is worth, whether its
  * current period can be charged, and the button that charges it. When it
- * cannot be charged the button is disabled and the reason is written under it.
+ * cannot be charged the button is disabled and the reason is written next to
+ * it: the same refusals the off-chain builder gives (`pullWindow`), asked
+ * again every second.
  */
-export function ChargePanel({ permission, account, wallet }: ChargePanelProps) {
+export function ChargePanel({
+  permission,
+  account,
+  wallet,
+  onCharge,
+  charging = false,
+  busy = false,
+}: ChargePanelProps) {
   const t = useT();
   const format = useFormat();
   const now = useNow();
   const reasonId = useId();
-  const charge = chargeStatus(permission, now);
+  // A charge needs enough of the period left to be signed and reach a block.
+  const charge = chargeStatus(permission, now, undefined, {
+    minWindowMs: minPullWindowMs(permission.periodMs),
+  });
   const amount = format.token({ token: permission.token, quantity: permission.amount });
   const balance =
     account.tokens.find((each) => each.token.unit === permission.token.unit)?.quantity ?? 0n;
   const held = format.token({ token: permission.token, quantity: balance });
 
   const blocker = chargeBlocker(permission, charge, account, wallet, now, t, held);
-  // This phase sends no transaction: a charge that could be made still waits.
-  const reason = blocker ?? t.common.availableIn6b;
+  const reason =
+    blocker ??
+    (onCharge === undefined ? t.merchant.reasons.sample : busy && !charging ? t.tx.gate.busy : null);
   const ready = charge.status === "chargeable" && permission.pullerIsMember;
 
   return (
@@ -136,12 +160,24 @@ export function ChargePanel({ permission, account, wallet }: ChargePanelProps) {
       </dl>
 
       <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button size="lg" icon={<HandCoins />} disabled aria-describedby={reasonId}>
+        <Button
+          size="lg"
+          icon={<HandCoins />}
+          disabled={reason !== null}
+          loading={charging}
+          onClick={() => onCharge?.(permission)}
+          aria-describedby={reason === null ? undefined : reasonId}
+        >
           {t.merchant.permission.charge(amount)}
         </Button>
-        <p id={reasonId} className="min-w-0 flex-1 basis-56 text-sm font-medium leading-5 text-slate-600">
-          {reason}
-        </p>
+        {reason !== null && !charging && (
+          <p
+            id={reasonId}
+            className="min-w-0 flex-1 basis-56 text-sm font-medium leading-5 text-slate-600"
+          >
+            {reason}
+          </p>
+        )}
       </div>
     </li>
   );
@@ -206,6 +242,9 @@ function CustomerCard({ order, className }: { order?: number; className?: string
 export function MerchantView() {
   const t = useT();
   const now = useNow();
+  const format = useFormat();
+  const toasts = useToasts();
+  const tx = useTx();
   const wallet = useWallet();
   const { problem, hasBlueprint } = useChain();
   const saved = useSavedAccounts();
@@ -225,6 +264,24 @@ export function MerchantView() {
   // permission of the account, to look at.
   const mine = account?.permissions.filter((each) => each.puller === connected?.keyHash) ?? [];
   const shown = connected === null ? (account?.permissions ?? []) : mine;
+
+  // The charge: `buildPull` of the off-chain library, signed by the merchant.
+  // What the screen shows afterwards is read from the chain once it confirms.
+  const charge = async (permission: PermissionView) => {
+    if (record === null) return;
+    const amount = format.token({ token: permission.token, quantity: permission.amount });
+    const result = await tx.run(
+      { key: `charge:${permission.puller}`, title: words.charging(amount), record },
+      (session) => sendCharge(session, record, now),
+    );
+    if (result.ok) {
+      toasts.push({
+        kind: "success",
+        title: words.charged(amount, result.value.period),
+        txHash: result.value.txHash,
+      });
+    }
+  };
 
   return (
     <div className="grid gap-5 lg:grid-cols-12">
@@ -275,6 +332,9 @@ export function MerchantView() {
                     permission={permission}
                     account={account}
                     wallet={connected}
+                    onCharge={charge}
+                    charging={tx.activity?.key === `charge:${permission.puller}`}
+                    busy={tx.busy}
                   />
                 ))}
               </ul>

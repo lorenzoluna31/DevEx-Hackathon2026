@@ -160,7 +160,7 @@ export function WalletView() {
         <div className="lg:col-span-12">
           <NoAccountCard />
         </div>
-        <PlansCard account={null} order={1} className="lg:col-span-12" />
+        <PlansCard account={null} record={null} order={1} className="lg:col-span-12" />
       </div>
     );
   }
@@ -207,6 +207,7 @@ export function WalletView() {
       </div>
       <BalanceCard
         account={read}
+        record={record}
         fetchedAt={query.fetchedAt}
         refreshing={query.refreshing}
         stale={query.refreshError !== null}
@@ -214,7 +215,7 @@ export function WalletView() {
         order={1}
         className="lg:col-span-7"
       />
-      <PermissionsCard account={read} order={2} className="lg:col-span-7" />
+      <PermissionsCard account={read} record={record} order={2} className="lg:col-span-7" />
       <ChargesChart
         permissions={read.permissions}
         history={history.status === "ready" ? history.history.entries : []}
@@ -222,7 +223,7 @@ export function WalletView() {
         order={3}
         className="lg:col-span-5"
       />
-      <PlansCard account={read} order={4} className="lg:col-span-5" />
+      <PlansCard account={read} record={record} order={4} className="lg:col-span-5" />
       <HistoryCard
         query={history}
         order={5}

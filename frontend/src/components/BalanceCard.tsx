@@ -3,10 +3,13 @@ import { type ReactNode, useId, useState } from "react";
 
 import { useFormat } from "@/hooks/useFormat";
 import { useTick } from "@/hooks/useNow";
+import { useTx } from "@/hooks/useTx";
+import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
+import { deposit, pay } from "@/lib/actions";
 import { parseAmount } from "@/lib/format";
-import { looksLikeAddress } from "@/lib/onesign";
-import type { AccountView } from "@/types";
+import { looksLikeAddress, TADA, tusdmToken } from "@/lib/onesign";
+import type { AccountRecord, AccountView } from "@/types";
 import { Button, IconButton } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Notice, Soon } from "@/ui/Notice";
@@ -16,6 +19,8 @@ import { Modal } from "./Modal";
 
 type BalanceCardProps = {
   account: AccountView;
+  /** The account's parameters. Without them the card only shows: sample data. */
+  record: AccountRecord | null;
   /** When the account was read, on the local clock (POSIX ms). */
   fetchedAt: number;
   refreshing: boolean;
@@ -29,6 +34,7 @@ type BalanceCardProps = {
 /** What the account holds, how fresh that reading is, and the two ways to move money. */
 export function BalanceCard({
   account,
+  record,
   fetchedAt,
   refreshing,
   stale,
@@ -84,8 +90,18 @@ export function BalanceCard({
         </Button>
       </div>
 
-      <DepositDialog open={dialog === "deposit"} onClose={() => setDialog(null)} />
-      <PayDialog open={dialog === "pay"} onClose={() => setDialog(null)} account={account} />
+      <DepositDialog
+        open={dialog === "deposit"}
+        onClose={() => setDialog(null)}
+        account={account}
+        record={record}
+      />
+      <PayDialog
+        open={dialog === "pay"}
+        onClose={() => setDialog(null)}
+        account={account}
+        record={record}
+      />
     </Card>
   );
 }
@@ -159,23 +175,80 @@ function amountError(text: string, decimals: number, notAnAmount: string): strin
   return text.trim() === "" || parseAmount(text, decimals) !== null ? null : notAnAmount;
 }
 
-function DepositDialog({ open, onClose }: { open: boolean; onClose(): void }) {
+type DialogProps = {
+  open: boolean;
+  onClose(): void;
+  account: AccountView;
+  record: AccountRecord | null;
+};
+
+/**
+ * Deposit tUSDM, and ADA, into the account: `buildDeposit`, which only the
+ * owner can sign. Left empty, the ADA is what the account needs to hold a
+ * full list of permissions once the deposit is in, as the CLI works it out.
+ */
+function DepositDialog({ open, onClose, account, record }: DialogProps) {
   const t = useT();
+  const format = useFormat();
+  const tx = useTx();
+  const wallet = useWallet();
   const [amount, setAmount] = useState("");
   const [ada, setAda] = useState("");
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const connected = wallet.status === "connected" ? wallet.wallet : null;
+  const tusdm = parseAmount(amount, 6);
+  const lovelace = ada.trim() === "" ? null : parseAmount(ada, 6);
+  const amountProblem =
+    amountError(amount, 6, t.pay.notAnAmount) ??
+    (tusdm !== null && connected !== null && tusdm > connected.tusdm ? t.deposit.tooMuch : null);
+  const adaProblem = amountError(ada, 6, t.pay.notAnAmount);
+  // Something to deposit: tUSDM, or ADA alone.
+  const something = (tusdm ?? 0n) > 0n || (lovelace ?? 0n) > 0n;
+  const running = tx.activity?.key === "deposit";
+  const reason = record === null ? t.merchant.reasons.sample : tx.gate({ owner: account.owner });
+
+  const close = () => {
+    setFailure(null);
+    onClose();
+  };
+  const submit = async () => {
+    if (record === null) return;
+    setFailure(null);
+    const token = tusdmToken(record.tusdm ?? undefined);
+    const quantity = tusdm ?? 0n;
+    const what =
+      quantity > 0n
+        ? format.token({ token, quantity })
+        : format.token({ token: TADA, quantity: lovelace ?? 0n });
+    const result = await tx.run(
+      { key: "deposit", title: t.deposit.running(what), success: t.deposit.done, record },
+      (session) => deposit(session, record, { tusdm: quantity, lovelace }),
+    );
+    if (result.ok) {
+      setAmount("");
+      setAda("");
+      onClose();
+    } else if (!result.error.quiet) setFailure(result.error.message);
+  };
+
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={t.deposit.title}
       footer={
         <>
-          <Soon>{t.common.availableIn6b}</Soon>
-          <Button variant="glass" onClick={onClose}>
+          {reason !== null && !running && <Soon>{reason}</Soon>}
+          <Button variant="glass" onClick={close}>
             {t.common.cancel}
           </Button>
-          {/* Signing arrives with the transactions: this phase only reads. */}
-          <Button disabled icon={<ArrowDownToLine />}>
+          <Button
+            icon={<ArrowDownToLine />}
+            loading={running}
+            disabled={reason !== null || !something || amountProblem !== null || adaProblem !== null}
+            onClick={submit}
+          >
             {t.deposit.submit}
           </Button>
         </>
@@ -190,7 +263,8 @@ function DepositDialog({ open, onClose }: { open: boolean; onClose(): void }) {
           onChange={setAmount}
           inputMode="decimal"
           placeholder="100"
-          error={amountError(amount, 6, t.pay.notAnAmount)}
+          error={amountProblem}
+          hint={connected === null ? undefined : t.deposit.inWallet(format.amount(connected.tusdm, 6))}
         />
         <Field
           label={t.deposit.ada}
@@ -198,38 +272,79 @@ function DepositDialog({ open, onClose }: { open: boolean; onClose(): void }) {
           onChange={setAda}
           inputMode="decimal"
           placeholder="3"
-          error={amountError(ada, 6, t.pay.notAnAmount)}
+          error={adaProblem}
+          hint={t.deposit.adaHint}
         />
+        {failure !== null && <Notice kind="error">{failure}</Notice>}
       </div>
     </Modal>
   );
 }
 
-function PayDialog({ open, onClose, account }: { open: boolean; onClose(): void; account: AccountView }) {
+/** Pay tUSDM from the account to someone: `buildOwnerPay`, signed by the owner. */
+function PayDialog({ open, onClose, account, record }: DialogProps) {
   const t = useT();
   const format = useFormat();
+  const tx = useTx();
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState("");
+  const [failure, setFailure] = useState<string | null>(null);
 
   const parsed = parseAmount(amount, 6);
   const amountProblem =
     amountError(amount, 6, t.pay.notAnAmount) ??
     (parsed !== null && parsed > account.tusdm ? t.pay.tooMuch : null);
+  const to = recipient.trim();
   const recipientProblem =
-    recipient.trim() === "" || looksLikeAddress(recipient) ? null : t.pay.notAnAddress;
+    to === ""
+      ? null
+      : !looksLikeAddress(to)
+        ? t.pay.notAnAddress
+        : to.startsWith("addr_test1")
+          ? null
+          : t.pay.notTestnet;
+  const complete = to !== "" && parsed !== null && parsed > 0n;
+  const running = tx.activity?.key === "pay";
+  const reason = record === null ? t.merchant.reasons.sample : tx.gate({ owner: account.owner });
+
+  const close = () => {
+    setFailure(null);
+    onClose();
+  };
+  const submit = async () => {
+    if (record === null || parsed === null) return;
+    setFailure(null);
+    const what = format.token({ token: tusdmToken(record.tusdm ?? undefined), quantity: parsed });
+    const result = await tx.run(
+      { key: "pay", title: t.pay.running(what), success: t.pay.done, record },
+      (session) => pay(session, record, to, parsed),
+    );
+    if (result.ok) {
+      setRecipient("");
+      setAmount("");
+      onClose();
+    } else if (!result.error.quiet) setFailure(result.error.message);
+  };
 
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={t.pay.title}
       footer={
         <>
-          <Soon>{t.common.availableIn6b}</Soon>
-          <Button variant="glass" onClick={onClose}>
+          {reason !== null && !running && <Soon>{reason}</Soon>}
+          <Button variant="glass" onClick={close}>
             {t.common.cancel}
           </Button>
-          <Button disabled icon={<Send />}>
+          <Button
+            icon={<Send />}
+            loading={running}
+            disabled={
+              reason !== null || !complete || amountProblem !== null || recipientProblem !== null
+            }
+            onClick={submit}
+          >
             {t.pay.submit}
           </Button>
         </>
@@ -254,6 +369,7 @@ function PayDialog({ open, onClose, account }: { open: boolean; onClose(): void;
           error={amountProblem}
           hint={t.pay.available(format.amount(account.tusdm, 6))}
         />
+        {failure !== null && <Notice kind="error">{failure}</Notice>}
       </div>
     </Modal>
   );

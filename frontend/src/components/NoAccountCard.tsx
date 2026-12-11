@@ -2,48 +2,112 @@ import { ChevronDown, Plus } from "lucide-react";
 import { useId, useState } from "react";
 
 import { useSavedAccounts } from "@/hooks/useSavedAccounts";
+import { useTx } from "@/hooks/useTx";
+import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
-import { accountsStore } from "@/lib/accounts";
+import { accountsStore, pendingAccount } from "@/lib/accounts";
+import { createAccount } from "@/lib/actions";
+import { demoAccount } from "@/lib/demo";
 import { shorten } from "@/lib/format";
+import { instanceOf } from "@/lib/onesign";
+import type { PendingAccount } from "@/types";
 import { Button } from "@/ui/Button";
-import { Soon } from "@/ui/Notice";
+import { Notice, Soon } from "@/ui/Notice";
 import { BTN_GLASS, DOT_PINK, GLASS_CARD, META, MONO } from "@/ui/tokens";
+
+import { useToasts } from "./Toasts";
 
 import { AccountDataForm } from "./AccountDataForm";
 import { Modal } from "./Modal";
 import { type Step, Stepper } from "./Stepper";
 
-/** Creating an account, spelled out: two transactions, both the owner's. */
+/**
+ * Creating an account: two transactions, both the owner's. The Settings is
+ * launched and waited for; only then is the wallet minted, since some wallets
+ * do not sign a transaction that spends an output they have not seen in a
+ * block. An account left between the two is picked up where it was: what the
+ * second transaction needs is kept in this browser.
+ */
 export function CreateAccountDialog({ open, onClose }: { open: boolean; onClose(): void }) {
   const t = useT();
+  const tx = useTx();
+  const toasts = useToasts();
+  const wallet = useWallet();
   const words = t.createAccount;
+  const [failure, setFailure] = useState<string | null>(null);
+  // What was kept of an account left halfway, for the wallet that is connected.
+  const [kept, setKept] = useState<PendingAccount | null>(() => pendingAccount.get());
+  const keyHash = wallet.status === "connected" ? wallet.wallet.keyHash : null;
+  const resume = kept !== null && kept.owner === keyHash ? kept : null;
+
+  const running = tx.activity?.key === "create";
+  // The second step begins once the first transaction is confirmed.
+  const [launched, setLaunched] = useState(false);
+  const second = resume !== null || launched;
   const steps: Step[] = [
-    { ...words.steps.settings, state: "current" },
-    { ...words.steps.wallet, state: "upcoming" },
+    { ...words.steps.settings, state: second ? "done" : "current" },
+    { ...words.steps.wallet, state: second ? "current" : "upcoming" },
   ];
+  const reason = tx.gate();
+
+  const close = () => {
+    setFailure(null);
+    onClose();
+  };
+  const keep = (pending: PendingAccount | null) => {
+    pendingAccount.set(pending);
+    setKept(pending);
+  };
+  const submit = async () => {
+    setFailure(null);
+    setLaunched(false);
+    const result = await tx.run({ key: "create", title: words.running, success: words.done }, (session) =>
+      createAccount(session, resume, {
+        onLaunching: keep,
+        onLaunched: () => setLaunched(true),
+        onSeedRetry: () => toasts.push({ kind: "info", title: words.seedRetry }),
+      }),
+    );
+    setLaunched(false);
+    if (result.ok) {
+      keep(null);
+      const instance = instanceOf(result.value);
+      accountsStore.save(
+        { address: instance.wallet.address, params: result.value, tusdm: null },
+        "wallet",
+      );
+      onClose();
+    } else {
+      // A signature the person declined before anything was sent leaves no
+      // Settings behind: `createAccount` checks the chain when it resumes.
+      if (!result.error.quiet) setFailure(result.error.message);
+    }
+  };
+
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={close}
       title={words.title}
       size="wide"
       footer={
         <>
-          <Soon>{t.common.availableIn6b}</Soon>
-          <Button variant="glass" onClick={onClose}>
+          {reason !== null && !running && <Soon>{reason}</Soon>}
+          <Button variant="glass" onClick={close}>
             {t.common.cancel}
           </Button>
-          {/* Creating an account is two transactions: this phase only reads. */}
-          <Button disabled icon={<Plus />}>
-            {words.submit}
+          <Button disabled={reason !== null} loading={running} icon={<Plus />} onClick={submit}>
+            {resume === null ? words.submit : t.common.continue}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-5">
         <p className="text-sm leading-6 text-slate-600">{words.intro}</p>
+        {resume !== null && !running && <Notice>{words.resume}</Notice>}
         <Stepper steps={steps} />
         <p className="text-sm leading-6 text-slate-600">{words.after}</p>
+        {failure !== null && <Notice kind="error">{failure}</Notice>}
       </div>
     </Modal>
   );
@@ -60,6 +124,8 @@ export function NoAccountCard() {
   const [creating, setCreating] = useState(false);
   const [pasting, setPasting] = useState(false);
   const formId = useId();
+  // The account deployed for the demo, when this build can derive it.
+  const demo = demoAccount();
 
   return (
     <section
@@ -98,6 +164,15 @@ export function NoAccountCard() {
               className={`size-4 transition-transform motion-reduce:transition-none ${pasting ? "rotate-180" : ""}`}
             />
           </button>
+          {demo !== null && (
+            <button
+              type="button"
+              onClick={() => accountsStore.save(demo, "wallet")}
+              className={`inline-flex h-9 cursor-pointer items-center rounded-xl border px-3 text-[0.8125rem] font-semibold ${BTN_GLASS}`}
+            >
+              {t.noAccount.demo}
+            </button>
+          )}
         </div>
       </div>
 

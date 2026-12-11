@@ -1,13 +1,14 @@
-import { Check, FlaskConical, Layers, Scale, ShieldCheck } from "lucide-react";
+import { Check, Layers, Scale, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { type Attack, ATTACKS, CHEATS, type Refuser } from "@/config/attacks";
+import { type Attack, ATTACKS, type Refuser } from "@/config/attacks";
+import { useChain } from "@/hooks/useChain";
 import { useT } from "@/i18n";
 import { Badge } from "@/ui/Badge";
-import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
-import { Soon } from "@/ui/Notice";
 import { CARD_TITLE, GLASS_CARD, GLASS_INSET, META, MONO } from "@/ui/tokens";
+
+import { CheatCard } from "./CheatCard";
 
 // Who refuses, as a chip. Ours are blue; the library's and the ledger's are
 // neutral: they are not this project's.
@@ -80,11 +81,13 @@ function AttackCard({ attack, order }: { attack: Attack; order: number }) {
 /**
  * "Security": what a merchant, a stranger or a thief with a merchant's key
  * can try against a wallet, the rule that stops each attempt and who refuses
- * it (docs/security.md), and the place where a person will try it themselves.
+ * it (docs/security.md), and the place where a person tries three of them
+ * themselves, against preprod.
  */
 export function SecurityView() {
   const t = useT();
   const words = t.security;
+  const { chain, hasBlueprint } = useChain();
   return (
     <div className="flex flex-col gap-5">
       <Card title={words.intro.title}>
@@ -129,19 +132,9 @@ export function SecurityView() {
         </ul>
       </section>
 
-      <Card title={words.cheat.title}>
-        <p className="max-w-[70ch] text-[0.9375rem] leading-7 text-slate-600">{words.cheat.body}</p>
-        <div className="mt-5 flex flex-wrap items-center gap-3">
-          {CHEATS.map((cheat) => (
-            // Each sends a real transaction that must be refused: that takes
-            // the signing of the next phase.
-            <Button key={cheat.id} variant="dark" icon={<FlaskConical />} disabled>
-              {words.cheat.buttons[cheat.id]}
-            </Button>
-          ))}
-          <Soon>{t.common.availableIn6b}</Soon>
-        </div>
-      </Card>
+      {/* The attacks a person sends need the chain and the validators; the
+          cards above are the record of the battery, and need neither. */}
+      {chain !== null && hasBlueprint && <CheatCard />}
     </div>
   );
 }

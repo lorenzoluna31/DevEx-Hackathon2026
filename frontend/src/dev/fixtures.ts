@@ -334,6 +334,7 @@ export function sampleWallet(keyHash: string = OWNER): ConnectedWallet {
     address: serializeAddressObj(pubKeyAddress(keyHash), 0),
     keyHash,
     lovelace: 1_234_560_000n,
+    tusdm: 900n * ONE,
     networkId: 0,
   };
 }

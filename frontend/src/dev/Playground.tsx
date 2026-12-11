@@ -195,6 +195,7 @@ export default function Playground() {
           </div>
           <BalanceCard
             account={sample.account}
+            record={null}
             fetchedAt={sample.base}
             refreshing={false}
             stale={false}
@@ -206,7 +207,7 @@ export default function Playground() {
 
       <Section title="Permissions: open, charged, not started, ended; and a pending change of members">
         <div className="grid gap-5 lg:grid-cols-12">
-          <PermissionsCard account={sample.account} className="lg:col-span-7" />
+          <PermissionsCard account={sample.account} record={null} className="lg:col-span-7" />
           <ChargesChart
             permissions={sample.account.permissions}
             history={sample.history}
@@ -221,13 +222,13 @@ export default function Playground() {
             </Card>
           )}
           {/* The same card, for an account that was just created. */}
-          <PermissionsCard account={sample.empty} className="lg:col-span-5" />
+          <PermissionsCard account={sample.empty} record={null} className="lg:col-span-5" />
         </div>
       </Section>
 
       <Section title="Plans and history">
         <div className="grid gap-5 lg:grid-cols-12">
-          <PlansCard account={sample.account} className="lg:col-span-5" />
+          <PlansCard account={sample.account} record={null} className="lg:col-span-5" />
           <Card title={t.history.title} className="lg:col-span-7">
             <HistoryList entries={[sample.revoked, ...sample.history]} />
           </Card>

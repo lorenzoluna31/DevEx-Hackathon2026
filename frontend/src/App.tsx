@@ -8,6 +8,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { ToastProvider } from "@/components/Toasts";
 import { WalletView } from "@/components/WalletView";
 import { ChainProvider } from "@/hooks/useChain";
+import { TxProvider } from "@/hooks/useTx";
 import { useWallet, WalletProvider } from "@/hooks/useWallet";
 import { I18nProvider, useT } from "@/i18n";
 import { useRoute } from "@/lib/router";
@@ -61,7 +62,9 @@ export function App() {
       <ToastProvider>
         <ChainProvider>
           <WalletProvider>
-            <Shell />
+            <TxProvider>
+              <Shell />
+            </TxProvider>
           </WalletProvider>
         </ChainProvider>
       </ToastProvider>

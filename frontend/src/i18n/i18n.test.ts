@@ -41,8 +41,11 @@ describe("the dictionaries", () => {
       "Seguridad",
     ]);
     expect(t.header.connect).toBe("Conectar wallet");
-    expect(t.header.network.live).toBe("Preprod · Live");
-    expect(t.account.active).toBe("Active");
+    // In Spanish all the way: the pill of the network and the account's state.
+    expect(t.header.network.live).toBe("Preprod · En vivo");
+    expect(t.account.active).toBe("Activa");
+    expect(MESSAGES.en.header.network.live).toBe("Preprod · Live");
+    expect(MESSAGES.en.account.active).toBe("Active");
     expect(t.noAccount.create).toBe("Crear cuenta");
     expect(t.balance.deposit).toBe("Depositar");
     expect(t.balance.pay).toBe("Pagar a alguien");
@@ -54,7 +57,13 @@ describe("the dictionaries", () => {
     expect(t.merchant.permission.chargeableNow.toLowerCase()).toBe("cobrable ahora");
     expect(t.merchant.permission.nextIn("03:12").toLowerCase()).toBe("próximo en 03:12");
     expect(t.security.cheat.title).toBe("Intentá hacer trampa");
-    expect(t.common.availableIn6b.toLowerCase()).toBe("disponible en 6b");
+    expect(t.revoke.revoked).toBe("Revocado. El comercio ya no puede cobrar.");
+    expect(t.errors.signDeclined).toBe("Cancelaste la firma");
+    expect(t.tx.gate.wrongNetwork).toBe("Cambiá tu wallet a Preprod");
+    expect(t.tx.phase.confirming).toBe("Confirmando…");
+    expect(t.chart.lost).toBe(
+      "Los períodos sin cobrar se pierden: el comercio no puede cobrarlos después.",
+    );
   });
 
   it("write a length of time in each language", () => {

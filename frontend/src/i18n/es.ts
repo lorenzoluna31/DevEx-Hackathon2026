@@ -20,10 +20,10 @@ export const es = {
 
   common: {
     appName: "OneSign",
-    availableIn6b: "Disponible en 6b",
     close: "Cerrar",
     cancel: "Cancelar",
     retry: "Reintentar",
+    continue: "Continuar",
     loading: "Cargando…",
     refresh: "Actualizar",
     merchant: (shortKey: string) => `Comercio ${shortKey}`,
@@ -50,10 +50,10 @@ export const es = {
     language: "Idioma",
     connect: "Conectar wallet",
     network: {
-      live: "Preprod · Live",
+      live: "Preprod · En vivo",
       connecting: "Preprod · Conectando",
       offline: "Preprod · Sin conexión",
-      unconfigured: "Preprod · Sin provider",
+      unconfigured: "Preprod · Sin proveedor",
     },
     block: (height: string) => `Último bloque: ${height}`,
   },
@@ -61,30 +61,31 @@ export const es = {
   wallet: {
     title: "Conectar wallet",
     intro:
-      "Elegí una wallet instalada en este navegador. OneSign lee tu dirección y tu saldo; en esta versión todavía no firma nada.",
+      "Elegí una wallet instalada en este navegador. OneSign lee tu dirección y tu saldo, y te pide una firma por cada transacción: tus claves no salen de la wallet.",
     none: "No encontré wallets en este navegador. Instalá Lace, Eternl o Nami, pasala a preprod y buscá de nuevo.",
     rescan: "Buscar de nuevo",
     connecting: (name: string) => `Aprobá la conexión en ${name}…`,
     connected: (name: string) => `Wallet conectada: ${name}`,
     disconnected: "Wallet desconectada",
-    wrongNetwork: "Esa wallet está en mainnet. Pasala a preprod y conectala de nuevo.",
+    wrongNetwork: "Esa wallet está en mainnet. Cambiala a Preprod y conectala de nuevo.",
     menu: "Wallet conectada",
     copyAddress: "Copiar dirección",
     addressCopied: "Dirección copiada",
     copyFailed: "No se pudo copiar. Seleccioná el texto y copialo a mano.",
     disconnect: "Desconectar",
     balance: "Saldo",
+    tusdm: "tUSDM de prueba",
   },
 
   setup: {
     providerTitle: "Falta configurar cómo leer la cadena",
     missingKey:
-      "Copiá frontend/.env.example a frontend/.env, completá VITE_PROVIDER_API_KEY con una key de preprod y reiniciá npm run dev.",
+      "Copiá frontend/.env.example a frontend/.env, completá VITE_PROVIDER_API_KEY con una clave de preprod y volvé a correr just frontend.",
     unknownProvider: (value: string) =>
-      `VITE_PROVIDER dice "${value}". Los providers que conozco son demeter y blockfrost.`,
+      `VITE_PROVIDER dice "${value}". Los proveedores que conozco son demeter y blockfrost.`,
     wrongNetwork:
-      "La key de Blockfrost no es de preprod: un project id de preprod empieza con \"preprod\".",
-    blueprintTitle: "Este build no trae los validadores",
+      "La clave de Blockfrost no es de preprod: un project id de preprod empieza con \"preprod\".",
+    blueprintTitle: "Esta versión no trae los validadores",
     blueprintBody:
       "Sin el blueprint on-chain no puedo derivar las direcciones de una cuenta. Corré just build en la raíz del repositorio y recargá la página.",
   },
@@ -97,6 +98,7 @@ export const es = {
     haveOne: "¿Ya tenés una cuenta?",
     saved: "Cuentas que ya cargaste en este navegador",
     paste: "Pegar los datos de la cuenta",
+    demo: "Ver la cuenta de demo",
   },
 
   accountForm: {
@@ -111,16 +113,17 @@ export const es = {
         "No encuentro los parámetros de una cuenta: owner, settingsSeed, walletSeed, applyDelayMs, minPeriodMs y maxPermissions.",
       wrongNetwork: "Ese registro es de otra red. Esta app lee preprod.",
       addressMismatch:
-        "La dirección del registro no es la que dan sus parámetros con los validadores de este build. El registro se hizo con otros validadores.",
+        "La dirección del registro no es la que dan sus parámetros con los validadores de esta versión. El registro se hizo con otros validadores.",
       invalidParameters: "Los parámetros de la cuenta no son válidos.",
       blueprintMissing:
-        "Este build no trae los validadores, así que no puedo derivar la cuenta. Corré just build y recargá.",
+        "Esta versión no trae los validadores, así que no puedo derivar la cuenta. Corré just build y recargá.",
     },
   },
 
   createAccount: {
     title: "Crear tu cuenta OneSign",
-    intro: "Son dos transacciones que firmás vos. Ninguna le da permisos a nadie.",
+    intro:
+      "Son dos transacciones que firmás vos, una después de la otra. Ninguna le da permisos a nadie.",
     steps: {
       settings: {
         title: "Crear la configuración",
@@ -133,11 +136,17 @@ export const es = {
     },
     after: "Después depositás tUSDM y ADA, y ya podés suscribirte a un plan.",
     submit: "Crear cuenta",
+    resume:
+      "Tenés una cuenta a medio crear: la configuración ya está en la cadena y falta el Smart Wallet.",
+    running: "Creando tu cuenta",
+    done: "Cuenta creada",
+    seedRetry:
+      "Alguien registró antes uno de los scripts de la cuenta. Pruebo de nuevo desde otro UTxO: la wallet te va a pedir otra firma.",
   },
 
   account: {
     label: "Cuenta OneSign",
-    active: "Active",
+    active: "Activa",
     address: "Smart Wallet",
     copyAddress: "Copiar la dirección del Smart Wallet",
     forget: "Usar otra cuenta",
@@ -162,8 +171,13 @@ export const es = {
     title: "Depositar en tu cuenta",
     amount: "Monto en tUSDM",
     ada: "ADA para la cuenta (opcional)",
+    adaHint: "Si lo dejás vacío, se suma el ADA que la cuenta necesita para guardar sus permisos.",
     help: "Solo vos podés depositar: owner_deposit exige tu firma.",
     submit: "Depositar",
+    inWallet: (amount: string) => `Tu wallet tiene ${amount} tUSDM.`,
+    tooMuch: "Es más de lo que tiene tu wallet.",
+    running: (amount: string) => `Depositando ${amount}`,
+    done: "Depósito confirmado",
   },
 
   pay: {
@@ -176,6 +190,9 @@ export const es = {
     notAnAmount: "Escribí un monto, por ejemplo 12,5.",
     tooMuch: "Es más de lo que tiene la cuenta.",
     notAnAddress: "Eso no parece una dirección de Cardano.",
+    notTestnet: "Esa dirección no es de una red de prueba: tiene que empezar con addr_test1.",
+    running: (amount: string) => `Pagando ${amount}`,
+    done: "Pago confirmado",
   },
 
   permissions: {
@@ -195,6 +212,7 @@ export const es = {
     },
     lastNever: "Todavía no cobró",
     revoke: "Revocar",
+    finish: "Terminar de activar",
     badges: {
       active: "Activo",
       charged: "Cobrado",
@@ -209,13 +227,20 @@ export const es = {
       appliesIn: (countdown: string) => `Se aplica en ${countdown}`,
       ready: "Listo para aplicar",
       apply: "Aplicar",
+      applying: "Aplicando el cambio de miembros",
+      applied: "Cambio de miembros aplicado",
+    },
+    leftover: {
+      title: (name: string) => `${name} sigue siendo miembro de la cuenta`,
+      body: "Ya no tiene permiso, así que no puede cobrar. Falta proponer el cambio de miembros que lo saca.",
+      action: "Sacarlo de los miembros",
     },
   },
 
   revoke: {
     title: (name: string) => `Revocar el permiso de ${name}`,
     body: (name: string) =>
-      `Con tu firma, ${name} deja de poder cobrarte en el acto. Después se propone sacarlo de los miembros de tu cuenta.`,
+      `Con tu firma, ${name} deja de poder cobrarte en el acto. Después se lo saca de los miembros de tu cuenta, con dos firmas más.`,
     steps: {
       revoke: { title: "Revocar el permiso", body: "Vale desde que entra en un bloque. No mueve plata." },
       propose: {
@@ -229,12 +254,16 @@ export const es = {
       apply: { title: "Aplicar el cambio", body: "El comercio deja de ser miembro de tu cuenta." },
     },
     submit: "Revocar",
+    revoked: "Revocado. El comercio ya no puede cobrar.",
+    running: (name: string) => `Revocando el permiso de ${name}`,
+    done: (name: string) => `${name} ya no es miembro de tu cuenta`,
   },
 
   plans: {
     title: "Planes disponibles",
     subscribe: "Suscribirme",
     subscribed: "Activo",
+    inProgress: "En curso",
     merchant: "Comercio",
     payee: "Cobra en",
     needAccount: "Necesitás una cuenta OneSign para suscribirte.",
@@ -263,6 +292,14 @@ export const es = {
       },
     },
     submit: "Empezar",
+    signatures:
+      "Son tres firmas, una por transacción. Podés cerrar esta ventana: lo hecho queda en la cadena y se retoma desde ahí.",
+    starts: (clock: string, countdown: string) =>
+      `El primer período empieza a las ${clock}, en ${countdown}: para entonces el comercio ya va a poder cobrar.`,
+    startsAt: (when: string) => `El primer período empieza el ${when}.`,
+    running: (name: string) => `Suscribiéndote a ${name}`,
+    done: (name: string) => `Suscripción activa: ${name} ya puede cobrar`,
+    active: "Suscripción activa. El comercio puede cobrar cada período, hasta que lo revoques.",
   },
 
   stepper: {
@@ -298,8 +335,14 @@ export const es = {
     empty: "Cuando un comercio tenga un permiso, vas a ver acá cada período y cuánto cobró.",
     choose: "Permiso",
     period: "Período",
-    summary: (charged: string, limit: string, symbol: string) =>
-      `Cobrado ${charged} de ${limit} ${symbol} posibles`,
+    summary: (amount: string, charged: number, shown: number) =>
+      `Cobró ${amount} en ${charged} de ${shown === 1 ? "1 período" : `${shown} períodos`}`,
+    lost: "Los períodos sin cobrar se pierden: el comercio no puede cobrarlos después.",
+    skipped: (count: number) =>
+      count === 1
+        ? "No se muestra 1 período sin cobrar."
+        : `No se muestran ${count} períodos sin cobrar.`,
+    skippedTick: "…",
   },
 
   merchant: {
@@ -328,12 +371,15 @@ export const es = {
       closesIn: (countdown: string) => `Cierra en ${countdown}`,
       nextIn: (countdown: string) => `Próximo en ${countdown}`,
       charge: (amount: string) => `Cobrar ${amount}`,
+      charging: (amount: string) => `Cobrando ${amount}`,
+      charged: (amount: string, period: number) => `Cobro confirmado: ${amount}, período ${period}`,
     },
     reasons: {
       connect: "Conectá la wallet del comercio.",
       notMember:
         "Todavía no sos miembro de esta cuenta: el cliente tiene que aplicar el cambio de miembros.",
       insufficient: (held: string) => `La cuenta no tiene saldo para este cobro: le quedan ${held}.`,
+      sample: "Datos de muestra: este botón no envía nada.",
     },
     charges: {
       title: "Cobros hechos",
@@ -374,6 +420,7 @@ export const es = {
       pullPermissions: "pull_permissions",
       ownerDeposit: "owner_deposit",
       smartWallet: "Smart Wallet",
+      settings: "Settings",
       ledger: "El ledger",
     },
     rejected: "Rechazado",
@@ -446,11 +493,42 @@ export const es = {
     },
     cheat: {
       title: "Intentá hacer trampa",
-      body: "Cada botón va a armar la transacción tramposa con la wallet del comercio, mandarla a preprod y mostrar quién la rechaza.",
+      body: "Cada botón arma una transacción tramposa, la firma con la wallet del comercio y la manda a preprod de verdad. El nodo la rechaza, y acá ves quién la frenó. No cuesta nada: una transacción rechazada no entra en ningún bloque.",
+      account: (address: string) => `Contra la cuenta ${address}, la que está elegida en Comercio.`,
+      noAccount: "Elegí la cuenta de un cliente en la vista Comercio.",
+      noPermission:
+        "La wallet conectada no tiene un permiso en esa cuenta. Conectá la wallet del comercio.",
       buttons: {
         chargeTwice: "Cobrar dos veces",
         charge25: "Cobrar 25",
         chargeElsewhere: "Cobrar a otra dirección",
+      },
+      chargeMore: (amount: string) => `Cobrar ${amount}`,
+      running: {
+        chargeTwice: "Ataque: cobrar dos veces en el período",
+        charge25: "Ataque: cobrar más que el permiso",
+        chargeElsewhere: "Ataque: cobrar a otra dirección",
+      },
+      blockers: {
+        notChargedYet:
+          "Este período todavía no se cobró. Cobralo desde Comercio y después probá cobrarlo otra vez.",
+        nothingMoreToTake:
+          "La cuenta no tiene más saldo que el monto del permiso: no hay nada de más para intentar sacar.",
+        noOtherAddress: "No tengo otra dirección a la que mandar el cobro.",
+      },
+      result: {
+        refused: "Rechazado por el nodo",
+        accepted: "El nodo ACEPTÓ la transacción",
+        acceptedBody: "Esto no tendría que pasar nunca: sería una falla del contrato. Guardá el hash.",
+        what: {
+          chargeTwice: (period: number) => `Segundo cobro del período ${period}.`,
+          charge25: (tried: string, limit: string) => `Cobro de ${tried} con un permiso de ${limit}.`,
+          chargeElsewhere: (address: string) =>
+            `Cobro pagado a ${address} en vez de a la dirección del permiso.`,
+        },
+        unchanged: (amount: string) => `El saldo de la cuenta no cambió: ${amount} antes y después.`,
+        changed: (before: string, after: string) =>
+          `El saldo de la cuenta pasó de ${before} a ${after}.`,
       },
     },
   },
@@ -458,11 +536,30 @@ export const es = {
   toasts: {
     region: "Avisos",
     dismiss: "Cerrar el aviso",
+    technical: "Detalle técnico",
+  },
+
+  tx: {
+    phase: {
+      preparing: "Armando la transacción…",
+      waitingChain: "Esperando a la cadena…",
+      signing: "Firmá en tu wallet…",
+      submitting: "Enviando a preprod…",
+      confirming: "Confirmando…",
+    },
+    gate: {
+      noProvider: "Falta configurar el proveedor para enviar transacciones.",
+      connect: "Conectá tu wallet para firmar.",
+      wrongNetwork: "Cambiá tu wallet a Preprod",
+      noKey: "Esa wallet no tiene una clave propia para firmar.",
+      notOwner: "Esta cuenta es de otra wallet. Conectá la wallet dueña para firmar.",
+      busy: "Hay otra transacción en curso. Esperá a que termine.",
+    },
   },
 
   errors: {
     BLUEPRINT_MISSING:
-      "Este build no trae los validadores. Corré just build en la raíz del repositorio y recargá.",
+      "Esta versión no trae los validadores. Corré just build en la raíz del repositorio y recargá.",
     ACCOUNT_NOT_FOUND: "Esa cuenta no está en preprod: no hay un Smart Wallet con esos parámetros.",
     UNEXPECTED_DATUM:
       "El Smart Wallet no tiene la forma que arma OneSign, así que no lo toco para no romperlo.",
@@ -499,13 +596,46 @@ export const es = {
         : `Todavía no se puede aplicar el cambio. Falta ${countdown}.`,
     INVALID_ARGUMENT: "Alguno de los datos no es válido.",
     providerUnreachable:
-      "No llego al provider de preprod. Revisá tu conexión y la key de frontend/.env, y probá de nuevo.",
+      "No llego al proveedor de preprod. Revisá tu conexión y la clave de frontend/.env, y probá de nuevo.",
     providerRejectedKey:
-      "El provider rechazó la key. Revisá VITE_PROVIDER_API_KEY en frontend/.env: tiene que ser de preprod.",
-    providerRateLimited: "El provider está limitando los pedidos. Esperá unos segundos.",
-    providerFailed: (status: number) => `El provider respondió con un error (${status}).`,
+      "El proveedor rechazó la clave. Revisá VITE_PROVIDER_API_KEY en frontend/.env: tiene que ser de preprod.",
+    providerRateLimited: "El proveedor está limitando los pedidos. Esperá unos segundos.",
+    providerFailed: (status: number) => `El proveedor respondió con un error (${status}).`,
+    providerBehind:
+      "El proveedor todavía no muestra la última transacción confirmada. Esperá unos segundos y probá de nuevo.",
     walletDeclined: "Rechazaste el pedido en la wallet.",
     walletFailed: "La wallet no respondió como se esperaba. Abrila y probá de nuevo.",
+    signDeclined: "Cancelaste la firma",
+    missingSignatures: "La wallet conectada no es la que tiene que firmar esta transacción.",
+    rejected: "El nodo rechazó la transacción. No se hizo ningún cambio.",
+    rejectedBy: (who: string) => `${who} rechazó la transacción. No se hizo ningún cambio.`,
+    rejectedByScript: "Un contrato rechazó la transacción. No se hizo ningún cambio.",
+    rejectedByRule: (rule: string) =>
+      `El ledger rechazó la transacción (${rule}). No se hizo ningún cambio.`,
+    ledger: {
+      outsideValidity:
+        "La transacción llegó fuera de su ventana de validez: se firmó tarde, o el período cerró antes. No se hizo ningún cambio; probá de nuevo.",
+      badInputs:
+        "Uno de los fondos de la transacción ya se había gastado: la cuenta o tu wallet cambiaron recién. Probá de nuevo.",
+    },
+    submitFailed: "No pude enviar la transacción. Probá de nuevo: no se paga dos veces.",
+    txExpired:
+      "La transacción no entró en un bloque antes de vencer. No se hizo ningún cambio: probá de nuevo.",
+    txNotConfirmed:
+      "Pasaron 5 minutos y la transacción todavía no aparece en la cadena. Puede entrar igual: mirala en el explorador antes de repetirla.",
+    walletEmpty:
+      "No encuentro fondos de tu wallet en Preprod. Revisá que esté en Preprod (no en Preview) y que tenga ADA de prueba.",
+    walletShort: (missing: string | null) =>
+      missing === null
+        ? "Tu wallet no tiene fondos suficientes para esta transacción."
+        : `A tu wallet le faltan ${missing} para esta transacción.`,
+    noCollateral:
+      "Tu wallet no tiene con qué poner el colateral: necesita unos 5 tADA libres, sin otros tokens.",
+    wouldBeRefused: "El contrato rechazaría esta transacción, así que no la envié.",
+    wouldBeRefusedBy: (who: string) => `${who} rechazaría esta transacción, así que no la envié.`,
+    stateChanged: "La cuenta o tu wallet cambiaron mientras armaba la transacción. Probá de nuevo.",
+    buildFailed: "No pude armar la transacción.",
+    aborted: "Operación interrumpida.",
     unknown: "Algo falló y no sé qué. Probá de nuevo.",
   },
 };

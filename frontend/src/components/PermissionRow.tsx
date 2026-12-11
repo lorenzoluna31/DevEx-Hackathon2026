@@ -1,4 +1,4 @@
-import { Ban, Store } from "lucide-react";
+import { Ban, Play, Store } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { periodStart } from "@off-chain/time.js";
@@ -67,6 +67,11 @@ type PermissionRowProps = {
   permission: PermissionView;
   /** Asked for by the Revoke button. Without it the row has no button. */
   onRevoke?(permission: PermissionView): void;
+  /**
+   * Asked for by a permission whose merchant is not a member yet: the rest of
+   * subscribing is still to be done.
+   */
+  onFinish?(permission: PermissionView): void;
 };
 
 /**
@@ -76,7 +81,7 @@ type PermissionRowProps = {
  * "When" is `pullWindow` of the off-chain library, asked again every second:
  * the countdown runs to the start of the next period that can be charged.
  */
-export function PermissionRow({ permission, onRevoke }: PermissionRowProps) {
+export function PermissionRow({ permission, onRevoke, onFinish }: PermissionRowProps) {
   const t = useT();
   const format = useFormat();
   const now = useNow();
@@ -148,16 +153,23 @@ export function PermissionRow({ permission, onRevoke }: PermissionRowProps) {
             </>
           )}
         </Cell>
-        {onRevoke !== undefined && (
-          <Button
-            variant="revoke"
-            size="sm"
-            icon={<Ban className="text-[#DC2626]" strokeWidth={2.5} />}
-            onClick={() => onRevoke(permission)}
-          >
-            {t.permissions.revoke}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {onFinish !== undefined && !permission.pullerIsMember && charge.status !== "ended" && (
+            <Button size="sm" icon={<Play />} onClick={() => onFinish(permission)}>
+              {t.permissions.finish}
+            </Button>
+          )}
+          {onRevoke !== undefined && (
+            <Button
+              variant="revoke"
+              size="sm"
+              icon={<Ban className="text-[#DC2626]" strokeWidth={2.5} />}
+              onClick={() => onRevoke(permission)}
+            >
+              {t.permissions.revoke}
+            </Button>
+          )}
+        </div>
       </div>
 
       <p className={`mt-3 truncate text-slate-500 ${MONO}`} title={permission.puller}>

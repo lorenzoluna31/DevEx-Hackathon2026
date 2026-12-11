@@ -49,7 +49,7 @@ export function WalletDialog({ open, onClose }: { open: boolean; onClose(): void
   };
 
   if (wallet.status === "connected") {
-    const { address, lovelace, name } = wallet.wallet;
+    const { address, lovelace, tusdm, name } = wallet.wallet;
     return (
       <Modal
         open={open}
@@ -86,9 +86,15 @@ export function WalletDialog({ open, onClose }: { open: boolean; onClose(): void
             </a>
             <CopyButton text={address} label={t.wallet.copyAddress} />
           </div>
-          <dl className="flex items-baseline justify-between gap-4">
+          <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1">
             <dt className={META}>{t.wallet.balance}</dt>
-            <dd className="text-lg font-bold tabular-nums text-[#0F172A]">{format.ada(lovelace)}</dd>
+            <dd className="text-right text-lg font-bold tabular-nums text-[#0F172A]">
+              {format.ada(lovelace)}
+            </dd>
+            <dt className={META}>{t.wallet.tusdm}</dt>
+            <dd className="text-right text-lg font-bold tabular-nums text-[#0F172A]">
+              {format.balance(tusdm, 6)} tUSDM
+            </dd>
           </dl>
         </div>
       </Modal>
