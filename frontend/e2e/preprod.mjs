@@ -525,6 +525,8 @@ async function main() {
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(30_000);
+    // The light theme, whatever the system of the machine that runs this prefers.
+    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
     await page.exposeFunction("__onesignE2eWallet", async (id, method, args) => {
       const wallet = wallets.find((each) => each.id === id);
       try {
@@ -671,17 +673,20 @@ async function main() {
       // The plan's card: the one with the button that subscribes.
       const opened = await page
         .waitForFunction(() => {
-          const card = [...document.querySelectorAll("li")].find(
+          // A plan that is active says so and has no button to press.
+          const card = [...document.querySelectorAll("li[data-plan-stage]")].find(
             (each) =>
               each.querySelector("p")?.textContent.trim() === "Demo Analytics" &&
-              [...each.querySelectorAll("button")].some((b) =>
-                ["Suscribirme", "Continuar"].includes(b.textContent.trim()),
-              ),
+              (each.dataset.planStage === "done" ||
+                [...each.querySelectorAll("button")].some((b) =>
+                  ["Suscribirme", "Continuar"].includes(b.textContent.trim()),
+                )),
           );
           return card ?? false;
         })
         .then((card) =>
           card.asElement().evaluate((li) => {
+            if (li.dataset.planStage === "done") return false;
             const open = [...li.querySelectorAll("button")].find((b) =>
               ["Suscribirme", "Continuar"].includes(b.textContent.trim()),
             );
@@ -690,7 +695,7 @@ async function main() {
             return true;
           }),
         );
-      // An earlier run finished it: the plan is active and its button is off.
+      // An earlier run finished it: the plan is active.
       if (!opened) return "already subscribed";
       await seeText(page, "Suscribirte a Demo Analytics");
       const signedBefore = user.signed;
@@ -949,10 +954,14 @@ async function main() {
           { timeout: 30_000, polling: 500 },
         )
         .then((found) => found.jsonValue());
+      // The button is there and cannot be pressed, with the reason next to it.
       const offered = await page.evaluate(() =>
-        [...document.querySelectorAll("button")].some((each) => each.textContent.includes("Cobrar")),
+        [...document.querySelectorAll("button")].some(
+          (each) => each.textContent.includes("Cobrar") && !each.disabled,
+        ),
       );
       if (offered) throw new Error("The merchant is still offered a charge");
+      await shot(page, "charge-after-revoke");
       if (flags.preview) {
         // The production bundle has no modules to call one by one.
         return `no charge is offered: "${why}"`;
