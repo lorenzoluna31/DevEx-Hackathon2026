@@ -1,7 +1,4 @@
-import { existsSync } from "node:fs";
-
-import { config as loadDotenv } from "dotenv";
-import { type Budget, MeshWallet, TxBuilder, YaciProvider } from "@meshsdk/core";
+import { type Budget, type MeshWallet, TxBuilder } from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -18,7 +15,6 @@ import {
   buildRevoke,
   buildUnsigned,
   fetchAccountState,
-  hasBundledBlueprint,
   lovelaceForPermissions,
   membersWith,
   membersWithout,
@@ -32,7 +28,14 @@ import {
   tusdm,
   type UnsignedTx,
 } from "./index.js";
-import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
+import { waitForTx, waitUntil } from "./node.js";
+import {
+  canRunOnDevnet,
+  devnetBuilder,
+  devnetProvider,
+  freshWallet,
+  missingForDevnet,
+} from "./testing/devnet.js";
 
 // End-to-end test of the happy path on a real local devnet (Yaci DevKit), with
 // the compiled Smart Wallet and Settings of ContractsLibrary next to our two
@@ -45,35 +48,15 @@ import { resolveNetwork, waitForTx, waitUntil } from "./node.js";
 // Plus one rejection: a second charge in a period that was already charged.
 // The full battery of attacks is a separate test.
 //
-// It is gated so it runs ONLY when a devnet is available and the on-chain
-// blueprint has been built:
-//
-//   • INDEXER_URL — written to ../.env by `just -f devnet/Justfile dev`, or
-//     exported by the devnet component's ephemeral `just test`.
-//   • a bundled blueprint — produced by the on-chain `just build`.
-//
-// Otherwise it skips, so `just test` stays green with no devnet. This file ends
-// in `.test.ts`, so it is excluded from the library build (tsconfig) and never
-// reaches the importable package.
+// It runs only when a devnet is up and the blueprint is bundled, and skips
+// otherwise (see ./testing/devnet.ts). This file ends in `.test.ts`, so it is
+// excluded from the library build (tsconfig) and never reaches the importable
+// package.
 
-for (const path of ["../.env", ".env.local", ".env"]) {
-  if (existsSync(path)) loadDotenv({ path, override: false });
-}
-
-const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
-const adminUrl = (process.env.YACI_ADMIN_URL ?? "http://localhost:10000").trim();
-const canRun = indexerUrl !== "" && hasBundledBlueprint();
-
-// When set (by the end-to-end CI smoke test), a skip is a failure — but only
-// once a devnet is actually live (INDEXER_URL set).
-const requireDevnet = (process.env.CARDANO_INIT_REQUIRE_DEVNET ?? "").trim() !== "";
-
-if (requireDevnet && indexerUrl !== "" && !hasBundledBlueprint()) {
+if (missingForDevnet !== null) {
   describe("OneSign on a Yaci devnet", () => {
     it("must run under CARDANO_INIT_REQUIRE_DEVNET (devnet is live)", () => {
-      throw new Error(
-        "Devnet is live but no bundled blueprint — build the on-chain component first.",
-      );
+      throw new Error(missingForDevnet!);
     });
   });
 }
@@ -89,24 +72,6 @@ const PROPOSE_TTL_MS = 8_000;
 const START_IN_MS = 25_000;
 const PLAN_AMOUNT = 20n * ONE_TUSDM;
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Poll `fn` until `ok(result)` or we run out of tries. */
-async function poll<T>(
-  fn: () => Promise<T>,
-  ok: (v: T) => boolean,
-  tries = 60,
-  ms = 1000,
-): Promise<T> {
-  let last!: T;
-  for (let i = 0; i < tries; i++) {
-    last = await fn();
-    if (ok(last)) return last;
-    await wait(ms);
-  }
-  throw new Error("timed out waiting for the devnet to reach the expected state");
-}
-
 /** What the test measures of each transaction it submits. */
 type Measure = {
   tx: string;
@@ -116,8 +81,8 @@ type Measure = {
   steps: bigint;
 };
 
-(canRun ? describe : describe.skip)("OneSign on a Yaci devnet", () => {
-  const provider = new YaciProvider(indexerUrl, adminUrl);
+(canRunOnDevnet ? describe : describe.skip)("OneSign on a Yaci devnet", () => {
+  const provider = devnetProvider();
   const measures: Measure[] = [];
 
   // Throwaway actors: no seed phrase is needed, the devnet faucet funds them.
@@ -133,28 +98,6 @@ type Measure = {
   let instance: AccountInstance;
   /** The start of period 0 of merchant B's plan. */
   let planStart: number;
-
-  async function freshWallet(fundAda: string[]): Promise<MeshWallet> {
-    const brewed = MeshWallet.brew();
-    const words = Array.isArray(brewed) ? brewed : String(brewed).split(" ");
-    const wallet = new MeshWallet({
-      networkId: 0,
-      fetcher: provider,
-      submitter: provider,
-      key: { type: "mnemonic", words },
-    });
-    await wallet.init();
-    const address = await wallet.getChangeAddress();
-    // NOTE: Yaci's topup amount is in ADA, not lovelace.
-    for (const ada of fundAda) await provider.addressTopup(address, ada);
-    if (fundAda.length > 0) {
-      await poll(
-        () => provider.fetchAddressUTxOs(address),
-        (utxos) => utxos.length >= fundAda.length,
-      );
-    }
-    return wallet;
-  }
 
   /** The payer of a build: an address and its UTxOs, read past any cache. */
   const payerOf = (address: string): Promise<Payer> => builder.readPayer(address);
@@ -235,20 +178,16 @@ type Measure = {
   }
 
   it("funds the actors from the faucet", async () => {
-    const network = await resolveNetwork(
-      { network: "preview", provider: { kind: "yaci", url: indexerUrl, adminUrl } },
-      provider,
-    );
-    builder = new TxBuilder({ network, provider });
+    builder = await devnetBuilder(provider);
 
     // One at a time: the faucet spends one UTxO of its own per top-up.
-    owner = await freshWallet(["1000", "1000"]);
-    merchant = await freshWallet(["1000", "1000"]);
-    team = await freshWallet(["1000"]);
+    owner = await freshWallet(provider, ["1000", "1000"]);
+    merchant = await freshWallet(provider, ["1000", "1000"]);
+    team = await freshWallet(provider, ["1000"]);
     ownerAddress = await owner.getChangeAddress();
     merchantAddress = await merchant.getChangeAddress();
     teamAddress = await team.getChangeAddress();
-    thirdPartyAddress = await (await freshWallet([])).getChangeAddress();
+    thirdPartyAddress = await (await freshWallet(provider, [])).getChangeAddress();
     token = tusdm(paymentKeyHash(teamAddress));
   }, 180_000);
 
