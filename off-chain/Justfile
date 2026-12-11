@@ -39,6 +39,9 @@ _bundle:
 build: _install
     @npm run --silent build
 
+# Type-check everything under src/, the tests included (tsconfig.test.json:
+# the build leaves them out, and vitest runs them without checking types),
+# then run the tests. A type error fails the recipe before any test runs.
 test: _install
     @npm run --silent test
 

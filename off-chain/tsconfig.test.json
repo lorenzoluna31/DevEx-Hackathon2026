@@ -1,0 +1,12 @@
+{
+  // Type-checks everything under src/: the library, and also the tests and
+  // their support (src/**/*.test.ts, src/testing), which tsconfig.json leaves
+  // out of the build and vitest runs without checking their types. Emits
+  // nothing. `npm test` runs it before the tests.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["src"],
+  "exclude": ["node_modules", "dist"]
+}
