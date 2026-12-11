@@ -13,13 +13,15 @@ import {
 import { useFormat } from "@/hooks/useFormat";
 import { useNow } from "@/hooks/useNow";
 import { useT } from "@/i18n";
-import { chargePoints } from "@/lib/charges";
+import { chargePoints, skippedPeriods } from "@/lib/charges";
 import type { ChargePoint, HistoryEntry, PermissionView } from "@/types";
 import { Card, Empty } from "@/ui/Card";
 import { COLOR, META, TOAST } from "@/ui/tokens";
 
 // What was charged in each period of a permission, against the most that
-// could be. The two series share one axis, in whole tokens.
+// could be. The two series share one axis, in whole tokens. A period that
+// went by uncharged stays at zero: it is lost to the merchant, and the chart
+// says so under its plot.
 //
 // Colour does two jobs here and no more. "Charged" is the brand's light blue,
 // a filled area; "limit" is pink and dashed, so the two are told apart by
@@ -52,6 +54,14 @@ function SeriesKey({ series }: { series: "charged" | "limit" }) {
     </svg>
   );
 }
+
+/**
+ * A row of the plot: a period, or the break between the last period charged
+ * and the latest ones, where the periods in between are left out.
+ */
+type Row =
+  | (ChargePoint & { key: string })
+  | { key: "skipped"; period: null; start: null; charged: null; limit: null };
 
 type ChargesChartProps = {
   permissions: readonly PermissionView[];
@@ -101,16 +111,34 @@ export function ChargesChart({ permissions, history, complete, order, className 
 
   const { symbol } = permission.token;
   const limit = points[0]?.limit ?? 0;
-  const total = (key: "charged" | "limit") => points.reduce((sum, point) => sum + point[key], 0);
+  const chargedTotal = points.reduce((sum, point) => sum + point.charged, 0);
+  const chargedPeriods = points.filter((point) => point.charged > 0).length;
   const number = (value: number) => new Intl.NumberFormat(t.locale).format(value);
 
+  // A break in the plot where periods are left out, so that the last period
+  // charged does not look like the one before the latest.
+  const skipped = skippedPeriods(points);
+  const rows: Row[] = points.flatMap((point, index): Row[] => {
+    const row = { ...point, key: String(point.period) };
+    return index === 1 && skipped > 0
+      ? [{ key: "skipped", period: null, start: null, charged: null, limit: null }, row]
+      : [row];
+  });
+  // Periods on more than one day are told apart by their date too.
+  const firstStart = points[0]?.start ?? 0;
+  const lastStart = points[points.length - 1]?.start ?? 0;
+  const when = lastStart - firstStart > 20 * 3_600_000 ? format.dateTime : format.clock;
+  const tickOf = new Map(
+    rows.map((row) => [row.key, row.start === null ? t.chart.skippedTick : when(row.start)]),
+  );
+
   const tooltip = ({ active, payload }: TooltipContentProps) => {
-    const point = payload?.[0]?.payload as ChargePoint | undefined;
-    if (!active || point === undefined) return null;
+    const point = payload?.[0]?.payload as Row | undefined;
+    if (!active || point === undefined || point.period === null) return null;
     return (
       <div className={`px-3.5 py-3 text-sm ${TOAST}`}>
         <p className="text-[0.8125rem] font-medium text-slate-300">
-          {t.common.period(point.period)}, {format.clock(point.start)}
+          {t.common.period(point.period)}, {when(point.start)}
         </p>
         <dl className="mt-1.5 flex flex-col gap-1">
           {(["charged", "limit"] as const).map((series) => (
@@ -153,7 +181,7 @@ export function ChargesChart({ permissions, history, complete, order, className 
       </div>
 
       <p className="mt-3 text-lg font-bold tabular-nums text-[#0F172A]">
-        {t.chart.summary(number(total("charged")), number(total("limit")), symbol)}
+        {t.chart.summary(`${number(chargedTotal)} ${symbol}`, chargedPeriods, points.length)}
       </p>
 
       <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[0.8125rem] font-medium text-slate-600">
@@ -170,11 +198,11 @@ export function ChargesChart({ permissions, history, complete, order, className 
       {/* The plot takes the height its card has to spare, within reason. */}
       <div className="mt-3 max-h-[26rem] min-h-56 flex-1">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={points} margin={{ top: 10, right: 12, bottom: 0, left: -12 }}>
+          <AreaChart data={rows} margin={{ top: 10, right: 12, bottom: 0, left: -12 }}>
             <CartesianGrid vertical={false} stroke="rgba(15,23,42,0.07)" />
             <XAxis
-              dataKey="start"
-              tickFormatter={(start: number) => format.clock(start)}
+              dataKey="key"
+              tickFormatter={(key: string) => tickOf.get(key) ?? ""}
               tickLine={false}
               axisLine={false}
               tickMargin={10}
@@ -225,6 +253,12 @@ export function ChargesChart({ permissions, history, complete, order, className 
         </ResponsiveContainer>
       </div>
 
+      {/* What a flat stretch of the plot means, in words. */}
+      <p className="mt-3 text-[0.8125rem] leading-5 text-slate-600">
+        {t.chart.lost}
+        {skipped > 0 && <> {t.chart.skipped(skipped)}</>}
+      </p>
+
       {/* The same numbers as a table, for whoever does not see the chart. The
           wrapper is what is hidden from sight: a table does not shrink to the
           one pixel a visually hidden element is clipped to. */}
@@ -242,7 +276,7 @@ export function ChargesChart({ permissions, history, complete, order, className 
           {points.map((point) => (
             <tr key={point.period}>
               <th scope="row">
-                {t.common.period(point.period)}, {format.clock(point.start)}
+                {t.common.period(point.period)}, {when(point.start)}
               </th>
               <td>
                 {number(point.charged)} {symbol}
