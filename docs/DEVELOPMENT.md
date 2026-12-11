@@ -69,6 +69,8 @@ Every operation is a function that builds an **unsigned** transaction from data:
 | `wallets.ts` | Node only: the test wallets of the CLI, their mnemonics in `off-chain/.env` and their balances |
 | `testing/` | Test support: fixtures, an in-memory chain, devnet helpers |
 
+`just test-off-chain` first type-checks everything under `src/`, the tests included (`tsconfig.test.json`; on its own: `npm run typecheck`), and a type error fails it before any test runs. The build leaves the tests out, and vitest does not check types.
+
 The unit tests need no network. `flow.test.ts` builds a whole account flow in memory and still runs every script, so most mistakes show up in a second or two:
 
 ```bash

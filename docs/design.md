@@ -715,11 +715,15 @@ These do not change any rule, but the off-chain code has to respect them.
   `max_permissions` entries. ADA can be added only by a `Deposit` or by the
   top-up of `UpdatePermissions` (**[C]**
   `onchain/validators/smart_wallet/smart_wallet.ak:132-135`). The library
-  mints the wallet with 1.5 ADA, so the first deposit also brings that ADA:
-  `lovelaceForPermissions` works out how much (about 2.8 ADA more for a list
-  of 3 and 9.7 ADA more for a list of 10, each permission counted at its
-  largest), and `AddPermission` and `Pull` refuse, with the missing amount,
-  when the wallet is short.
+  mints the wallet with 1.5 ADA, so the first deposit also brings that ADA.
+  `lovelaceToDeposit` works out how much, each permission counted at its
+  largest: about 2.8 ADA more for a list of 3 and 9.7 ADA more for a list of
+  10. The minimum also grows with what the UTxO holds, so the tokens of the
+  deposit itself are counted: a token the wallet does not hold yet adds its
+  policy id, its name and its quantity (42 bytes for tUSDM, 0.18 ADA), and
+  more of a token it holds can make the quantity take more bytes.
+  `AddPermission` and `Pull` refuse, with the missing amount, when the wallet
+  is short.
 - **ADA headroom in the Settings.** The library's `proposeParts` and
   `applyParts` keep the value of the Settings UTxO, and its datum grows with
   every member and holds a second list while a change is pending. The launch
@@ -901,14 +905,18 @@ continuation. Measured on 11 December 2026 with the builder of the unit tests
 - Execution units are not what bounds the list: adding the 24th permission
   uses 3.2 M of the 16.5 M memory units a transaction may use.
 - The wallet also has to hold the ADA of its largest datum: about 4.3 ADA for
-  a list of 3 and 11.2 ADA for a list of 10
-  ([section 11](#implementation-notes-from-the-review)).
+  a list of 3 and 11.2 ADA for a list of 10, and 0.18 ADA more once it holds
+  tUSDM ([section 11](#implementation-notes-from-the-review)).
 
 A longer list calls for reference scripts, which take the two scripts out of
 every transaction. They are out of scope (section 7).
 
 ### 12.5 Tests
 
+- **Types.** `npm test`, which every `just test` runs, first type-checks
+  everything under `off-chain/src/`, the tests and their support included
+  (`tsconfig.test.json`): the build leaves the tests out and the test runner
+  does not check types. A type error fails the run before any test starts.
 - **Without a network** (`just test-off-chain`): the encoders against Aiken's
   bytes; the validity range of a charge at the start, the middle and the last
   slot of a period, and for a period already charged; `instantiate`; the
@@ -917,7 +925,10 @@ every transaction. They are out of scope (section 7).
   Settings, `pull_permissions` and `owner_deposit` with its local evaluator,
   so a charge by a merchant that is not a member, a second charge in a period,
   a charge after a revocation and a deposit the owner did not sign fail to
-  build there, each by the script that should reject it.
+  build there, each by the script that should reject it. `deposit.test.ts`
+  fills a wallet with permissions at their largest after a deposit that
+  brings its first token, and shows that the list ends one permission short
+  when the ADA is worked out without counting that token.
 - **On a devnet** (`just test`, which starts a throwaway Yaci devnet):
   `happy-path.integration.test.ts` creates an account, mints and deposits
   tUSDM, subscribes to a merchant, charges periods 0 and 1, revokes, and pays
