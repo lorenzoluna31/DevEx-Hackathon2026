@@ -147,6 +147,8 @@ A transaction takes 20 to 60 seconds to reach a block there, and `subscribe` abo
 just record-deployment launch-settings=<hash> mint-wallet=<hash> deposit=<hash>
 ```
 
+The `parameters` of the record are what `off-chain/account.json` holds, which git ignores. To use the CLI with the deployed account from another checkout, copy that object into `off-chain/account.json` and put the mnemonics of the same four wallets in `off-chain/.env`.
+
 `just verify-deployment`, from the project root, checks that record without a network: it builds the validators, applies the recorded parameters, and compares every script hash, policy and address with the recorded ones. After a change to a validator it fails until the account is deployed again, since the scripts on chain are then no longer the ones the source gives.
 
 ## contracts-library (beta)
