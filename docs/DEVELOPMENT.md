@@ -74,7 +74,11 @@ The unit tests need no network. `flow.test.ts` builds a whole account flow in me
 cd off-chain && npx vitest run src/flow.test.ts
 ```
 
-The tests named `*.integration.test.ts` need a devnet and skip without one.
+The tests named `*.integration.test.ts` need a devnet and skip without one. `just test` gives them a throwaway one. There are three: the happy path, the known limitations, and the battery of attacks that [security.md](security.md) describes. To run one against a devnet that is already up (see below), after a `just build` and from `off-chain/`:
+
+```bash
+npx vitest run src/attacks.integration.test.ts
+```
 
 ### Try it on a local devnet
 

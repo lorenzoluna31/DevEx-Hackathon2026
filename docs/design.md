@@ -14,8 +14,9 @@ transactions cost.
 Status: `pull_permissions` and `owner_deposit` are implemented and unit-tested
 in `on-chain/` (section 3.6). The off-chain builders are implemented in
 `off-chain/`, and the happy path runs end to end on a local devnet, next to
-the compiled Smart Wallet and Settings (section 12). The full battery of
-attacks on the devnet, the preprod deployment and the frontend come next.
+the compiled Smart Wallet and Settings (section 12). So does the battery of
+attacks, each one submitted to the node and refused: [security.md](security.md)
+lists them. The preprod deployment and the frontend come next.
 
 ## 1. Security rationale
 
@@ -202,8 +203,9 @@ row.
    is never registered in a wallet that also lists it in `depositors`, so
    taking it out of `spenders` always needs that deregistration.
 
-The tests that hold each invariant, all in
-`on-chain/validators/pull_permissions.test.ak`:
+The same invariants are attacked on a devnet, with whole transactions that
+the node refuses: see [security.md](security.md). The unit tests that hold
+each invariant, all in `on-chain/validators/pull_permissions.test.ak`:
 
 | # | Tests |
 |---|---|
@@ -925,6 +927,14 @@ every transaction. They are out of scope (section 7).
   transaction built without evaluating. `limitations.integration.test.ts`
   checks [D2](#d2-subscribe-and-revoke-in-one-transaction) and
   [L2](#l2-a-credential-registered-ahead-of-the-wallet-blocks-its-creation).
+- **The battery of attacks**, on the same devnet:
+  `attacks.integration.test.ts` sets up a wallet subscribed to two merchants
+  and a second wallet subscribed to one of them, and submits one transaction
+  per attack. Each is built without evaluating its scripts, so that it reaches
+  the node, and the test checks that the node refuses it, which script or
+  which rule of the ledger refused it, and that the wallet UTxO is still the
+  same. [security.md](security.md) lists the attacks, the rule that closes
+  each and what refused it.
 
 ### 12.6 Development CLI
 

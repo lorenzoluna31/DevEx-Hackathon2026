@@ -24,6 +24,12 @@ Under the hood, the user's account is a **Smart Wallet** from IOG's [ContractsLi
 
 The same model already runs on other chains: Coinbase's Spend Permissions on Base, and Solana's Subscriptions & Allowances. The contract is open and free to use; our business is the hosted billing service for merchants (scheduling, retries, accounting, cutting access on revoke).
 
+## Security
+
+A battery of 16 attacks runs as an end-to-end test: a merchant that charges twice in a period, charges more than the cap, redirects the payment, makes the wallet pay the fee, collects a period it missed or batches two wallets against a single payment; a stranger that charges, deposits or tries to take the validator out. Each one is a real transaction submitted to a local node, which refuses it, and the test checks what refused it (our validators, the Smart Wallet or the ledger) and that the wallet did not change.
+
+[docs/security.md](docs/security.md) lists the attacks, the rule that stops each one, the tests and the known limitations.
+
 ## Status
 
 | Piece | Status |
@@ -32,7 +38,7 @@ The same model already runs on other chains: Coinbase's Spend Permissions on Bas
 | `pull_permissions` and `owner_deposit` validators, with unit and property tests | ✅ Done |
 | Off-chain transaction builders (TypeScript, MeshJS) and a development CLI | ✅ Done |
 | End-to-end test of the happy path on a local devnet (Yaci) | ✅ Done |
-| End-to-end battery of rejected attacks on the devnet | ⏳ Planned |
+| End-to-end battery of rejected attacks on the devnet ([docs/security.md](docs/security.md)) | ✅ Done |
 | Preprod deployment | ⏳ Planned |
 | Web frontend (user and merchant views) | ⏳ Planned |
 
@@ -52,7 +58,7 @@ just test     # run all tests, the end-to-end ones on a throwaway local devnet
 
 To try the whole flow by hand on a local devnet (create an account, subscribe to a merchant, charge, revoke), see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).
 
-Design: [docs/design.md](docs/design.md). Developer details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Design: [docs/design.md](docs/design.md). Security: [docs/security.md](docs/security.md). Developer details: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Third-party code
 
