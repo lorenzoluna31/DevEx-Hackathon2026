@@ -202,39 +202,65 @@ export async function fetchDelegateRegistration(
  * The error of known limitation L2 (`docs/design.md`, section 10): someone
  * registered a delegate's stake credential before the wallet existed, so the
  * mint, which must register it itself, can no longer succeed.
+ *
+ * `details.walletSeed` is the seed that gave the scripts those hashes: mint
+ * again with it in `avoidSeeds`.
  */
 export function credentialAlreadyRegistered(
   scripts: readonly string[],
+  account: AccountParams,
   instance: AccountInstance,
 ): OneSignError {
   return new OneSignError(
     "CREDENTIAL_ALREADY_REGISTERED",
-    `The stake credential of ${scripts.join(" and ")} is already registered, so the ` +
+    `The stake credential of ${scripts.join(" and ")} is already registered, so this ` +
       "wallet cannot be minted: its mint has to register that credential itself. " +
-      "No funds are at risk, since the wallet does not exist yet. Create the " +
-      "account again: it will use another seed UTxO, which gives the wallet and " +
-      "both scripts new hashes.",
+      "No funds are at risk, since the wallet does not exist yet. Mint it again " +
+      "from another seed UTxO, which gives the wallet and both scripts new " +
+      "hashes; the Settings that was launched can be kept.",
     {
       scripts,
+      walletSeed: account.walletSeed,
       pullPermissions: instance.pullPermissions.rewardAddress,
       ownerDeposit: instance.ownerDeposit.rewardAddress,
     },
   );
 }
 
+/** Everything an error says, its cause included. */
+function errorText(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) {
+    const cause = (error as { cause?: unknown }).cause;
+    return `${error.message} ${cause === undefined ? "" : errorText(cause)}`;
+  }
+  return JSON.stringify(error ?? "");
+}
+
 /**
- * Whether a submit error is the ledger refusing to register a stake
- * credential that is registered already: limitation L2 seen at submission,
- * for a provider that cannot tell beforehand.
+ * Limitation L2 seen at submission, for a provider that could not tell
+ * beforehand: when `error` is the ledger refusing to register a stake
+ * credential that is registered already, the same error
+ * `buildMintWallet` raises when it knows in advance; `null` for any other
+ * failure.
  */
-export function isAlreadyRegisteredFailure(error: unknown): boolean {
-  const text =
-    error instanceof Error
-      ? `${error.message} ${JSON.stringify((error as { cause?: unknown }).cause ?? "")}`
-      : typeof error === "string"
-        ? error
-        : JSON.stringify(error ?? "");
-  return /StakeKeyRegisteredDELEG|StakeKeyAlreadyRegistered|already registered/i.test(text);
+export function mintRefusedAsRegistered(
+  error: unknown,
+  mint: Pick<MintWalletTx, "account" | "instance">,
+): OneSignError | null {
+  const text = errorText(error);
+  if (!/StakeKeyRegisteredDELEG|StakeKeyAlreadyRegistered/.test(text)) return null;
+  const { instance } = mint;
+  // The ledger names the credential it found registered.
+  const named = [
+    text.includes(instance.pullPermissions.scriptHash) && "pull_permissions",
+    text.includes(instance.ownerDeposit.scriptHash) && "owner_deposit",
+  ].filter((name): name is string => name !== false);
+  return credentialAlreadyRegistered(
+    named.length > 0 ? named : ["pull_permissions or owner_deposit"],
+    mint.account,
+    instance,
+  );
 }
 
 export type MintWalletInput = {
@@ -260,6 +286,11 @@ export type MintWalletInput = {
    * on chain yet: the mint then avoids its inputs and may spend its change.
    */
   after?: BuiltTxData;
+  /**
+   * UTxOs not to spend as the seed: the seeds of earlier attempts whose
+   * scripts turned out to be registered already (limitation L2).
+   */
+  avoidSeeds?: readonly OutRef[];
 };
 
 export type MintWalletTx = UnsignedTx & {
@@ -278,8 +309,8 @@ export type MintWalletTx = UnsignedTx & {
  * each one makes the datum larger, and a spend cannot add ADA to the wallet.
  *
  * @throws OneSignError CREDENTIAL_ALREADY_REGISTERED when either delegate's
- *   credential is registered already (limitation L2): build again from other
- *   payer UTxOs, so that another seed is spent.
+ *   credential is registered already (limitation L2): build again with
+ *   `details.walletSeed` in `avoidSeeds`, so that another seed is spent.
  */
 export async function buildMintWallet(
   builder: TxBuilder,
@@ -290,7 +321,7 @@ export async function buildMintWallet(
   // Once the launch lands, its inputs are gone and its change is there.
   const available =
     input.after === undefined ? payerUtxos : utxosAfter(payerUtxos, input.after);
-  const seed = pickSeed(available, [input.settingsSeed]);
+  const seed = pickSeed(available, [input.settingsSeed, ...(input.avoidSeeds ?? [])]);
 
   const account: AccountParams = {
     owner: input.owner,
@@ -311,7 +342,9 @@ export async function buildMintWallet(
     registration.pullPermissions === true && "pull_permissions",
     registration.ownerDeposit === true && "owner_deposit",
   ].filter((name): name is string => name !== false);
-  if (registered.length > 0) throw credentialAlreadyRegistered(registered, instance);
+  if (registered.length > 0) {
+    throw credentialAlreadyRegistered(registered, account, instance);
+  }
 
   const parts = walletMintParts({
     script: instance.wallet.script,

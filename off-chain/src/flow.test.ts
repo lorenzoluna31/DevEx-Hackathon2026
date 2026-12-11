@@ -21,9 +21,11 @@ import {
   lovelaceForPermissions,
   membersWith,
   membersWithout,
+  mintRefusedAsRegistered,
   missingSigners,
   type NewPermission,
   ONE_TUSDM,
+  type OutRef,
   paymentKeyHash,
   periodStart,
   plutusJsonToData,
@@ -185,18 +187,71 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
       code: "CREDENTIAL_ALREADY_REGISTERED",
       message: expect.stringMatching(/owner_deposit.*another seed UTxO/s),
     });
-    await expect(
-      buildMintWallet(builder, {
-        ...input,
-        registration: { pullPermissions: true, ownerDeposit: undefined },
-      }),
-    ).rejects.toMatchObject({ code: "CREDENTIAL_ALREADY_REGISTERED" });
+    const refusal = await buildMintWallet(builder, {
+      ...input,
+      registration: { pullPermissions: true, ownerDeposit: undefined },
+    }).then(
+      () => null,
+      (error: { code: string; details: { walletSeed: OutRef } }) => error,
+    );
+    expect(refusal).toMatchObject({ code: "CREDENTIAL_ALREADY_REGISTERED" });
+
     // Not registered, or unknown to the provider: the mint is built.
     const mint = await buildMintWallet(builder, {
       ...input,
       registration: { pullPermissions: false, ownerDeposit: undefined },
     });
-    expect(mint.account.walletSeed).toBeDefined();
+    // The refusal names the seed it tried, which is the one a mint spends
+    // by default...
+    expect(refusal!.details.walletSeed).toEqual(mint.account.walletSeed);
+
+    // ...and avoiding it gives the wallet and both delegates other hashes.
+    const again = await buildMintWallet(builder, {
+      ...input,
+      registration: { pullPermissions: false, ownerDeposit: false },
+      avoidSeeds: [refusal!.details.walletSeed],
+    });
+    expect(again.account.walletSeed).not.toEqual(mint.account.walletSeed);
+    expect(again.instance.wallet.scriptHash).not.toBe(mint.instance.wallet.scriptHash);
+    expect(again.instance.pullPermissions.scriptHash).not.toBe(
+      mint.instance.pullPermissions.scriptHash,
+    );
+    expect(again.instance.ownerDeposit.scriptHash).not.toBe(
+      mint.instance.ownerDeposit.scriptHash,
+    );
+  });
+
+  it("recognises the ledger's refusal of a credential registered first (L2)", async () => {
+    const payer = await newActor();
+    const mint = await buildMintWallet(builder, {
+      payer: payerOf(payer),
+      owner: paymentKeyHash(payer.address),
+      settingsSeed: { txHash: "ab".repeat(32), outputIndex: 0 },
+      applyDelayMs: 0,
+      minPeriodMs: PERIOD_MS,
+      maxPermissions: 3,
+    });
+    // What a node answers, as a provider hands it on.
+    const ledgerSays = (hash: string) =>
+      new Error("the ledger refused the transaction", {
+        cause:
+          '{"data":{"message":"ConwayCertsFailure (CertFailure (DelegFailure ' +
+          `(StakeKeyRegisteredDELEG (ScriptHashObj (ScriptHash \\"${hash}\\")))))"}}`,
+      });
+
+    expect(
+      mintRefusedAsRegistered(ledgerSays(mint.instance.ownerDeposit.scriptHash), mint),
+    ).toMatchObject({
+      code: "CREDENTIAL_ALREADY_REGISTERED",
+      details: { scripts: ["owner_deposit"], walletSeed: mint.account.walletSeed },
+    });
+    expect(
+      mintRefusedAsRegistered(ledgerSays(mint.instance.pullPermissions.scriptHash), mint),
+    ).toMatchObject({ details: { scripts: ["pull_permissions"] } });
+    // Any other refusal is not this one.
+    expect(
+      mintRefusedAsRegistered(new Error("refused", { cause: "ValueNotConservedUTxO" }), mint),
+    ).toBeNull();
   });
 
   it("cannot take a permission before it holds the ADA for a larger datum", async () => {

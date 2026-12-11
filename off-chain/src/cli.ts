@@ -16,11 +16,11 @@ import {
   getBundledValidators,
   hasBundledBlueprint,
   instantiate,
-  isAlreadyRegisteredFailure,
-  credentialAlreadyRegistered,
+  buildMintWallet,
   lovelaceForPermissions,
   membersWith,
   membersWithout,
+  mintRefusedAsRegistered,
   ONE_TUSDM,
   paymentKeyHash,
   signAndSubmit,
@@ -292,23 +292,41 @@ async function accountCreate(args: string[]): Promise<void> {
     minPeriodMs,
     maxPermissions,
   });
-  const { instance } = created;
   await send(session, "Settings launched: members = [owner], threshold 1.", created.launch, [user], [
-    instance.settings.address,
+    created.instance.settings.address,
+    address,
   ]);
-  try {
-    await send(session, "Wallet minted, with pull_permissions and owner_deposit.", created.mint, [user], [
-      instance.wallet.address,
-      address,
-    ]);
-  } catch (err) {
-    // Limitation L2: seen at submission when the provider cannot tell before.
-    if (isAlreadyRegisteredFailure(err)) {
-      throw credentialAlreadyRegistered(["pull_permissions or owner_deposit"], instance);
+
+  // Limitation L2: when someone registered a delegate's credential first, the
+  // mint is refused. The Settings is kept and the wallet minted again from
+  // another seed, which gives its scripts new hashes.
+  let mint = created.mint;
+  const avoidSeeds = [];
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await send(session, "Wallet minted, with pull_permissions and owner_deposit.", mint, [user], [
+        mint.instance.wallet.address,
+        address,
+      ]);
+      break;
+    } catch (err) {
+      const refusal = mintRefusedAsRegistered(err, mint);
+      if (refusal === null || attempt === 3) throw refusal ?? err;
+      console.log(`${refusal.message}\nTrying another seed…`);
+      avoidSeeds.push(mint.account.walletSeed);
+      mint = await buildMintWallet(session.builder, {
+        payer: await payerOf(session.builder, user),
+        owner: created.launch.owner,
+        settingsSeed: created.launch.settingsSeed,
+        applyDelayMs,
+        minPeriodMs,
+        maxPermissions,
+        avoidSeeds,
+      });
     }
-    throw err;
   }
-  saveAccount(created.account);
+  const { instance } = mint;
+  saveAccount(mint.account);
   console.log(`Account saved to ${ACCOUNT_FILE}.`);
   console.log(`  wallet address: ${instance.wallet.address}`);
   console.log("Deposit before adding permissions:  just deposit <tusdm>");
