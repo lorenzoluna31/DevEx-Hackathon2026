@@ -4,7 +4,7 @@
 
 Recurring crypto payments with no prepayment: your funds stay in your wallet until the day you're charged.
 
-> 🚧 Built for the Cardano DevX Hackathon 2026. See [Status](#status) for what already works.
+![The web app on preprod: the demo account, the merchant that may charge it, and what was charged in each period](docs/screenshots/wallet-en.webp)
 
 ## The problem
 
@@ -12,42 +12,52 @@ Paying a monthly service with crypto on Cardano means either **signing every pay
 
 ## How it works
 
-1. **Grant a permission** to a merchant, e.g. *"up to 20 USDM every 30 days, always to this address"*.
+1. **You grant a permission** to a merchant, for example *"up to 20 USDM every 30 days, always to this address"*.
 2. **The merchant charges on its own** each period. You sign nothing.
-3. **A smart contract enforces the limits:** no more than the cap, no double charge in a period, no collecting missed periods, no other destination.
-4. **Revoke with one signature**, and the next charge fails.
-5. **Your funds stay in your wallet** and keep working for any other payment.
+3. **A smart contract enforces the limits:** no more than the cap, no second charge in a period, no collecting a period that was missed, no other destination.
+4. **You revoke with one signature**, and the next charge fails.
+5. **Your funds stay in your wallet** all along, and keep working for any other payment.
 
-Under the hood, the user's account is a **Smart Wallet** from IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library). Our validator, `pull_permissions`, plugs into it as a delegated spending script and checks every charge against the permissions the user signed.
+```mermaid
+sequenceDiagram
+    actor User
+    participant Wallet as Smart Wallet<br/>with pull_permissions
+    actor Merchant
+    participant Payee
+    User->>Wallet: grants a permission with a cap, a period and a payee (one signature)
+    loop every period
+        Merchant->>Wallet: charges (the user signs nothing)
+        Wallet->>Payee: the capped amount, once
+    end
+    User->>Wallet: revokes (one signature)
+    Merchant--xWallet: the next charge is refused
+```
 
-## Why it matters
+The user's account is a **Smart Wallet** from IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library), used as it is, with the library's **Settings** as its list of members. Our validator `pull_permissions` plugs into the wallet as its delegated spending script and checks every charge against the permissions the user signed. A second one, `owner_deposit`, lets only the owner deposit. The specification is [docs/design.md](docs/design.md).
 
-The same model already runs on other chains: Coinbase's Spend Permissions on Base, and Solana's Subscriptions & Allowances. The contract is open and free to use; our business is the hosted billing service for merchants (scheduling, retries, accounting, cutting access on revoke).
+## Try it
 
-## Security
+You need [Node](https://nodejs.org) 22 or later, [`just`](https://just.systems), [Aiken](https://aiken-lang.org) v1.1.24 (the version `on-chain/aiken.toml` names) and a provider key for preprod: a [Demeter](https://demeter.run) API key or a [Blockfrost](https://blockfrost.io) project id.
 
-A battery of 16 attacks runs as an end-to-end test: a merchant that charges twice in a period, charges more than the cap, redirects the payment, makes the wallet pay the fee, collects a period it missed or batches two wallets against a single payment; a stranger that charges, deposits or tries to take the validator out. Each one is a real transaction submitted to a local node, which refuses it, and the test checks what refused it (our validators, the Smart Wallet or the ledger) and that the wallet did not change.
+```bash
+git clone https://github.com/lorenzoluna31/DevEx-Hackathon2026
+cd DevEx-Hackathon2026
+cp frontend/.env.example frontend/.env   # then set VITE_PROVIDER_API_KEY in it
+just frontend                            # http://localhost:5173
+```
 
-[docs/security.md](docs/security.md) lists the attacks, the rule that stops each one, the tests and the known limitations.
+- **The key** goes in `frontend/.env` as `VITE_PROVIDER_API_KEY`; for a Blockfrost project id, also set `VITE_PROVIDER=blockfrost` (Demeter is the default). [`frontend/.env.example`](frontend/.env.example) says where each provider shows its key. It has to be a key of a test network: Vite puts it in the page.
+- **`just frontend`** installs the dependencies, builds the validators and starts the app. It opens on the [demo account](#deployed-on-preprod), read live from preprod: looking needs no wallet.
+- **With a CIP-30 wallet on preprod** (Lace, Eternl and others) every button sends a real transaction, signed in the wallet: create an account, deposit, subscribe to a plan, revoke, pay someone.
+- **Charging, and the three attacks of the Security view,** are signed by a plan's merchant. The demo's two merchants are the team's test wallets, and tUSDM, the demo's token, is minted by a team key. To play every role yourself, run the same flow on a local devnet: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).
 
-## Status
-
-| Piece | Status |
-|---|---|
-| Project scaffold (`cardano-init --contracts-library`) | ✅ Done |
-| `pull_permissions` and `owner_deposit` validators, with unit and property tests | ✅ Done |
-| Off-chain transaction builders (TypeScript, MeshJS) and a development CLI | ✅ Done |
-| End-to-end test of the happy path on a local devnet (Yaci) | ✅ Done |
-| End-to-end battery of rejected attacks on the devnet ([docs/security.md](docs/security.md)) | ✅ Done |
-| Preprod deployment: [a demo account](#deployed-on-preprod), verifiable against this source | ✅ Done |
-| [Web app](#web-app): the user's wallet, the merchant's collector and a security page, signing with a CIP-30 wallet | ✅ Done |
-| The web app's whole flow in a browser, with real transactions on preprod (`just -f frontend/Justfile e2e-preprod`) | ✅ Done |
+More about the app, with screenshots of every view: [frontend/README.md](frontend/README.md).
 
 ## Deployed on preprod
 
-A demo account is live on Cardano's preprod testnet: a user's Smart Wallet, subscribed to merchant B's plan of 20 tUSDM every 5 minutes. On 11 December 2026 merchant B charged the first period on its own, which left 80 of the 100 tUSDM deposited. The account stays in use for the demo, so what it holds now is on the explorer. tUSDM is our test token and has no value.
+A demo account is live on Cardano's preprod testnet: a user's Smart Wallet, subscribed to merchant B's plan of 20 tUSDM every 5 minutes. Merchant B charged its first period on 11 December 2026, on its own. The account stays in use for the demo, so what it holds now is on the explorer. tUSDM is our test token and has no value.
 
-**There is no single protocol address.** OneSign is not one contract that every user sends funds to. Each user has their own Smart Wallet, and our two validators are instantiated for that wallet alone, with the wallet's identity and its owner's key built in, the same way ContractsLibrary instantiates the Smart Wallet itself. So every account has its own script hashes and its own address, and this table shows the ones of the demo account.
+**There is no single protocol address.** Each user has their own Smart Wallet, and our two validators are instantiated for that wallet alone, with the wallet's identity and its owner's key as parameters, the same way ContractsLibrary instantiates the Smart Wallet itself. So every account has its own script hashes and its own address. These are the demo account's:
 
 | What | On preprod |
 |---|---|
@@ -61,68 +71,61 @@ A demo account is live on Cardano's preprod testnet: a user's Smart Wallet, subs
 | Settings NFT: policy · name | [`8427749566938a056a332d803c1b3c853efb110f9cd9613b4d335b70`](https://preprod.cexplorer.io/policy/8427749566938a056a332d803c1b3c853efb110f9cd9613b4d335b70) · `settings` |
 | tUSDM, the test token: policy · name | [`daaa0a6cd66f8284863bb404e5a07599dc08b6df85a8cdf441f6c246`](https://preprod.cexplorer.io/policy/daaa0a6cd66f8284863bb404e5a07599dc08b6df85a8cdf441f6c246) · `tUSDM` |
 
-It was created with an apply delay of 60 seconds, a minimum period of 60 seconds and room for 3 permissions. These are the transactions that made it, in order:
+The account was minted in [`1b36dec6…`](https://preprod.cexplorer.io/tx/1b36dec6e2bca5b4235ae56e0cd9dc84f521450830597c0db079f13ff2a148e5), and merchant B's first charge is [`b4228e51…`](https://preprod.cexplorer.io/tx/b4228e51cbdfd4b33ba158ee964ef5d8d4a3f6cefa59c279f1cf26096b60af3a). Every transaction that made it is listed in [docs/design.md, section 12.7](docs/design.md#127-deployment-on-preprod) and recorded in [`deployments/preprod.json`](deployments/preprod.json). `just verify-deployment` checks that the scripts on chain are the ones this repository builds: see [Tests](#tests).
 
-| Step | Signed by | Transaction |
+## Security
+
+A merchant holds a permission, not the money: once per period it can move one capped amount of one token to one address, and nothing else.
+
+A battery of 16 attacks runs as an end-to-end test: a merchant that charges twice in a period, charges more than the cap, redirects the payment or collects a period it missed, a stranger that charges or deposits, and more. Each attack is a real transaction submitted to a local node, which refuses it, and the test checks what refused it and that the wallet did not change. Three of them can be sent from the web app, against preprod.
+
+[docs/security.md](docs/security.md) lists the attacks, the rule that stops each one, the tests and the known limitations.
+
+## Tests
+
+| Layer | Tests | What they cover |
 |---|---|---|
-| Mint 1,000 tUSDM for the user | team | [`b55e6e0e816fe32ccf6f9c551b488a130da2fd288fb6b3d560f908d32285cfb3`](https://preprod.cexplorer.io/tx/b55e6e0e816fe32ccf6f9c551b488a130da2fd288fb6b3d560f908d32285cfb3) |
-| Mint 100 tUSDM for merchant B | team | [`6928092f9a52c844174c21b48dac6663818dfef6a42535fe67296779f662cb45`](https://preprod.cexplorer.io/tx/6928092f9a52c844174c21b48dac6663818dfef6a42535fe67296779f662cb45) |
-| Mint 100 tUSDM for merchant C | team | [`79386b61d0c244420c6f415c9dd0b5149ea99a3601b39626eacf6481d42b8663`](https://preprod.cexplorer.io/tx/79386b61d0c244420c6f415c9dd0b5149ea99a3601b39626eacf6481d42b8663) |
-| Create the account, 1 of 2: launch its Settings | user | [`21505ee5950ac92509327ec5cbd6396994946aeab0f854db01e8e6e663e23d34`](https://preprod.cexplorer.io/tx/21505ee5950ac92509327ec5cbd6396994946aeab0f854db01e8e6e663e23d34) |
-| Create the account, 2 of 2: mint its Smart Wallet and register both validators | user | [`1b36dec6e2bca5b4235ae56e0cd9dc84f521450830597c0db079f13ff2a148e5`](https://preprod.cexplorer.io/tx/1b36dec6e2bca5b4235ae56e0cd9dc84f521450830597c0db079f13ff2a148e5) |
-| Deposit 100 tUSDM, and the ADA a full list of permissions needs | user | [`f9e92afc1b39923b549a19223351e107c81153fce8b32fd860f1e42b01ddf3c3`](https://preprod.cexplorer.io/tx/f9e92afc1b39923b549a19223351e107c81153fce8b32fd860f1e42b01ddf3c3) |
-| Subscribe to merchant B, 1 of 3: add its permission | user | [`66a74e1458cda43634ea09e641fe95eee2b9d5a09270eb80c2461226ab678803`](https://preprod.cexplorer.io/tx/66a74e1458cda43634ea09e641fe95eee2b9d5a09270eb80c2461226ab678803) |
-| Subscribe to merchant B, 2 of 3: propose it as a member | user | [`df8c662f8be14387313a1d19d0821e58561c0d17d5ad0cdcde0c1d13df9a9a9c`](https://preprod.cexplorer.io/tx/df8c662f8be14387313a1d19d0821e58561c0d17d5ad0cdcde0c1d13df9a9a9c) |
-| Subscribe to merchant B, 3 of 3: apply the members, after the delay | user | [`68567ba40ff91c9df4c2edc97929d2a5bf2a0bdb2590e317d65d8e0384b0c744`](https://preprod.cexplorer.io/tx/68567ba40ff91c9df4c2edc97929d2a5bf2a0bdb2590e317d65d8e0384b0c744) |
-| Merchant B charges period 0: 20 tUSDM | merchant B | [`b4228e51cbdfd4b33ba158ee964ef5d8d4a3f6cefa59c279f1cf26096b60af3a`](https://preprod.cexplorer.io/tx/b4228e51cbdfd4b33ba158ee964ef5d8d4a3f6cefa59c279f1cf26096b60af3a) |
-
-All of it is recorded in [`deployments/preprod.json`](deployments/preprod.json). To check that the scripts on chain are the ones in this repository:
+| On-chain (Aiken) | 179 | `pull_permissions` and `owner_deposit`: every rule and every invariant, one case per test. 18 are property tests, which brings it to 1,961 checks |
+| Off-chain, no network (Vitest) | 129 | The encoders against Aiken's bytes, the periods, and every transaction of an account built in memory, with the compiled scripts run on each |
+| End to end, on a local devnet (Yaci DevKit) | 34 | The happy path, the battery of attacks and the known limitations, as real transactions on a real node |
+| Frontend (Vitest) | 219 | The app's operations on the same in-memory chain, the steps of a subscription, the reading of a node's refusal, errors in plain words |
 
 ```bash
-just verify-deployment
+just build               # build the validators, the off-chain library and the web app
+just test                # run all of the above; the end-to-end tests get a throwaway devnet
+just verify-deployment   # check that the account on preprod is what this source builds
 ```
 
-It builds the validators from source, applies the parameters recorded in that file, and compares every script hash, policy and address with the recorded ones, which are the ones in the table. It fails if a validator or a parameter is not the one the account was made from. Once the dependencies are installed, which `just build` does, it uses no network and no key. The links above show the same values on a block explorer.
+The end-to-end tests need [Yaci DevKit](https://devkit.yaci.xyz): `npm install -g @bloxbean/yaci-devkit` (Linux x64 or macOS arm64). Without it `just test` says that it skipped them, and still passes. `just verify-deployment` builds the validators, applies the parameters recorded in `deployments/preprod.json` and compares every script hash, policy and address with the recorded ones, which are the ones in the table above. It needs no network and no key.
 
-## Web app
+The web app's whole flow also ran in a browser against preprod, with real transactions: [docs/design.md, section 13.6](docs/design.md#136-tests).
 
-`frontend/` is the browser side of OneSign, on preprod. It opens on the demo account above, read from the chain: its balance, who may charge it and when the next period opens, what was charged in each period, and its history. With a CIP-30 wallet on preprod (Lace, Eternl and others) every operation is a real transaction, built by the same off-chain library the CLI uses and signed in the wallet:
+## Business model
 
-- **My wallet**: create an account, deposit, subscribe to a plan step by step, revoke a merchant, pay someone.
-- **Merchant**: charge the current period of a permission. When it cannot be charged, the button says why.
-- **Security**: the battery of attacks as cards, and three of them to try yourself. Each is a real transaction sent to preprod; the node refuses it, and the page shows what refused it and that the balance did not change.
+The contract is open and free to use: there is no on-chain fee. The same model already runs on other chains, as Coinbase's Spend Permissions on Base and the Solana Foundation's Subscriptions & Allowances.
 
-```bash
-cp frontend/.env.example frontend/.env   # then set VITE_PROVIDER_API_KEY: a preprod key of Demeter or Blockfrost
-just frontend                            # http://localhost:5173
-```
+Our business is the hosted collector for merchants, a monthly subscription for what a merchant would otherwise run itself: charging when each period opens, retrying, the accounting, webhooks, and cutting access when a user revokes. More in [docs/design.md, section 6](docs/design.md#6-business-for-the-pitch).
 
-`just frontend` installs the dependencies and builds the validators when they are missing. More in [frontend/README.md](frontend/README.md).
+## Built with, and third-party code
 
-## Team Sobrevivientes
+Not ours:
+
+- **IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library)** v0.2.0: the Smart Wallet and Settings validators, the Aiken withdrawal helpers our two validators are built on, and the MeshJS transaction parts. Used as published, not forked: `contracts-library-aiken` in `on-chain/aiken.toml` and `@contracts-library/meshjs` in the `package.json` files.
+- **[cardano-init](https://github.com/input-output-hk/cardano-init)** generated the project scaffold, which is the first commit: the Justfiles, the `devnet/` component, `AGENTS.md` and `CLAUDE.md`, and in `off-chain/` the blueprint bundling and the environment and provider set-up of `src/node.ts`. Its example contract was removed.
+- **[MeshJS](https://meshjs.dev)** (`@meshsdk/core` 2.0.1) builds, evaluates and signs the transactions. The **[Aiken standard library](https://github.com/aiken-lang/stdlib)** v4.0.0 is under the validators, and **[aiken-lang/fuzz](https://github.com/aiken-lang/fuzz)** v3.0.0 drives the property tests. **[Yaci DevKit](https://devkit.yaci.xyz)** runs the devnet.
+- The web app is built with **[Vite](https://vite.dev)**, **[React](https://react.dev)**, **[Tailwind CSS](https://tailwindcss.com)**, **[Lucide](https://lucide.dev)** (icons) and **[Recharts](https://recharts.org)** (the chart). [frontend/README.md](frontend/README.md#third-party-code) lists every dependency with its licence.
+
+Ours, written during the hackathon: the `pull_permissions` and `owner_deposit` validators (`on-chain/`), the OneSign off-chain library and its CLI (`off-chain/src/`), the tests of every layer, and the web app (`frontend/`).
+
+## Team
+
+**Team Sobrevivientes**
 
 - Lorenzo Luna
 - Santino Falco
 - Santino Capdevila
 - Lucas Lopez Pino
 
-## Run it
+## License
 
-```bash
-just build               # build everything (on-chain first)
-just test                # run all tests, the end-to-end ones on a throwaway local devnet
-just verify-deployment   # check the preprod deployment against this source
-just frontend            # start the web app at http://localhost:5173 (see "Web app")
-```
-
-To try the whole flow by hand on a local devnet (create an account, subscribe to a merchant, charge, revoke), see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).
-
-Design: [docs/design.md](docs/design.md). Security: [docs/security.md](docs/security.md). Developer details, and how the preprod account was deployed: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-
-## Third-party code
-
-- **[cardano-init](https://github.com/input-output-hk/cardano-init)** generated the project scaffold: the Justfiles, the devnet scripts, and the blueprint bundling and environment set-up of the off-chain component. Its gift-card example was removed.
-- **IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library)** v0.2.0 provides the Smart Wallet and Settings validators, their Aiken library and their MeshJS builders. They are used as is, not forked.
-- **[aiken-lang/stdlib](https://github.com/aiken-lang/stdlib)** v4.0.0 is the Aiken standard library, and **[aiken-lang/fuzz](https://github.com/aiken-lang/fuzz)** v3.0.0 drives the property tests. No validator imports the latter.
-- **[MeshJS](https://meshjs.dev)** (`@meshsdk/core` 2.0.1) builds, evaluates and signs the transactions, and **[Yaci DevKit](https://devkit.yaci.xyz)** runs the local devnet of the end-to-end tests.
-- The web app is built with **[React](https://react.dev)**, **[Vite](https://vite.dev)**, **[Tailwind CSS](https://tailwindcss.com)**, **[Recharts](https://recharts.org)** (the chart), **[Lucide](https://lucide.dev)** (icons) and the **[Bricolage Grotesque](https://github.com/ateliertriay/bricolage)** typeface, with **[vite-plugin-node-polyfills](https://github.com/davidmyersdev/vite-plugin-node-polyfills)** for what MeshJS needs in a browser; its browser test drives Chrome with **[Puppeteer](https://pptr.dev)**. [frontend/README.md](frontend/README.md#third-party-code) lists each with its licence.
+[Apache-2.0](LICENSE), the licence of ContractsLibrary, MeshJS and the Aiken standard library. Copyright 2026 Team Sobrevivientes.
