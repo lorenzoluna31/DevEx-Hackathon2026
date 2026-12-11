@@ -76,8 +76,11 @@ deposit tusdm ada="": _install
 
 # Subscribe the user to <merchant> (b or c): add a permission of <tusdm> every
 # <period> ms, propose the merchant as a member, wait for the delay, apply.
-subscribe merchant tusdm period: _install
-    npx tsx src/cli.ts subscribe {{merchant}} {{tusdm}} {{period}}
+# Period 0 starts <start-in> ms from now (0: at once). The merchant can charge
+# only after the apply: where that takes about as long as a period (minutes,
+# on a public network), start period 0 then, or it is over before it is charged.
+subscribe merchant tusdm period start-in="0": _install
+    npx tsx src/cli.ts subscribe {{merchant}} {{tusdm}} {{period}} {{start-in}}
 
 # <merchant> (b or c) charges the current period of its permission.
 pull merchant: _install
@@ -107,6 +110,12 @@ wallets: _install _bundle
 # with the DEMETER_API_KEY of ./.env. Says so when the key is missing.
 balances: _install _bundle
     @npx tsx src/cli.ts balances
+
+# Send <ada> ADA from one test wallet to another (user, merchantB, merchantC
+# or team): a plain payment, signed with the mnemonic of <from>. The preprod
+# faucet funds one address a day, so the wallet it funded funds the others.
+send-ada from to ada: _install _bundle
+    @npx tsx src/cli.ts send-ada {{from}} {{to}} {{ada}}
 
 clean:
     @rm -rf node_modules dist

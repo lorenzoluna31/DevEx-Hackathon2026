@@ -1,4 +1,4 @@
-import { BlockfrostProvider, type MeshWallet, type TxBuilder } from "@meshsdk/core";
+import { BlockfrostProvider, type MeshWallet, output, type TxBuilder } from "@meshsdk/core";
 
 import {
   type AccountInstance,
@@ -12,6 +12,7 @@ import {
   buildProposeMembers,
   buildPull,
   buildRevoke,
+  buildUnsigned,
   DEFAULT_MAX_PERMISSIONS,
   fetchAccountState,
   getBundledValidators,
@@ -60,12 +61,13 @@ import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
 //   npx tsx src/cli.ts account-create [applyDelayMs] [minPeriodMs] [maxPermissions]
 //   npx tsx src/cli.ts mint-tusdm <amount> [user|merchantB|merchantC|team]
 //   npx tsx src/cli.ts deposit <tusdm> [ada]
-//   npx tsx src/cli.ts subscribe <b|c> <tusdm per period> <periodMs>
+//   npx tsx src/cli.ts subscribe <b|c> <tusdm per period> <periodMs> [startInMs]
 //   npx tsx src/cli.ts pull <b|c>
 //   npx tsx src/cli.ts revoke <b|c>
 //   npx tsx src/cli.ts pay <address> <tusdm>
 //   npx tsx src/cli.ts wallets                  # make the test wallets, show their addresses
 //   npx tsx src/cli.ts balances                 # what they hold on preprod
+//   npx tsx src/cli.ts send-ada <from> <to> <ada>   # between the test wallets
 
 type Session = {
   env: OneSignEnv;
@@ -73,8 +75,8 @@ type Session = {
   builder: TxBuilder;
 };
 
-function requireEnv(): OneSignEnv {
-  if (!hasBundledBlueprint()) {
+function requireEnv(needsBlueprint = true): OneSignEnv {
+  if (needsBlueprint && !hasBundledBlueprint()) {
     throw new Error(
       "No blueprint bundled. Build on-chain first: just -f ../on-chain/Justfile build",
     );
@@ -88,8 +90,9 @@ function requireEnv(): OneSignEnv {
   return env.env;
 }
 
-async function open(): Promise<Session> {
-  const env = requireEnv();
+/** A session on the chain. A command that runs no script of ours needs no blueprint. */
+async function open(needsBlueprint = true): Promise<Session> {
+  const env = requireEnv(needsBlueprint);
   return { env, ...(await connect(env)) };
 }
 
@@ -147,11 +150,27 @@ function formatTusdm(quantity: bigint): string {
   return `${whole}.${fraction}`.replace(/\.?0+$/, "");
 }
 
+/** "2.5" ADA → 2_500_000 lovelace. */
+function parseAda(text: string): bigint {
+  const match = /^(\d+)(?:\.(\d{1,6}))?$/.exec(text);
+  if (!match) throw new Error(`"${text}" is not an amount of ADA (e.g. 1000 or 2.5)`);
+  const [, whole, fraction = ""] = match;
+  return BigInt(whole!) * 1_000_000n + BigInt(fraction.padEnd(6, "0"));
+}
+
 const formatAda = (lovelace: bigint) => `${(Number(lovelace) / 1e6).toFixed(6)} ADA`;
 const formatTime = (ms: number) => new Date(ms).toISOString();
 
-function merchantRole(name: string | undefined): Role {
-  switch ((name ?? "").toLowerCase()) {
+/**
+ * A role by the name a recipe is given: user, team, merchantB (or b) and
+ * merchantC (or c), in any case and with or without a separator (MERCHANT_B).
+ */
+function roleNamed(name: string | undefined): Role | undefined {
+  switch ((name ?? "").toLowerCase().replace(/[_-]/g, "")) {
+    case "user":
+      return "user";
+    case "team":
+      return "team";
     case "b":
     case "merchantb":
       return "merchantB";
@@ -159,8 +178,24 @@ function merchantRole(name: string | undefined): Role {
     case "merchantc":
       return "merchantC";
     default:
-      throw new Error(`"${name}" is not a merchant: use b or c`);
+      return undefined;
   }
+}
+
+function roleOf(name: string | undefined): Role {
+  const role = roleNamed(name);
+  if (role === undefined) {
+    throw new Error(`"${name}" is not a role: use user, merchantB, merchantC or team`);
+  }
+  return role;
+}
+
+function merchantRole(name: string | undefined): Role {
+  const role = roleNamed(name);
+  if (role !== "merchantB" && role !== "merchantC") {
+    throw new Error(`"${name}" is not a merchant: use b or c`);
+  }
+  return role;
 }
 
 /** Sign, submit and wait until every address in `seenAt` lists the outputs. */
@@ -342,14 +377,12 @@ async function accountCreate(args: string[]): Promise<void> {
 }
 
 async function mintTusdm(args: string[]): Promise<void> {
-  const [amount, recipient = "user"] = args;
+  const [amount, recipientName = "user"] = args;
   if (amount === undefined) throw new Error("usage: mint-tusdm <amount> [role]");
-  if (!["user", "merchantB", "merchantC", "team"].includes(recipient)) {
-    throw new Error(`"${recipient}" is not one of user, merchantB, merchantC, team`);
-  }
+  const recipient = roleOf(recipientName);
   const session = await open();
   const team = await walletOf(session, "team");
-  const to = await (await walletOf(session, recipient as Role)).getChangeAddress();
+  const to = await (await walletOf(session, recipient)).getChangeAddress();
   const quantity = parseTusdm(amount);
   const tx = await buildMintTusdm(session.builder, {
     payer: await payerOf(session.builder, team),
@@ -375,7 +408,7 @@ async function deposit(args: string[]): Promise<void> {
   // larger too, above all a token the wallet does not hold yet.
   const lovelace =
     ada !== undefined
-      ? BigInt(Math.round(Number(ada) * 1e6))
+      ? parseAda(ada)
       : await lovelaceToDeposit(session.builder, state, tokens);
   const tx = await buildDeposit(session.builder, {
     state,
@@ -428,9 +461,15 @@ async function changeMembers(
 }
 
 async function subscribe(args: string[]): Promise<void> {
-  const [merchantName, amount, periodMs] = args;
-  if (amount === undefined || periodMs === undefined) {
-    throw new Error("usage: subscribe <b|c> <tusdm per period> <periodMs>");
+  const [merchantName, amount, periodMs, startIn = "0"] = args;
+  const startInMs = Number(startIn);
+  if (
+    amount === undefined ||
+    periodMs === undefined ||
+    !Number.isSafeInteger(startInMs) ||
+    startInMs < 0
+  ) {
+    throw new Error("usage: subscribe <b|c> <tusdm per period> <periodMs> [startInMs]");
   }
   const session = await open();
   const instance = requireAccount(session);
@@ -454,6 +493,10 @@ async function subscribe(args: string[]): Promise<void> {
         asset: token,
         amount: parseTusdm(amount),
         periodMs: Number(periodMs),
+        // Period 0 starts at once, or `startInMs` from now: the merchant can
+        // charge only after the apply below, and where that takes about as
+        // long as a period, period 0 would be over before its first charge.
+        ...(startInMs > 0 ? { start: state.now + startInMs } : {}),
       },
     });
     await send(
@@ -613,6 +656,35 @@ async function balances(): Promise<void> {
   if (unfunded.length > 0) console.log(`Without funds yet: ${unfunded.join(", ")}.`);
 }
 
+/**
+ * Send ADA from one test wallet to another: a plain payment, signed with the
+ * sender's mnemonic. The preprod faucet funds one address a day, so the wallet
+ * it funded funds the others.
+ */
+async function sendAda(args: string[]): Promise<void> {
+  const [fromName, toName, ada] = args;
+  if (ada === undefined) throw new Error("usage: send-ada <from> <to> <ada>");
+  const [from, to] = [roleOf(fromName), roleOf(toName)];
+  if (from === to) throw new Error(`${from} cannot send ADA to itself`);
+  const lovelace = parseAda(ada);
+  if (lovelace === 0n) throw new Error("There is nothing to send");
+
+  const session = await open(false);
+  const sender = await walletOf(session, from);
+  const recipient = await (
+    await createWallet(session.provider, session.env.networkId, mnemonicOf(session.env, to))
+  ).getChangeAddress();
+  const tx = await buildUnsigned(
+    session.builder,
+    [output({ address: recipient, value: { lovelace } })],
+    await payerOf(session.builder, sender),
+  );
+  await send(session, `Sent ${formatAda(lovelace)} from ${from} to ${to}.`, tx, [sender], [
+    recipient,
+  ]);
+  console.log(`  to: ${recipient}`);
+}
+
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   switch (command) {
@@ -637,10 +709,12 @@ async function main(): Promise<void> {
       return wallets();
     case "balances":
       return balances();
+    case "send-ada":
+      return sendAda(args);
     default:
       throw new Error(
         `Unknown command "${command}". Use: status | account-create | mint-tusdm | ` +
-          "deposit | subscribe | pull | revoke | pay | wallets | balances",
+          "deposit | subscribe | pull | revoke | pay | wallets | balances | send-ada",
       );
   }
 }
