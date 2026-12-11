@@ -53,6 +53,21 @@ export function getValidators(blueprint: Blueprint): OneSignValidators {
   };
 }
 
+/**
+ * The compiler a blueprint says it was made by, as "Aiken v1.1.24", or
+ * "unknown". The same source gives other bytes, and so other script hashes,
+ * under another compiler version.
+ */
+export function compilerOf(blueprint: Blueprint | null): string {
+  const preamble = blueprint?.preamble as
+    | { compiler?: { name?: unknown; version?: unknown } }
+    | undefined;
+  const { name, version } = preamble?.compiler ?? {};
+  return typeof name === "string" && typeof version === "string"
+    ? `${name} ${version}`
+    : "unknown";
+}
+
 /** The blueprint inlined at build time, or null if none was bundled. */
 export { bundledBlueprint };
 

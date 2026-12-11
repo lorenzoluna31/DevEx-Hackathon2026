@@ -1,5 +1,13 @@
+import { applyParamsToScript, resolveScriptHash } from "@meshsdk/core";
+
 import { type AccountParams, instantiate } from "./account.js";
-import { getBundledValidators, type OneSignValidators } from "./blueprint.js";
+import {
+  bundledBlueprint,
+  compilerOf,
+  getBundledValidators,
+  LANGUAGE_VERSION,
+  type OneSignValidators,
+} from "./blueprint.js";
 import type { AssetId, Permission } from "./codec.js";
 import { OneSignError } from "./errors.js";
 import { tusdm } from "./tx/tusdm.js";
@@ -24,9 +32,9 @@ const NETWORK_IDS: Record<DeploymentNetwork, 0 | 1> = { preview: 0, preprod: 0, 
 
 /** Where a network's transactions can be looked up, without a trailing slash. */
 const EXPLORERS: Record<DeploymentNetwork, string> = {
-  preview: "https://preview.cardanoscan.io",
-  preprod: "https://preprod.cardanoscan.io",
-  mainnet: "https://cardanoscan.io",
+  preview: "https://preview.cexplorer.io",
+  preprod: "https://preprod.cexplorer.io",
+  mainnet: "https://cexplorer.io",
 };
 
 function requireNetwork(network: string): DeploymentNetwork {
@@ -41,7 +49,7 @@ function requireNetwork(network: string): DeploymentNetwork {
 
 /** The page of a transaction on a block explorer of `network`. */
 export function explorerTxUrl(network: DeploymentNetwork, txHash: string): string {
-  return `${EXPLORERS[requireNetwork(network)]}/transaction/${txHash}`;
+  return `${EXPLORERS[requireNetwork(network)]}/tx/${txHash}`;
 }
 
 /** A delegated script of the wallet, as deployed. */
@@ -84,9 +92,29 @@ export type DeploymentTx = {
   explorer: string;
 };
 
+/** The blueprint a deployment's scripts were made from. */
+export type DeployedBlueprint = {
+  /**
+   * The compiler that made it, as the blueprint names it. It is not checked:
+   * what counts is the two hashes. It says where to look when they differ.
+   */
+  compiler: string;
+  /** The hash of `pull_permissions` as the blueprint states it: no parameters applied. */
+  pullPermissions: string;
+  /** The hash of `owner_deposit` as the blueprint states it. */
+  ownerDeposit: string;
+};
+
+/** The hash of a validator of the blueprint, before any parameter is applied. */
+function blueprintHash(code: string): string {
+  return resolveScriptHash(applyParamsToScript(code, [], "Mesh"), LANGUAGE_VERSION);
+}
+
 /** One deployed account. Plain JSON. */
 export type Deployment = {
   network: DeploymentNetwork;
+  /** The validators before their parameters: what `aiken build` gave. */
+  blueprint: DeployedBlueprint;
   /** What the account's scripts are instantiated from: see `instantiate`. */
   parameters: AccountParams;
   /** The two OneSign validators, with those parameters applied. */
@@ -128,6 +156,11 @@ export type DeploymentInput = {
   permissions?: readonly Permission[];
   /** The transactions, in order: what each did and its hash. */
   transactions?: readonly { step: string; txHash: string }[];
+  /**
+   * The compiler that made `validators`. Default: the one the bundled
+   * blueprint names, which is right when `validators` is left out too.
+   */
+  compiler?: string;
 };
 
 /**
@@ -144,6 +177,11 @@ export function describeDeployment(
   const token = tusdm(input.teamKeyHash);
   return {
     network,
+    blueprint: {
+      compiler: input.compiler ?? compilerOf(bundledBlueprint),
+      pullPermissions: blueprintHash(validators.pullPermissions),
+      ownerDeposit: blueprintHash(validators.ownerDeposit),
+    },
     parameters: {
       owner: input.parameters.owner,
       settingsSeed: {
@@ -233,7 +271,15 @@ export function checkDeployment(
     checks.push({ what, recorded: shown, derived: expected, ok: shown === expected });
   };
 
-  const { scripts, wallet, settings } = record;
+  const { blueprint, scripts, wallet, settings } = record;
+  // First the validators as compiled: when these differ, the source or the
+  // compiler is not the one the account was made from, whatever the parameters.
+  compare(
+    "pull_permissions in the blueprint",
+    blueprint?.pullPermissions,
+    derived.blueprint.pullPermissions,
+  );
+  compare("owner_deposit in the blueprint", blueprint?.ownerDeposit, derived.blueprint.ownerDeposit);
   compare(
     "pull_permissions script hash",
     scripts?.pullPermissions?.scriptHash,

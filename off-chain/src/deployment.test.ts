@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   type AccountParams,
+  bundledBlueprint,
   checkDeployment,
+  compilerOf,
   type Deployment,
   describeDeployment,
   explorerTxUrl,
@@ -27,6 +29,10 @@ const PARAMETERS: AccountParams = {
 const TEAM = "0a".repeat(28);
 const TX = "ab".repeat(32);
 
+/** The hash the bundled blueprint states for a validator, by the end of its title. */
+const hashInBlueprint = (suffix: string): string =>
+  String(bundledBlueprint!.validators.find((v) => v.title.endsWith(`.${suffix}`))!.hash);
+
 const failed = (record: Deployment, validators = getBundledValidators()): string[] =>
   checkDeployment(record, validators)
     .filter((check) => !check.ok)
@@ -49,6 +55,12 @@ describe.runIf(hasBundledBlueprint())("the record of a deployed account", () => 
     const instance = instantiate(PARAMETERS, 0);
     expect(record()).toEqual({
       network: "preprod",
+      // The hashes `aiken build` writes in the blueprint, parameters unapplied.
+      blueprint: {
+        compiler: compilerOf(bundledBlueprint),
+        pullPermissions: hashInBlueprint("pull_permissions.withdraw"),
+        ownerDeposit: hashInBlueprint("owner_deposit.withdraw"),
+      },
       parameters: PARAMETERS,
       scripts: {
         pullPermissions: {
@@ -86,12 +98,12 @@ describe.runIf(hasBundledBlueprint())("the record of a deployed account", () => 
         {
           step: "launch-settings",
           txHash: TX,
-          explorer: `https://preprod.cardanoscan.io/transaction/${TX}`,
+          explorer: `https://preprod.cexplorer.io/tx/${TX}`,
         },
         {
           step: "mint-wallet",
           txHash: "cd".repeat(32),
-          explorer: `https://preprod.cardanoscan.io/transaction/${"cd".repeat(32)}`,
+          explorer: `https://preprod.cexplorer.io/tx/${"cd".repeat(32)}`,
         },
       ],
     });
@@ -103,8 +115,9 @@ describe.runIf(hasBundledBlueprint())("the record of a deployed account", () => 
     const read = JSON.parse(JSON.stringify(record())) as Deployment;
     expect(read).toEqual(record());
     const checks = checkDeployment(read);
-    // Twelve values of the account, and the link of each transaction.
-    expect(checks).toHaveLength(14);
+    // The two validators of the blueprint, twelve values of the account, and
+    // the link of each transaction.
+    expect(checks).toHaveLength(16);
     expect(checks.filter((check) => !check.ok)).toEqual([]);
     for (const check of checks) expect(check.recorded).toBe(check.derived);
   });
@@ -151,6 +164,8 @@ describe.runIf(hasBundledBlueprint())("the record of a deployed account", () => 
     const { pullPermissions, ownerDeposit } = getBundledValidators();
     const swapped = { pullPermissions: ownerDeposit, ownerDeposit: pullPermissions };
     expect(failed(record(), swapped)).toEqual([
+      "pull_permissions in the blueprint",
+      "owner_deposit in the blueprint",
       "pull_permissions script hash",
       "pull_permissions reward address",
       "owner_deposit script hash",
@@ -174,9 +189,11 @@ describe.runIf(hasBundledBlueprint())("the record of a deployed account", () => 
   });
 
   it("fails for a value that is missing", () => {
-    const { scripts: _scripts, ...withoutScripts } = record();
-    const checks = checkDeployment(withoutScripts as Deployment);
+    const { scripts: _scripts, blueprint: _blueprint, ...rest } = record();
+    const checks = checkDeployment(rest as Deployment);
     expect(checks.filter((check) => !check.ok).map((check) => check.recorded)).toEqual([
+      "(missing)",
+      "(missing)",
       "(missing)",
       "(missing)",
       "(missing)",

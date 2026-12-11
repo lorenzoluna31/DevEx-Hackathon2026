@@ -16,7 +16,9 @@ import {
   buildPull,
   buildRevoke,
   buildUnsigned,
+  bundledBlueprint,
   checkDeployment,
+  compilerOf,
   DEFAULT_MAX_PERMISSIONS,
   type Deployment,
   describeDeployment,
@@ -760,7 +762,7 @@ async function recordDeployment(args: string[]): Promise<void> {
     `Recorded the account at ${record.wallet.address} on ${network}, with ` +
       `${record.permissions.length} permission(s) and ${transactions.length} transaction(s).`,
   );
-  console.log(`  file: off-chain/${file}`);
+  console.log(`  file: deployments/${network}.json`);
   console.log("Check it, without a network:  just verify-deployment");
 }
 
@@ -794,9 +796,15 @@ function verifyDeployment(args: string[]): void {
   }
   const failed = checks.filter((check) => !check.ok).length;
   if (failed > 0) {
+    // The same source compiles to other bytes under another compiler version.
+    const compiler = compilerOf(bundledBlueprint);
+    const recorded = record.blueprint?.compiler ?? "unknown";
     throw new Error(
       `${failed} of ${checks.length} values differ: the validators or the parameters are ` +
-        "not the ones this deployment was made from.",
+        "not the ones this deployment was made from." +
+        (compiler === recorded
+          ? ""
+          : `\nThe deployment was compiled by ${recorded}, and this blueprint by ${compiler}.`),
     );
   }
   console.log(`All ${checks.length} values match: this source is what is deployed.`);
