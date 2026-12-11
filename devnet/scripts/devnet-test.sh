@@ -187,6 +187,8 @@ INDEXER_URL="$API_URL" node integration.test.mjs
 
 # Run any off-chain or fullstack component's suite against this devnet too. Its
 # integration tests pick up INDEXER_URL and self-skip when no devnet is set.
+# This is where the OneSign flows run end to end: the off-chain suite creates
+# an account, subscribes, charges, revokes and pays on this devnet.
 for component in off-chain protocol; do
   if [ -f "../$component/Justfile" ]; then
     echo "Running $component integration tests against the devnet ..."

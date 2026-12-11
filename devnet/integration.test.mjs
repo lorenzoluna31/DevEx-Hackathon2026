@@ -13,8 +13,12 @@
 //   • Devnet reachable but serving wrong/blank data
 //        → FAIL (exit 1). That is a real, actionable problem.
 //   • Devnet reachable and healthy
-//        → assert protocol parameters look sane, report the bundled blueprint
-//          (if on-chain has been built), and PASS.
+//        → assert the indexer serves the chain, check that the blueprint (if
+//          on-chain has been built) holds the OneSign validators, and PASS.
+//
+// The flows themselves (create an account, subscribe, charge, revoke) run right
+// after this, in the off-chain component's integration test, against the same
+// devnet: see scripts/devnet-test.sh.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,7 +128,23 @@ async function main() {
     if (validators.length === 0) {
       fail("../blueprint/plutus.json has no validators.");
     }
-    pass(`Blueprint loaded: ${validators.length} validator(s) ready to deploy against the devnet.`);
+    // Titles read "<module>.<validator>.<purpose>". The blueprint must hold the
+    // two OneSign validators and nothing else: the Smart Wallet and Settings
+    // they work with ship precompiled in @contracts-library/meshjs.
+    const names = [...new Set(validators.map((v) => String(v.title).split(".").at(-2)))].sort();
+    const expected = ["owner_deposit", "pull_permissions"];
+    if (names.join() !== expected.join()) {
+      fail(`../blueprint/plutus.json holds [${names.join(", ")}], expected [${expected.join(", ")}].`);
+    }
+    for (const name of expected) {
+      const purposes = validators
+        .filter((v) => String(v.title).split(".").at(-2) === name)
+        .map((v) => String(v.title).split(".").at(-1));
+      for (const purpose of ["withdraw", "publish"]) {
+        if (!purposes.includes(purpose)) fail(`Validator ${name} has no ${purpose} handler.`);
+      }
+    }
+    pass(`Blueprint loaded: ${expected.join(" and ")}, ready to deploy against the devnet.`);
   } else {
     skip("No ../blueprint/plutus.json yet — build the on-chain component to deploy against the devnet.");
   }

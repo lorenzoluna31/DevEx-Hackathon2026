@@ -11,19 +11,22 @@
 #               test against it, then tears it down — all in one command, no
 #               `just dev` needed first. If yaci-devkit isn't installed it skips
 #               and passes, so CI without it stays green.
-#   just dev    start a PERSISTENT devnet (for iterating with off-chain
-#               create/redeem) and write its connection details into ../.env
-#               (INDEXER_URL / INDEXER_PORT / YACI_ADMIN_URL). Off-chain
-#               components read those and connect automatically.
+#   just dev    start a PERSISTENT devnet (for iterating with the off-chain
+#               CLI: account-create, subscribe, pull, …) and write its
+#               connection details into ../.env (INDEXER_URL / INDEXER_PORT /
+#               YACI_ADMIN_URL). Off-chain components read those and connect
+#               automatically.
 
 build:
     @echo "Nothing to build — Yaci DevKit is a runtime devnet."
     @echo "Run 'just test' for an integration test or 'just dev' for a persistent devnet."
 
-# Spin up an ephemeral devnet, run the integration test, tear it down (always).
-# The lifecycle lives in a script so teardown is guaranteed even on failure;
-# the assertions live in integration.test.mjs (standalone, Node built-in fetch,
-# reads ../blueprint/plutus.json if present).
+# Spin up an ephemeral devnet, run the integration tests, tear it down
+# (always). The lifecycle lives in a script so teardown is guaranteed even on
+# failure. Two things run against the devnet: the smoke test in
+# integration.test.mjs (standalone, Node built-in fetch, reads
+# ../blueprint/plutus.json if present), then the off-chain component's suite,
+# whose end-to-end test drives a whole OneSign account.
 test:
     @sh scripts/devnet-test.sh
 
