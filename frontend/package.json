@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "OneSign web app: the user's wallet, the merchant's collector and the security page",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22"
