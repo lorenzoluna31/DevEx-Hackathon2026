@@ -157,11 +157,17 @@ export function classifyTx(tx: RawTxUtxos, time: number, wallet: WalletIdentity)
 
   if (deltas.some((delta) => delta.quantity < 0n)) {
     // The owner paid someone: where the token that left the wallet went, when
-    // a single other address received it.
+    // a single other address received it. The payer's own change is not a
+    // payment, even when it holds the same token: an address the transaction
+    // also spends from is left out.
     const lost = deltas.filter((delta) => delta.quantity < 0n).map((delta) => delta.token.unit);
+    const payers = new Set(
+      tx.inputs.filter((end) => !end.reference && end.address !== wallet.address).map((end) => end.address),
+    );
     const receivers = new Set(
       tx.outputs
         .filter((end) => !end.collateral && end.address !== wallet.address)
+        .filter((end) => !payers.has(end.address))
         .filter((end) => lost.some((unit) => unit !== "lovelace" && holds(end, unit)))
         .map((end) => end.address),
     );

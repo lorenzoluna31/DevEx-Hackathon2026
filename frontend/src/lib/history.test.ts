@@ -62,6 +62,24 @@ describe("classifyTx", () => {
     });
   });
 
+  it("does not take the payer's change for whom a payment went to", () => {
+    // The owner's own wallet holds the token too: its change carries it back,
+    // next to the output that pays the third party.
+    const [walletIn, payer, ...rest] = RAW_TXS.payment.inputs;
+    const [walletOut, paid, change] = RAW_TXS.payment.outputs;
+    const unit = SAMPLE_TUSDM_TOKEN.unit;
+    const holding = (end: typeof payer, quantity: string) => ({
+      ...end!,
+      amount: [...end!.amount, { unit, quantity }],
+    });
+    const tx: RawTxUtxos = {
+      hash: RAW_TXS.payment.hash,
+      inputs: [walletIn!, holding(payer, "850000000"), ...rest],
+      outputs: [walletOut!, paid!, holding(change, "850000000")],
+    };
+    expect(classify(tx)).toMatchObject({ kind: "payment", counterparty: THIRD_PARTY_ADDRESS });
+  });
+
   it("takes a shorter permission list for a revocation", () => {
     expect(classify(RAW_TXS.permissionRevoked)).toMatchObject({
       kind: "permissionRevoked",
