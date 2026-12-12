@@ -1,15 +1,18 @@
 import { ReceiptText } from "lucide-react";
+import { useState } from "react";
 
 import { useChain } from "@/hooks/useChain";
 import { useAccount } from "@/hooks/useAccount";
 import { type HistoryQuery, useHistory } from "@/hooks/useHistory";
 import { useNow } from "@/hooks/useNow";
+import { useTx } from "@/hooks/useTx";
 import { useSavedAccounts } from "@/hooks/useSavedAccounts";
 import { useT } from "@/i18n";
 import { accountsStore } from "@/lib/accounts";
+import { closeAccount } from "@/lib/actions";
 import { humanizeError } from "@/lib/errors";
 import type { ProviderProblem } from "@/lib/provider";
-import type { HistoryEntry } from "@/types";
+import type { AccountRecord, HistoryEntry } from "@/types";
 import { Button } from "@/ui/Button";
 import { Bone, Card, Empty, SkeletonRows } from "@/ui/Card";
 import { Notice } from "@/ui/Notice";
@@ -21,6 +24,41 @@ import { NoAccountCard } from "./NoAccountCard";
 import { PeriodsCard } from "./PeriodsCard";
 import { PermissionsCard } from "./PermissionsCard";
 import { PlansCard } from "./PlanCard";
+
+/**
+ * An account whose Smart Wallet is gone may have been closed halfway: its
+ * Settings, and the ADA it holds, are still on chain. Its owner can finish.
+ */
+function FinishClose({ record }: { record: AccountRecord }) {
+  const t = useT();
+  const tx = useTx();
+  const [failure, setFailure] = useState<string | null>(null);
+  const reason = tx.gate({ owner: record.params.owner });
+  if (reason !== null) return null;
+  const running = tx.activity?.key === "close-account";
+  const finish = async () => {
+    setFailure(null);
+    const result = await tx.run(
+      { key: "close-account", title: t.account.close.running, success: t.account.close.done, record },
+      (session) => closeAccount(session, record),
+    );
+    if (result.ok) accountsStore.remove(record.address);
+    else if (!result.error.quiet) setFailure(result.error.message);
+  };
+  return (
+    <Notice
+      kind="info"
+      title={t.account.close.finishTitle}
+      action={
+        <Button variant="secondary" size="sm" loading={running} onClick={finish}>
+          {t.account.close.finish}
+        </Button>
+      }
+    >
+      {failure ?? t.account.close.finishBody}
+    </Notice>
+  );
+}
 
 /** What is missing before the app can read anything: a provider, or the validators. */
 export function SetupCard({
@@ -189,9 +227,12 @@ export function WalletView() {
 
   if (query.status === "missing") {
     return (
-      <Notice kind="error" title={t.account.notFoundTitle} action={useAnother}>
-        {t.account.notFoundBody}
-      </Notice>
+      <div className="flex flex-col gap-3">
+        <Notice kind="error" title={t.account.notFoundTitle} action={useAnother}>
+          {t.account.notFoundBody}
+        </Notice>
+        <FinishClose record={record} />
+      </div>
     );
   }
 

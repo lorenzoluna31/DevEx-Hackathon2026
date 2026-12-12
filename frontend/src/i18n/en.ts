@@ -191,6 +191,10 @@ export const en: Messages = {
       submit: "Close account",
       running: "Closing the account",
       done: "Account closed: funds returned to your wallet",
+      finishTitle: "Was this account being closed?",
+      finishBody:
+        "If its Smart Wallet was closed and the second signature was not given, its Settings still holds some ADA. Finish the close to get it back.",
+      finish: "Finish closing",
     },
     notFoundTitle: "That account is not on preprod",
     notFoundBody:

@@ -6,7 +6,7 @@ import { useFormat } from "@/hooks/useFormat";
 import { useTick } from "@/hooks/useNow";
 import { useTx } from "@/hooks/useTx";
 import { useT } from "@/i18n";
-import { downloadAccount } from "@/lib/accounts";
+import { accountsStore, downloadAccount } from "@/lib/accounts";
 import { closeAccount } from "@/lib/actions";
 import { shorten } from "@/lib/format";
 import type { AccountRecord, AccountView } from "@/types";
@@ -73,6 +73,8 @@ export function AccountPanel({
     );
     if (result.ok) {
       setDialog(null);
+      // The account is gone from the chain: nothing is left to open.
+      accountsStore.remove(record.address);
     } else if (!result.error.quiet) {
       setCloseFailure(result.error.message);
     }

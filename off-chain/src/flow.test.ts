@@ -598,7 +598,7 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
       puller,
     });
     expect(revoke.requiredSigners).toEqual([instance.params.owner]);
-    expect(revoke.permission.puller).toBe(puller);
+    expect(revoke.permission?.puller).toBe(puller);
     settle(revoke, owner);
     walletUtxo = madeUtxo(revoke, "wallet");
 

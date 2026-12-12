@@ -1,4 +1,4 @@
-﻿import { deserializeDatum } from "@meshsdk/core";
+﻿import { deserializeDatum, pubKeyAddress, scriptAddress, serializeAddressObj } from "@meshsdk/core";
 import {
   settingsDatumToData,
   walletConfigToData,
@@ -260,6 +260,19 @@ describe("assets are named by one unit", () => {
     expect(isAssetNameHex("745553444d")).toBe(true);
     expect(isAssetNameHex("aa".repeat(33))).toBe(false);
     expect(isAssetNameHex("abc")).toBe(false);
+
+    // Every mix of key and script, in the payment and the stake part, is a payment address.
+    const key = "94".repeat(28);
+    const script = "ec".repeat(28);
+    for (const address of [
+      serializeAddressObj(pubKeyAddress(key, key), 0),
+      serializeAddressObj(pubKeyAddress(key, script, true), 0),
+      serializeAddressObj(scriptAddress(script, key), 0),
+      serializeAddressObj(scriptAddress(script, script, true), 0),
+      serializeAddressObj(pubKeyAddress(key), 0),
+    ]) {
+      expect(assertPaymentAddress(address, 0, "payee"), address).toBe(address);
+    }
 
     expect(() =>
       assertPaymentAddress(

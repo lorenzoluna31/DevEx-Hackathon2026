@@ -429,7 +429,7 @@ export function MerchantView() {
     const result = await tx.run(
       { key: `charge:${permission.puller}`, title: words.charging(amount), record },
       // The present on the chain's clock, each time the operation asks.
-      (session) => sendCharge(session, record, () => Date.now() + skew),
+      (session) => sendCharge(session, record, () => Date.now() + skew, permission.puller),
     );
     if (result.ok) {
       const chargedAmount = format.token({

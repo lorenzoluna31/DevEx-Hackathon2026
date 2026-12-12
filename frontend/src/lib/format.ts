@@ -69,16 +69,21 @@ export function formatSignedAmount(
 /**
  * What a person typed as an amount ("12.5", "12,5"), in base units. `null`
  * when it is not a positive-or-zero number with at most `decimals` decimals.
- * Rejects ambiguous thousands-separator shapes like "1,000" or "1.000", and
- * when `locale` is given, accepts only that locale's decimal separator.
+ * When `locale` is given, accepts only that locale's decimal separator, so
+ * three decimals ("1,250" in Spanish) are read as decimals; without one,
+ * ambiguous thousands-separator shapes like "1,000" or "1.000" are refused.
  */
 export function parseAmount(text: string, decimals: number, locale?: string): bigint | null {
   const trimmed = text.trim();
-  if (/^[1-9]\d{0,2}[.,]\d{3}$/.test(trimmed)) return null;
   if (locale !== undefined) {
+    // The locale says which mark is the decimal one, so "1,250" in Spanish is
+    // 1.25; the other mark is a thousands separator, and refused.
     const { decimal } = separators(locale);
     const other = decimal === "." ? "," : ".";
     if (trimmed.includes(other)) return null;
+  } else if (/^[1-9]\d{0,2}[.,]\d{3}$/.test(trimmed)) {
+    // Without a locale, "1,000" or "1.000" could be either: refused.
+    return null;
   }
   const match = /^(\d+)(?:[.,](\d*))?$/.exec(trimmed);
   if (match === null) return null;

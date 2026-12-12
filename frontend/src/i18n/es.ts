@@ -192,6 +192,10 @@ export const es = {
       submit: "Cerrar cuenta",
       running: "Cerrando la cuenta",
       done: "Cuenta cerrada: los fondos volvieron a tu wallet",
+      finishTitle: "¿Estabas cerrando esta cuenta?",
+      finishBody:
+        "Si se cerró su Smart Wallet y faltó la segunda firma, su Settings todavía guarda algo de ADA. Terminá el cierre para recuperarlo.",
+      finish: "Terminar el cierre",
     },
     notFoundTitle: "Esa cuenta no está en preprod",
     notFoundBody:
