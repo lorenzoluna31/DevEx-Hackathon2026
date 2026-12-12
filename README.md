@@ -47,6 +47,7 @@ just frontend                            # http://localhost:5173
 ```
 
 - **The key** goes in `frontend/.env` as `VITE_PROVIDER_API_KEY`; for a Blockfrost project id, also set `VITE_PROVIDER=blockfrost` (Demeter is the default). [`frontend/.env.example`](frontend/.env.example) says where each provider shows its key. It has to be a key of a test network: Vite puts it in the page.
+- **Hosting the app for others** (a demo link for judges, for example) puts that key in the JavaScript every visitor downloads, where anyone can take it and use up its quota. Build it with a preprod key made for that build alone, that nothing else uses (not the `DEMETER_API_KEY` of `off-chain/.env`), and delete it after the event. To serve it for longer, keep the key on a server behind a same-origin proxy that adds it and lets through only what the app uses ([docs/audit.md, OS-05](docs/audit.md#os-05--the-providers-api-key-is-part-of-the-javascript-the-browser-downloads)).
 - **`just frontend`** installs the dependencies, builds the validators and starts the app. It opens on the [demo account](#deployed-on-preprod), read live from preprod: looking needs no wallet.
 - **With a CIP-30 wallet on preprod** (Lace, Eternl and others) every button sends a real transaction, signed in the wallet: create an account, deposit, subscribe to a plan, revoke, pay someone.
 - **Charging, and the three attacks of the Security view,** are signed by a plan's merchant. The demo's two merchants are the team's test wallets, and tUSDM, the demo's token, is minted by a team key. To play every role yourself, run the same flow on a local devnet: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).
@@ -61,7 +62,7 @@ A demo account is live on Cardano's preprod testnet: a user's Smart Wallet, subs
 
 | What | On preprod |
 |---|---|
-| Smart Wallet address, where the user's funds are | [`addr_test1wrk9tdq5zv2ykfyhpdekmfv8z5h2szug8crmmhxke8xyr0sprkl55`](https://preprod.cexplorer.io/address/addr_test1wrk9tdq5zv2ykfyhpdekmfv8z5h2szug8crmmhxke8xyr0sprkl55) |
+| Smart Wallet address, where the user's funds are (they enter with Deposit only: a plain transfer to this address can never be spent) | [`addr_test1wrk9tdq5zv2ykfyhpdekmfv8z5h2szug8crmmhxke8xyr0sprkl55`](https://preprod.cexplorer.io/address/addr_test1wrk9tdq5zv2ykfyhpdekmfv8z5h2szug8crmmhxke8xyr0sprkl55) |
 | Smart Wallet NFT: policy · name | [`ec55b41413144b24970b736da587152ea80b883e07bddcd6c9cc41be`](https://preprod.cexplorer.io/policy/ec55b41413144b24970b736da587152ea80b883e07bddcd6c9cc41be) · `OneSign` |
 | `pull_permissions`: script hash | [`3499b4a74f0452539c44d766e000b909ba749460bd3f592435063950`](https://preprod.cexplorer.io/script/3499b4a74f0452539c44d766e000b909ba749460bd3f592435063950) |
 | `pull_permissions`: reward address | `stake_test17q6fnd98fuz9y5uugntkdcqqhyym5ay5vz7n7kfyx5rrj5q4x2707` |

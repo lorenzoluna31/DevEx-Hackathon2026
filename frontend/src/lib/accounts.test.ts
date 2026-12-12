@@ -6,13 +6,16 @@ import { SAMPLE_INSTANCE, WALLET_ADDRESS } from "@/dev/fixtures";
 import type { AccountRecord, PendingAccount } from "@/types";
 
 import {
+  accountFileText,
   createAccountsStore,
   CREATING_KEY,
   parsePendingAccount,
   pendingAccount,
+  replacesAnother,
   STORAGE_KEY,
 } from "./accounts";
 import { DEMO_ADDRESS, demoAccount } from "./demo";
+import { parseAccountRecord } from "./onesign";
 
 const memory = (initial: Record<string, string> = {}) => {
   const data = new Map(Object.entries(initial));
@@ -179,3 +182,27 @@ describe("an account left halfway", () => {
   });
 });
 
+
+describe("an account's file (audit OS-04)", () => {
+  it.skipIf(!hasBundledBlueprint())("opens the same account again", () => {
+    const demo = demoAccount();
+    expect(demo).not.toBeNull();
+    expect(parseAccountRecord(accountFileText(demo!))).toEqual(demo);
+  });
+
+  it("tells a replacement with other parameters from saving the same account again", () => {
+    const saved = { accounts: [record], selected: { wallet: null, merchant: null } };
+    expect(replacesAnother(saved, record)).toBe(false);
+    expect(replacesAnother(saved, other)).toBe(false);
+    const edited = { ...record, params: { ...record.params, maxPermissions: 4 } };
+    expect(replacesAnother(saved, edited)).toBe(true);
+  });
+
+  it("does not let a stored record choose which asset is tUSDM (audit OS-03)", () => {
+    const forged = { ...record, tusdm: { policyId: "ab".repeat(28), assetName: "745553444d" } };
+    const store = createAccountsStore(
+      memory({ [STORAGE_KEY]: JSON.stringify({ accounts: [forged], selected: {} }) }),
+    );
+    expect(store.get().accounts[0]!.tusdm).toBeNull();
+  });
+});

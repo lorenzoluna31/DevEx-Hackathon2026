@@ -79,7 +79,8 @@ describe("ensureMnemonics", () => {
     for (const role of ROLES) expect(held[role]).toHaveLength(24);
     // Four different wallets, in a file only its owner can read.
     expect(new Set(ROLES.map((role) => held[role]!.join(" "))).size).toBe(ROLES.length);
-    expect(statSync(env).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX permission bits: every file reads as 0o666 there.
+    if (process.platform !== "win32") expect(statSync(env).mode & 0o777).toBe(0o600);
     // The rest of the example is carried over.
     expect(readFileSync(env, "utf-8")).toContain("DEMETER_API_KEY=");
 

@@ -171,9 +171,19 @@ export const es = {
     label: "Cuenta OneSign",
     active: "Activa",
     address: "Smart Wallet",
-    copyAddress: "Copiar la dirección del Smart Wallet",
+    copyAddress:
+      "Copiar la dirección del Smart Wallet. Solo para consultarla: los fondos entran con Depositar, y una transferencia directa a ella se pierde para siempre",
     openAddress: "Ver el Smart Wallet en el explorador",
     forget: "Usar otra cuenta",
+    download: "Descargar la cuenta",
+    downloadHint:
+      "Los parámetros de la cuenta, en un archivo. Solo se guardan en este navegador: con el archivo, la cuenta se abre en cualquier otro.",
+    keepFile:
+      "Se descargó el archivo de la cuenta. Guardalo: es la única forma de abrir esta cuenta en otro navegador.",
+    confirmRemove:
+      "¿Olvidar esta cuenta en este navegador? Sin su archivo, la app no la puede volver a abrir. Sus fondos y permisos siguen en la cadena.",
+    confirmReplace:
+      "Ya hay guardada una cuenta con esta dirección, con otros parámetros. ¿Reemplazarla por la que pegaste?",
     notFoundTitle: "Esa cuenta no está en preprod",
     notFoundBody:
       "Leí la cadena y no hay un Smart Wallet con estos parámetros. Puede que la cuenta sea de otra red, o que se haya cerrado.",
@@ -215,6 +225,8 @@ export const es = {
     tooMuch: "Es más de lo que tiene la cuenta.",
     notAnAddress: "Eso no parece una dirección de Cardano.",
     notTestnet: "Esa dirección no es de una red de prueba: tiene que empezar con addr_test1.",
+    scriptAddress:
+      "Esa es una dirección de script, como el Smart Wallet de una cuenta OneSign: lo que se mande ahí puede no gastarse nunca. Pagá a la dirección de la wallet de la persona.",
     running: (amount: string) => `Pagando ${amount}`,
     done: "Pago confirmado",
   },
@@ -629,6 +641,8 @@ export const es = {
         : `A la cuenta le faltan ${missing} tADA para guardar el cambio. Depositalos primero.`,
     INSUFFICIENT_WALLET_FUNDS: "La cuenta no tiene saldo suficiente.",
     NO_PERMISSION: "Esa wallet no tiene un permiso en esta cuenta.",
+    TERMS_MISMATCH:
+      "Este permiso no es el plan del comercio: cambia el destinatario, el token, el monto o el período. No se cobra.",
     PERMISSION_NOT_STARTED: (countdown: string | null) =>
       countdown === null
         ? "El permiso todavía no empezó."

@@ -174,6 +174,12 @@ export type AddPermissionInput = {
   permission: NewPermission;
   /** How long the transaction stays valid, in ms. Default: 3 minutes. */
   ttlMs?: number;
+  /**
+   * Accept a payee whose payment credential is a script. Off by default: what
+   * lands at a script is spendable only as that script allows, and at a Smart
+   * Wallet address by nobody (audit OS-01).
+   */
+  allowScriptPayee?: boolean;
 };
 
 export type AddPermissionTx = UnsignedTx & {
@@ -196,6 +202,7 @@ function checkNewPermission(
   state: AccountState,
   permission: Permission,
   validUntil: number,
+  allowScriptPayee = false,
 ): void {
   const { instance } = state;
   const reject = (message: string): never => {
@@ -226,6 +233,9 @@ function checkNewPermission(
   }
   if (deserializeAddress(permission.payee).scriptHash === instance.wallet.scriptHash) {
     reject("The wallet itself cannot be the payee");
+  }
+  if (!allowScriptPayee && paysToScript(permission.payee)) {
+    reject("The payee is a script address: what is paid there may never be spent");
   }
   if (state.permissions.some((other) => other.puller === permission.puller)) {
     reject("This puller already has a permission: revoke it first");
@@ -264,7 +274,7 @@ export async function buildAddPermission(
     end: input.permission.end ?? null,
     lastPeriod: NEVER_CHARGED,
   };
-  checkNewPermission(state, permission, validUntil);
+  checkNewPermission(state, permission, validUntil, input.allowScriptPayee);
 
   const permissions = [...currentPermissions(state), permissionToData(permission)];
   const continuation = walletOutput(state, state.value, walletDatumOf(state, permissions));
@@ -343,7 +353,18 @@ export type OwnerPayInput = {
   recipient: string;
   /** What leaves the wallet, by unit (`lovelace` for ADA). */
   amount: Value;
+  /** Accept a recipient whose payment credential is a script (see `paysToScript`). */
+  allowScriptRecipient?: boolean;
 };
+
+/**
+ * Whether an address's payment credential is a script. A plain transfer to a
+ * Smart Wallet address holds no wallet NFT and can never be spent, by anyone
+ * (audit OS-01); for another script it depends on that script.
+ */
+export function paysToScript(address: string): boolean {
+  return deserializeAddress(address).scriptHash !== "";
+}
 
 /**
  * Build a payment from the wallet to a third party, signed by the owner. It
@@ -362,6 +383,12 @@ export async function buildOwnerPay(
   const { instance } = state;
   if (instance.wallet.unit in input.amount) {
     throw new OneSignError("INVALID_ARGUMENT", "The wallet's own NFT cannot be paid out");
+  }
+  if (!input.allowScriptRecipient && paysToScript(input.recipient)) {
+    throw new OneSignError(
+      "INVALID_ARGUMENT",
+      "The recipient is a script address: what is paid there may never be spent",
+    );
   }
   const remaining = subtractValue(state.value, input.amount);
   const datum = walletDatumOf(state, currentPermissions(state));

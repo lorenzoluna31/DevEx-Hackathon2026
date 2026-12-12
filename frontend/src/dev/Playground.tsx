@@ -117,6 +117,7 @@ function sampleErrors(now: number): OneSignError[] {
     "ACCOUNT_NOT_FOUND",
     "NOT_A_MEMBER",
     "NO_PERMISSION",
+    "TERMS_MISMATCH",
     "PERMISSION_ENDED",
     "INSUFFICIENT_WALLET_FUNDS",
     "UNEXPECTED_DATUM",

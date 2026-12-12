@@ -1,6 +1,8 @@
 import { Ban, HandCoins, Info, Trash2 } from "lucide-react";
 import { useId } from "react";
 
+import { termsMismatch } from "@off-chain/tx/pull.js";
+
 import { useAccount } from "@/hooks/useAccount";
 import { useChain } from "@/hooks/useChain";
 import { useFormat } from "@/hooks/useFormat";
@@ -11,6 +13,7 @@ import { type TxActivity, useTx } from "@/hooks/useTx";
 import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
 import { NETWORK_ID } from "@/config/network";
+import { expectedTermsOf } from "@/config/plans";
 import { accountsStore } from "@/lib/accounts";
 import { charge as sendCharge, minPullWindowMs } from "@/lib/actions";
 import { humanizeError } from "@/lib/errors";
@@ -51,6 +54,10 @@ function chargeBlocker(
   if (wallet === null) return t.merchant.reasons.connect;
   if (wallet.networkId !== NETWORK_ID) return t.tx.gate.wrongNetwork;
   if (wallet.keyHash !== permission.puller) return t.errors.NO_PERMISSION;
+  const expected = expectedTermsOf(permission.puller);
+  if (expected !== undefined && termsMismatch(permission, expected) !== null) {
+    return t.errors.TERMS_MISMATCH;
+  }
   if (charge.status === "ended") return t.errors.PERMISSION_ENDED;
   if (!permission.pullerIsMember) return t.merchant.reasons.notMember;
   if (charge.status === "waiting") {
@@ -349,7 +356,12 @@ function CustomerCard({ className }: { className?: string }) {
                 ))}
               </select>
               {selected !== null && (
-                <IconButton label={words.remove} onClick={() => accountsStore.remove(selected)}>
+                <IconButton
+                  label={words.remove}
+                  onClick={() => {
+                    if (window.confirm(t.account.confirmRemove)) accountsStore.remove(selected);
+                  }}
+                >
                   <Trash2 />
                 </IconButton>
               )}

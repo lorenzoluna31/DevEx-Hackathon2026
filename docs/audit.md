@@ -155,7 +155,7 @@ Ordered by severity. Locations are `file:line` at the audited commit; a path tha
 
 ### OS-01 — A plain transfer to a Smart Wallet address is lost for good, and the app hands that address out
 
-- **Severity:** Medium · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Medium · **Status:** CONFIRMED · **State:** Fixed. `buildOwnerPay` refuses a recipient whose payment credential is a script, and `buildAddPermission` such a payee, unless the caller passes `allowScriptRecipient` / `allowScriptPayee`; the pay dialog says why; the copy button of the address and the README say that funds enter with Deposit only (tests in `off-chain/src/flow.test.ts` and `frontend/src/lib/audit_actions.test.ts`)
 - **Location:** ContractsLibrary `onchain/validators/smart_wallet/smart_wallet.ak:45-48` (v0.2.0, the deployed wallet script); `frontend/src/components/AccountPanel.tsx:103-120`; `frontend/src/i18n/en.ts:172-173`; `frontend/src/components/TransferDialogs.tsx:148-156`; `off-chain/src/tx/owner.ts:357-382`; `off-chain/src/account.ts:107`; `README.md:64`
 
 **Description.** The wallet's `spend` handler requires the wallet NFT on the UTxO it spends, before it looks at the redeemer. A UTxO at a Smart Wallet address that does not hold the NFT cannot be spent with any of the four redeemers, by anyone, the owner included. The library says so itself (`smart_wallet/checks.ak:279-281`). Funds enter a wallet through its `Deposit` alone, which takes the wallet UTxO as an input and which `owner_deposit` gates with the owner's signature.
@@ -181,7 +181,7 @@ A payment to the account's own address is refused by the wallet script before it
 
 ### OS-02 — A merchant's charge is built for whatever permission names its key: payee, asset and amount are never compared with what it sold
 
-- **Severity:** Medium · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Medium · **Status:** CONFIRMED · **State:** Fixed in the app and the library. `buildPull` takes the terms the merchant expects (`expected`) and refuses a permission that differs (`TERMS_MISMATCH`); the app passes the plan of the merchant's key, and the merchant view blocks the charge with the reason. The CLI's `pull` still passes none
 - **Location:** `off-chain/src/tx/pull.ts:125-148`, `170-205` (the permission is found by its puller alone, `172-173`); `off-chain/src/tx/owner.ts:287-297`; `off-chain/src/cli.ts:534-552`; `frontend/src/lib/actions.ts:107-174`; `frontend/src/components/MerchantView.tsx:42-66`, `216-237`, `402`, `407-421`
 
 **Description.** The contract protects the owner of a wallet, not the merchant. The owner writes every field of a permission: any payee but the wallet itself, any asset but ADA and the wallet's NFT, any positive amount (`on-chain/lib/onesign/logic.ak:118-134`). On the merchant's side nothing compares a permission with a plan. `buildPull` takes the permission whose puller is the payer's key, and reads the asset, the amount and the payee of the transaction from the datum; it has no parameter for what the merchant expects. The merchant view lists every permission that names the connected key, shows the payee only inside a folded "Technical detail", and answers a charge with "Charge confirmed". The app's plans hold the payee and the amount a merchant expects, and are matched to a permission by the key alone.
@@ -202,7 +202,7 @@ From the CLI it takes an operator who replaces `account.json` by hand; the CLI's
 
 ### OS-03 — A pasted record's `tusdm` field decides which asset the app calls "tUSDM"
 
-- **Severity:** Medium · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Medium · **Status:** CONFIRMED · **State:** Fixed. A record's `tusdm`, pasted or read back from storage, is kept only when it is the configured token; any other asset is shown by its policy, in base units (tests in `frontend/src/lib/onesign.test.ts` and `accounts.test.ts`)
 - **Location:** `frontend/src/lib/onesign.ts:160-166`, `232` (the field is kept if it is well-formed hex), `54` (`tokenOf`), comment `185-188`; `frontend/src/lib/actions.ts:79`, `190`, `217`, `299`; `frontend/src/components/PlanCard.tsx:53`, `203`; `frontend/src/components/TransferDialogs.tsx:50`, `68`, `144`, `168`; `frontend/src/components/MerchantView.tsx:133-136`, `224`, `409-419`; `frontend/src/lib/accounts.ts:109-115`
 
 **Description.** `parseAccountRecord` derives the scripts of a pasted record again from its six parameters, and its comment says that "nothing of a record is taken on trust". One field is: `tusdm`, a policy id and an asset name, is kept as pasted. The app then calls that asset "tUSDM", with six decimals, and uses it for the deposit, the payment and the permission of a subscription. Nothing compares it with the token the app is configured with, and no screen shows the policy id. The existing test "does not take a token for tUSDM because of its name" covers a record without the field.
@@ -218,7 +218,7 @@ From the CLI it takes an operator who replaces `account.json` by hand; the CLI's
 
 ### OS-04 — The only copy of an account's parameters is one entry of the browser's storage
 
-- **Severity:** Medium · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Medium · **Status:** CONFIRMED · **State:** Partly fixed. The account panel downloads the account's file, which the app reads back, and the app downloads it as soon as an account is created; removing a record and replacing one with other parameters ask first. Still open: keeping the wallet seed before the mint, and finding an owner's accounts from the chain
 - **Location:** `frontend/src/components/NoAccountCard.tsx:62-86`; `frontend/src/lib/accounts.ts:109-125`; `frontend/src/components/MerchantView.tsx:351-355`; `frontend/src/components/WalletView.tsx:160-161`; `frontend/src/lib/actions.ts:458-493`; `frontend/src/types/index.ts:41-49`; `frontend/src/i18n/en.ts:390-391`
 
 **Description.** An account is its six parameters: without the two seeds, nothing derives its scripts and addresses. The app keeps them in `localStorage` and nowhere else. No screen shows, copies or exports them, and nothing looks an owner's accounts up on the chain. The bin of the merchant view removes a record from both views without asking. A paste with the same address replaces a saved record without a word, and the address does not depend on two of the six parameters (OS-22). The merchant is told to ask the customer for parameters that the customer's app never shows.
@@ -233,7 +233,7 @@ While an account is being created the app keeps a pending record that has no wal
 
 ### OS-05 — The provider's API key is part of the JavaScript the browser downloads
 
-- **Severity:** Medium · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Medium · **Status:** CONFIRMED · **State:** Mitigated, by design. The app passes `createProvider` the two variables it needs and not the whole environment, and the README says how to host a build: a key made for it alone, deleted after the event, or a proxy that keeps it on a server
 - **Location:** `frontend/src/hooks/useChain.tsx:44`; `frontend/src/lib/provider.ts:41-65`; `off-chain/src/network.ts:12-13`; `frontend/.env.example:5-9`, `23`
 
 **Description.** `VITE_PROVIDER_API_KEY` is read through `import.meta.env`, which Vite writes into the bundle. A build made with a dummy key holds that key once, in `frontend/dist/assets/index-*.js`, next to `VITE_PROVIDER`. It is in no other file of the build, and the build holds no source map, no `.env` content and no mnemonic. At run time the key is also in every request: the first label of the host name for Demeter, a header for Blockfrost.

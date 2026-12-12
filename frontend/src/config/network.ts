@@ -1,4 +1,5 @@
 import { explorerTxUrl as explorerTxUrlOn } from "@off-chain/deployment.js";
+import { type AssetId, unitOf } from "@off-chain/codec.js";
 import { tusdm } from "@off-chain/tx/tusdm.js";
 
 // The one network this app talks to, and what is fixed about the demo on it.
@@ -37,3 +38,15 @@ export const TUSDM_TEAM_KEY_HASH = "0741151db3c50c02ed3f228319c34724510e47683868
 
 /** tUSDM as deployed on preprod: its policy, its asset name and its unit. */
 export const TUSDM = tusdm(TUSDM_TEAM_KEY_HASH);
+
+/**
+ * The `tusdm` of an account record, kept only when it is the token configured
+ * here. On preprod anyone can mint an asset called tUSDM, and a pasted or
+ * stored record must not decide which asset the app calls by that name
+ * (audit OS-03): any other is shown by its policy, in base units.
+ */
+export function configuredTusdm(asset: AssetId | null | undefined): AssetId | null {
+  return asset != null && unitOf(asset) === TUSDM.unit
+    ? { policyId: TUSDM.policyId, assetName: TUSDM.assetName }
+    : null;
+}

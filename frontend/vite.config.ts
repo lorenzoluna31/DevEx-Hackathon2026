@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import type { Plugin } from "vite";
+import { normalizePath, type Plugin } from "vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { defineConfig } from "vitest/config";
 
@@ -30,7 +30,8 @@ function bundledBlueprint(): Plugin {
     resolveId(source, importer) {
       if (
         importer !== undefined &&
-        importer.startsWith(offChainSrc) &&
+        // Vite hands importers with forward slashes, also on Windows.
+        normalizePath(importer).startsWith(normalizePath(offChainSrc)) &&
         /(^|\/)blueprint\.generated(\.js|\.ts)?$/.test(source)
       ) {
         return virtualId;
@@ -39,8 +40,10 @@ function bundledBlueprint(): Plugin {
     },
     load(id) {
       if (id !== virtualId) return null;
-      this.addWatchFile(blueprintPath);
-      const blueprint = existsSync(blueprintPath)
+      const present = existsSync(blueprintPath);
+      // Watching a missing file makes Vite try to resolve it as an import and fail.
+      if (present) this.addWatchFile(normalizePath(blueprintPath));
+      const blueprint = present
         ? JSON.stringify(JSON.parse(readFileSync(blueprintPath, "utf-8")))
         : "null";
       return `export const bundledBlueprint = ${blueprint};\n`;

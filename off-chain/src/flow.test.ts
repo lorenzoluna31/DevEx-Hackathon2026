@@ -2,6 +2,9 @@ import type { TxBuilder, UTxO } from "@meshsdk/core";
 import { walletDepositParts } from "@contracts-library/meshjs";
 import { beforeAll, describe, expect, it } from "vitest";
 
+/** The Smart Wallet of the demo account on preprod: a script address. */
+const OTHER_SMART_WALLET = "addr_test1wrk9tdq5zv2ykfyhpdekmfv8z5h2szug8crmmhxke8xyr0sprkl55";
+
 import {
   type AccountInstance,
   type AccountState,
@@ -346,6 +349,8 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
     await expect(add({ payee: instance.wallet.address })).rejects.toMatchObject(
       invalid(/payee/),
     );
+    // Another account's Smart Wallet: a script, where the charges would be lost (audit OS-01).
+    await expect(add({ payee: OTHER_SMART_WALLET })).rejects.toMatchObject(invalid(/script/));
     // More than 10 minutes before the transaction stops being valid.
     await expect(add({ start: now - 500_000 }, 180_000)).rejects.toMatchObject(
       invalid(/10 minutes/),
@@ -470,7 +475,23 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
     const period = before.permissions[0]!.charge;
     expect(period).toMatchObject({ chargeable: true });
 
-    const pull = await buildPull(builder, { state: before, payer: payerOf(merchant) });
+    // A permission that is not what the merchant sold is refused before it is built (audit OS-02).
+    for (const expected of [
+      { payee: thirdParty.address },
+      { amount: PLAN_AMOUNT + 1n },
+      { periodMs: PERIOD_MS * 2 },
+      { asset: { policyId: token.policyId, assetName: "00" } },
+    ]) {
+      await expect(
+        buildPull(builder, { state: before, payer: payerOf(merchant), expected }),
+      ).rejects.toMatchObject({ code: "TERMS_MISMATCH" });
+    }
+
+    const pull = await buildPull(builder, {
+      state: before,
+      payer: payerOf(merchant),
+      expected: { ...planOf(merchant), asset: token },
+    });
     // Only the merchant signs: the user is not asked for anything.
     expect(pull.requiredSigners).toEqual([paymentKeyHash(merchant.address)]);
     expect(pull.period).toBe(Math.floor((now - before.permissions[0]!.start) / PERIOD_MS));
@@ -621,6 +642,15 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
         amount: { [token.unit]: 61n * ONE_TUSDM },
       }),
     ).rejects.toMatchObject({ code: "INSUFFICIENT_WALLET_FUNDS" });
+    // A plain transfer to a Smart Wallet address could never be spent (audit OS-01).
+    await expect(
+      buildOwnerPay(builder, {
+        state: before,
+        payer: payerOf(owner),
+        recipient: OTHER_SMART_WALLET,
+        amount: { [token.unit]: 10n * ONE_TUSDM },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT", message: expect.stringMatching(/script/) });
 
     const pay = await buildOwnerPay(builder, {
       state: before,

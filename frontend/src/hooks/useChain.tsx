@@ -41,7 +41,12 @@ export type ChainContext = {
   skew: number;
 };
 
-const settings = readProviderSettings(import.meta.env);
+// The two variables by name: passing `import.meta.env` whole would write every
+// VITE_* variable of the build environment into the bundle (audit OS-05).
+const settings = readProviderSettings({
+  VITE_PROVIDER: import.meta.env.VITE_PROVIDER,
+  VITE_PROVIDER_API_KEY: import.meta.env.VITE_PROVIDER_API_KEY,
+});
 const problem = "problem" in settings ? settings : null;
 const chain = "problem" in settings ? null : openChain(createProvider(settings));
 

@@ -1,3 +1,4 @@
+import { configuredTusdm, NETWORK } from "@/config/network";
 import type { AccountRecord, PendingAccount } from "@/types";
 
 import { demoAccount } from "./demo";
@@ -34,10 +35,13 @@ function parseStored(text: string | null): SavedAccounts {
   try {
     const stored: unknown = JSON.parse(text);
     if (!isRecord(stored) || !Array.isArray(stored.accounts)) return EMPTY;
-    const accounts = stored.accounts.filter(
-      (account): account is AccountRecord =>
-        isRecord(account) && typeof account.address === "string" && isRecord(account.params),
-    );
+    const accounts = stored.accounts
+      .filter(
+        (account): account is AccountRecord =>
+          isRecord(account) && typeof account.address === "string" && isRecord(account.params),
+      )
+      // A stored record does not choose the token either (audit OS-03).
+      .map((account) => ({ ...account, tusdm: configuredTusdm(account.tusdm) }));
     const known = (address: unknown) =>
       typeof address === "string" && accounts.some((account) => account.address === address)
         ? address
@@ -50,6 +54,43 @@ function parseStored(text: string | null): SavedAccounts {
   } catch {
     return EMPTY;
   }
+}
+
+/**
+ * An account as a file: what `parseAccountRecord` reads back, with the address
+ * it checks the parameters against. The parameters are kept nowhere but this
+ * browser, so this file is how an account is opened anywhere else (audit OS-04).
+ */
+export function accountFileText(record: AccountRecord): string {
+  return JSON.stringify(
+    {
+      network: NETWORK,
+      wallet: { address: record.address },
+      parameters: record.params,
+      ...(record.tusdm === null ? {} : { tusdm: record.tusdm }),
+    },
+    null,
+    2,
+  );
+}
+
+/** Have the browser save an account's file. */
+export function downloadAccount(record: AccountRecord): void {
+  const url = URL.createObjectURL(new Blob([accountFileText(record)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `onesign-account-${record.address.slice(-8)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/**
+ * Whether saving `record` replaces a kept account of the same address with
+ * other parameters: two of the six do not change the address (audit OS-04, OS-22).
+ */
+export function replacesAnother(saved: SavedAccounts, record: AccountRecord): boolean {
+  const kept = saved.accounts.find((account) => account.address === record.address);
+  return kept !== undefined && JSON.stringify(kept.params) !== JSON.stringify(record.params);
 }
 
 export type AccountsStore = {

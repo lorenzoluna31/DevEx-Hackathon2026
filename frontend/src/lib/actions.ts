@@ -41,6 +41,7 @@ import type { Value } from "@off-chain/value.js";
 
 import type { CheatId } from "@/config/attacks";
 import { NETWORK_ID, TUSDM } from "@/config/network";
+import { expectedTermsOf } from "@/config/plans";
 import type { AccountRecord, PendingAccount } from "@/types";
 
 import { planStart, type RevokeStage, revokeStage, type SubscribeStage, subscribeStage } from "./flows";
@@ -168,6 +169,7 @@ export async function charge(
     state,
     payer: await tx.payer(),
     minWindowMs: minPullWindowMs(permission.periodMs),
+    expected: expectedTermsOf(tx.keyHash),
   });
   const txHash = await tx.send(built, { seenAt: [state.instance.wallet.address, tx.address] });
   return { txHash, period: built.period, amount: built.permission.amount };

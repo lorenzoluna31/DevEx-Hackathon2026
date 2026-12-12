@@ -18,6 +18,8 @@ export type OneSignErrorCode =
   | "INSUFFICIENT_WALLET_FUNDS"
   /** There is no such permission. */
   | "NO_PERMISSION"
+  /** The permission is not what the merchant sold: another payee, asset, amount or period. */
+  | "TERMS_MISMATCH"
   /** A charge that cannot be made now. */
   | "PERMISSION_NOT_STARTED"
   | "PERMISSION_ENDED"

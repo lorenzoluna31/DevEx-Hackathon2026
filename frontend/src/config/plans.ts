@@ -1,4 +1,7 @@
+import type { ExpectedTerms } from "@off-chain/tx/pull.js";
 import { ONE_TUSDM } from "@off-chain/tx/tusdm.js";
+
+import { TUSDM } from "./network";
 
 // The plans of the demo's merchants: what a person can subscribe to from the
 // wallet view. A plan is what `AddPermission` writes to the wallet
@@ -55,6 +58,17 @@ export const PLANS: readonly Plan[] = [
 /** The demo plan of a merchant, by the key that charges. */
 export function planOfMerchant(keyHash: string): Plan | undefined {
   return PLANS.find((plan) => plan.merchantKeyHash === keyHash);
+}
+
+/**
+ * What a merchant of the demo sold, as `buildPull` compares it with a
+ * permission naming its key (audit OS-02); undefined for a key with no plan.
+ */
+export function expectedTermsOf(keyHash: string): ExpectedTerms | undefined {
+  const plan = planOfMerchant(keyHash);
+  return plan === undefined
+    ? undefined
+    : { payee: plan.payee, asset: TUSDM, amount: plan.amount, periodMs: plan.periodMs };
 }
 
 /** A demo plan by its id. */

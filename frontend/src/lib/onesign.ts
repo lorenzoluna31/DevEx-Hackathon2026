@@ -7,7 +7,7 @@ import { type AccountState, fetchAccountState } from "@off-chain/state.js";
 import { periodEnd, pullWindow, type PullWindowOptions, type SlotClock } from "@off-chain/time.js";
 import { TUSDM_DECIMALS } from "@off-chain/tx/tusdm.js";
 
-import { NETWORK, NETWORK_ID, TUSDM } from "@/config/network";
+import { configuredTusdm, NETWORK, NETWORK_ID, TUSDM } from "@/config/network";
 import { planOfMerchant } from "@/config/plans";
 import type { AccountRecord, AccountView, ChargeView, TokenInfo } from "@/types";
 
@@ -229,7 +229,7 @@ export function parseAccountRecord(text: string): AccountRecord {
   return {
     address: instance.wallet.address,
     params,
-    tusdm: isDeployment ? readAsset(json.tusdm) : null,
+    tusdm: isDeployment ? configuredTusdm(readAsset(json.tusdm)) : null,
   };
 }
 

@@ -5,7 +5,7 @@ import { useSavedAccounts } from "@/hooks/useSavedAccounts";
 import { useTx } from "@/hooks/useTx";
 import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
-import { accountsStore, pendingAccount } from "@/lib/accounts";
+import { accountsStore, downloadAccount, pendingAccount } from "@/lib/accounts";
 import { createAccount } from "@/lib/actions";
 import { demoAccount } from "@/lib/demo";
 import { shorten } from "@/lib/format";
@@ -73,10 +73,11 @@ export function CreateAccountDialog({ open, onClose }: { open: boolean; onClose(
     if (result.ok) {
       keep(null);
       const instance = instanceOf(result.value);
-      accountsStore.save(
-        { address: instance.wallet.address, params: result.value, tusdm: null },
-        "wallet",
-      );
+      const record = { address: instance.wallet.address, params: result.value, tusdm: null };
+      accountsStore.save(record, "wallet");
+      // Its parameters are kept in this browser alone: hand them over at once (audit OS-04).
+      downloadAccount(record);
+      toasts.push({ kind: "info", title: t.account.keepFile });
       onClose();
     } else {
       // A signature the person declined before anything was sent leaves no

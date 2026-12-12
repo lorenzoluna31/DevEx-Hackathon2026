@@ -1,10 +1,11 @@
-import { ArrowDownToLine, ExternalLink, RefreshCw, Send } from "lucide-react";
+import { ArrowDownToLine, Download, ExternalLink, RefreshCw, Send } from "lucide-react";
 import { useState } from "react";
 
 import { explorerAddressUrl } from "@/config/network";
 import { useFormat } from "@/hooks/useFormat";
 import { useTick } from "@/hooks/useNow";
 import { useT } from "@/i18n";
+import { downloadAccount } from "@/lib/accounts";
 import { shorten } from "@/lib/format";
 import type { AccountRecord, AccountView } from "@/types";
 import { Button, IconButton } from "@/ui/Button";
@@ -120,6 +121,17 @@ export function AccountPanel({
             </dd>
           </div>
         </dl>
+        {record !== null && (
+          <button
+            type="button"
+            onClick={() => downloadAccount(record)}
+            title={t.account.downloadHint}
+            className={`-mx-3 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-control px-3 text-small font-semibold text-white/90 transition-colors duration-[120ms] hover:bg-white/14 hover:text-white pointer-coarse:h-11 ${FOCUS_ON_DARK}`}
+          >
+            <Download aria-hidden className="size-4" />
+            {t.account.download}
+          </button>
+        )}
         {onForget !== undefined && (
           <button
             type="button"

@@ -1,6 +1,8 @@
 import { ArrowDownToLine, Send } from "lucide-react";
 import { useState } from "react";
 
+import { paysToScript } from "@off-chain/tx/owner.js";
+
 import { useFormat } from "@/hooks/useFormat";
 import { useTx } from "@/hooks/useTx";
 import { useWallet } from "@/hooks/useWallet";
@@ -132,6 +134,15 @@ export function DepositDialog({ open, onClose, account, record }: DialogProps) {
   );
 }
 
+/** Whether an address pays to a script; one that cannot be read is left to the other checks. */
+function isScriptAddress(address: string): boolean {
+  try {
+    return paysToScript(address);
+  } catch {
+    return false;
+  }
+}
+
 /** Pay tUSDM from the account to someone: `buildOwnerPay`, signed by the owner. */
 export function PayDialog({ open, onClose, account, record }: DialogProps) {
   const t = useT();
@@ -151,9 +162,11 @@ export function PayDialog({ open, onClose, account, record }: DialogProps) {
       ? null
       : !looksLikeAddress(to)
         ? t.pay.notAnAddress
-        : to.startsWith("addr_test1")
-          ? null
-          : t.pay.notTestnet;
+        : !to.startsWith("addr_test1")
+          ? t.pay.notTestnet
+          : isScriptAddress(to)
+            ? t.pay.scriptAddress
+            : null;
   const complete = to !== "" && parsed !== null && parsed > 0n;
   const running = tx.activity?.key === "pay";
   const reason = record === null ? t.merchant.reasons.sample : tx.gate({ owner: account.owner });

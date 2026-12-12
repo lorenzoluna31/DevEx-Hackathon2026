@@ -170,9 +170,19 @@ export const en: Messages = {
     label: "OneSign account",
     active: "Active",
     address: "Smart Wallet",
-    copyAddress: "Copy the Smart Wallet address",
+    copyAddress:
+      "Copy the Smart Wallet address. Only to look it up: funds enter with Deposit, and a plain transfer to it is lost for good",
     openAddress: "See the Smart Wallet on the explorer",
     forget: "Use another account",
+    download: "Download the account",
+    downloadHint:
+      "The account's parameters, as a file. They are kept in this browser alone: with the file, the account opens in any other.",
+    keepFile:
+      "The account's file was downloaded. Keep it: it is the only way to open this account in another browser.",
+    confirmRemove:
+      "Forget this account in this browser? Without its file, the app cannot open it again. Its funds and permissions stay on chain.",
+    confirmReplace:
+      "An account with this address is already kept, with other parameters. Replace it with the one pasted?",
     notFoundTitle: "That account is not on preprod",
     notFoundBody:
       "The chain was read and no Smart Wallet has these parameters. The account may belong to another network, or it was closed.",
@@ -214,6 +224,8 @@ export const en: Messages = {
     tooMuch: "That is more than the account holds.",
     notAnAddress: "That does not look like a Cardano address.",
     notTestnet: "That address is not of a test network: it has to start with addr_test1.",
+    scriptAddress:
+      "That is a script address, such as a OneSign account's Smart Wallet: what is sent there may never be spent. Pay the person's own wallet address.",
     running: (amount: string) => `Paying ${amount}`,
     done: "Payment confirmed",
   },
@@ -631,6 +643,8 @@ export const en: Messages = {
         : `The account lacks ${missing} tADA to hold the change. Deposit it first.`,
     INSUFFICIENT_WALLET_FUNDS: "The account does not hold enough.",
     NO_PERMISSION: "That wallet holds no permission on this account.",
+    TERMS_MISMATCH:
+      "This permission is not the merchant's plan: its payee, token, amount or period differ. It is not charged.",
     PERMISSION_NOT_STARTED: (countdown: string | null) =>
       countdown === null
         ? "The permission has not started yet."

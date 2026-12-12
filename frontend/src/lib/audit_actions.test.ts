@@ -230,12 +230,14 @@ describe.runIf(hasBundledBlueprint())("audit: what the operations refuse by them
   });
 
   it("paying the account's own Smart Wallet address is refused before the wallet is asked to sign", async () => {
-    // Such an output would hold no NFT and could never be spent again.
+    // Such an output would hold no NFT and could never be spent again. Since the
+    // fix of OS-01 the builder refuses any script recipient before evaluating.
     const before = held();
     const { session, sent } = sessionOf(owner);
-    await expect(pay(session, record, record.address, 10n * ONE_TUSDM)).rejects.toSatisfy((error) =>
-      TxBuildError.is(error, "EVALUATION_FAILED"),
-    );
+    await expect(pay(session, record, record.address, 10n * ONE_TUSDM)).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+      message: expect.stringMatching(/script/),
+    });
     expect(sent.signed).toBe(0);
     expect(held()).toBe(before);
   });

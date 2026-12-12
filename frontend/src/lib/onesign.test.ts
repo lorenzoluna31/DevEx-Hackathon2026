@@ -212,6 +212,11 @@ describe("parseAccountRecord", () => {
       });
     });
 
+    it("does not let a record choose which asset is tUSDM (audit OS-03)", () => {
+      const forged = { ...DEPLOYED, tusdm: { policyId: "ab".repeat(28), assetName: "745553444d" } };
+      expect(parseAccountRecord(JSON.stringify(forged)).tusdm).toBeNull();
+    });
+
     it("reads the bare parameters of an account too", () => {
       const record = parseAccountRecord(JSON.stringify(DEPLOYED.parameters));
       expect(record).toEqual({

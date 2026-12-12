@@ -3,7 +3,7 @@ import { type FormEvent, useId, useState } from "react";
 
 import { useChain } from "@/hooks/useChain";
 import { useT } from "@/i18n";
-import { type AccountRole, accountsStore } from "@/lib/accounts";
+import { type AccountRole, accountsStore, replacesAnother } from "@/lib/accounts";
 import { humanizeError } from "@/lib/errors";
 import { looksLikeAddress, parseAccountRecord } from "@/lib/onesign";
 import { Button } from "@/ui/Button";
@@ -62,7 +62,11 @@ export function AccountDataForm({
       accountsStore.select(role, pasted);
     } else {
       try {
-        accountsStore.save(parseAccountRecord(pasted), role);
+        const record = parseAccountRecord(pasted);
+        if (replacesAnother(accountsStore.get(), record) && !window.confirm(t.account.confirmReplace)) {
+          return;
+        }
+        accountsStore.save(record, role);
       } catch (error) {
         setProblem(humanizeError(error, t, Date.now() + skew).message);
         return;

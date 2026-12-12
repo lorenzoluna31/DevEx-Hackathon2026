@@ -6,6 +6,7 @@ import {
 } from "@meshsdk/core";
 
 import {
+  type Permission,
   outputReferenceToData,
   plutusJsonToData,
   pullRedeemer,
@@ -145,7 +146,33 @@ export type PullInput = {
    * its way to a block. Default: 0.
    */
   minWindowMs?: number;
+  /**
+   * What the merchant sold. The owner writes every field of a permission, so
+   * one naming the merchant's key may pay someone else, or in another token
+   * (audit OS-02): a permission that differs in any field given here is
+   * refused (TERMS_MISMATCH) before anything is built.
+   */
+  expected?: ExpectedTerms;
 };
+
+/** The terms a merchant expects of a permission naming its key. */
+export type ExpectedTerms = Partial<Pick<Permission, "payee" | "asset" | "amount" | "periodMs">>;
+
+/** The first field in which a permission differs from the terms expected, or null. */
+export function termsMismatch(
+  permission: Pick<Permission, "payee" | "asset" | "amount" | "periodMs">,
+  expected: ExpectedTerms,
+): keyof ExpectedTerms | null {
+  if (expected.payee !== undefined && permission.payee !== expected.payee) return "payee";
+  if (expected.asset !== undefined && unitOf(permission.asset) !== unitOf(expected.asset)) {
+    return "asset";
+  }
+  if (expected.amount !== undefined && permission.amount !== expected.amount) return "amount";
+  if (expected.periodMs !== undefined && permission.periodMs !== expected.periodMs) {
+    return "periodMs";
+  }
+  return null;
+}
 
 export type PullTx = UnsignedTx &
   Omit<PullWindow, "chargeable"> & {
@@ -162,6 +189,7 @@ export type PullTx = UnsignedTx &
  * (`details.chargeableFrom`).
  *
  * @throws OneSignError NO_PERMISSION when the puller has none;
+ *   TERMS_MISMATCH when it differs from `expected`;
  *   NOT_A_MEMBER while the proposal that adds it to `members` is not applied;
  *   PERIOD_ALREADY_CHARGED, PERMISSION_NOT_STARTED, PERMISSION_ENDED or
  *   PERIOD_ENDING when no charge can be made at `state.now`;
@@ -171,6 +199,14 @@ export async function buildPull(builder: TxBuilder, input: PullInput): Promise<P
   const { state } = input;
   const puller = input.puller ?? paymentKeyHash(input.payer.changeAddress);
   const permission = permissionOf(state, puller);
+  const differs = input.expected === undefined ? null : termsMismatch(permission, input.expected);
+  if (differs !== null) {
+    throw new OneSignError(
+      "TERMS_MISMATCH",
+      `The permission's ${differs} is not what the merchant expects: it is not charged`,
+      { field: differs },
+    );
+  }
   if (!permission.pullerIsMember) {
     throw new OneSignError(
       "NOT_A_MEMBER",
