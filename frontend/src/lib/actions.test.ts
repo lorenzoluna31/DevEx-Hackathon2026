@@ -129,9 +129,11 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
   function sessionOf(actor: Actor, options: { failSubmit?: number; closeAtWait?: boolean } = {}) {
     const phases: TxPhase[] = [];
     let submitted = 0;
+    const keyHash = paymentKeyHash(actor.address);
     const session: TxSession = {
       chain,
-      keyHash: paymentKeyHash(actor.address),
+      keyHash,
+      keyHashes: [keyHash],
       address: actor.address,
       signal: new AbortController().signal,
       progress: ({ phase }) => void phases.push(phase),

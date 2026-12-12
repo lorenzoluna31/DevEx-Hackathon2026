@@ -195,8 +195,8 @@ export function TxProvider({ children }: { children: ReactNode }) {
       if (chain === null) return words.noProvider;
       if (connected === null) return words.connect;
       if (wrongNetwork) return words.wrongNetwork;
-      if (connected.keyHash === null) return words.noKey;
-      if (need.owner !== undefined && need.owner !== connected.keyHash) return words.notOwner;
+      if (connected.keyHashes.length === 0) return words.noKey;
+      if (need.owner !== undefined && !connected.keyHashes.includes(need.owner)) return words.notOwner;
       if (busy) return words.busy;
       return null;
     },

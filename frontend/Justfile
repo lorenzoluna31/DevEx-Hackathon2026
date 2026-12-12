@@ -7,9 +7,10 @@
 # provider key is read from ./.env (see .env.example).
 
 # Install dependencies only when needed: node_modules is missing, or
-# package.json changed since the last install.
+# package.json / package-lock.json changed since the last install.
+# Note: `esbuild` (used by Vite) requires its postinstall script on first install.
 _install:
-    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ] || [ package-lock.json -nt node_modules ]; then npm ci --no-fund; fi
 
 # Type-check, then build the static site into dist/.
 build: _install

@@ -13,12 +13,17 @@ import {
 import {
   addPermissionRedeemer,
   type AssetId,
+  assertPaymentAddress,
+  isAssetNameHex,
+  isHash28Hex,
   NEVER_CHARGED,
   type Permission,
   permissionToData,
+  type PlutusJson,
   plutusJsonToData,
   revokeRedeemer,
   unitOf,
+  withLastPeriod,
 } from "../codec.js";
 import { OneSignError } from "../errors.js";
 import type { AccountState, PermissionState } from "../state.js";
@@ -26,6 +31,7 @@ import { MAX_BACKDATING_MS, slotStart } from "../time.js";
 import { addValue, assetsOf, quantityOf, subtractValue, type Value } from "../value.js";
 import {
   buildUnsigned,
+  networkIdOf,
   type Payer,
   requireMinAda,
   type UnsignedTx,
@@ -43,6 +49,26 @@ import {
 /** The permission list as it stands, ready to be written back unchanged. */
 function currentPermissions(state: AccountState): Data[] {
   return state.permissionsJson.map(plutusJsonToData);
+}
+
+/**
+ * The permission list with every entry's `lastPeriod` set to
+ * `Number.MAX_SAFE_INTEGER` (the maximum 9-byte CBOR integer), used to
+ * compute the worst-case min-ADA so future charges never fail at period 24+.
+ */
+export function maxPeriodPermissionsData(
+  permissionsJson: readonly PlutusJson[],
+  extraPermission?: Permission,
+): Data[] {
+  const maxed = permissionsJson.map((entry) =>
+    plutusJsonToData(withLastPeriod(entry, Number.MAX_SAFE_INTEGER)),
+  );
+  if (extraPermission !== undefined) {
+    maxed.push(
+      permissionToData({ ...extraPermission, lastPeriod: Number.MAX_SAFE_INTEGER }),
+    );
+  }
+  return maxed;
 }
 
 // ----------------------------------------------------------------- deposit
@@ -196,17 +222,28 @@ function checkNewPermission(
   state: AccountState,
   permission: Permission,
   validUntil: number,
+  networkId: 0 | 1,
 ): void {
   const { instance } = state;
   const reject = (message: string): never => {
     throw new OneSignError("INVALID_PERMISSION", message);
   };
-  if (!/^[0-9a-f]{56}$/.test(permission.puller)) {
+  if (!isHash28Hex(permission.puller)) {
     reject("The puller must be a 28-byte key hash in lower-case hex");
+  }
+  assertPaymentAddress(permission.payee, networkId, "The payee", "INVALID_PERMISSION");
+  if (!isHash28Hex(permission.asset.policyId)) {
+    reject("The asset policyId must be a 28-byte hash in lower-case hex");
+  }
+  if (!isAssetNameHex(permission.asset.assetName)) {
+    reject("The assetName must be 0 to 32 bytes in lower-case hex");
   }
   if (permission.amount <= 0n) reject("The amount must be positive");
   if (!Number.isSafeInteger(permission.periodMs) || !Number.isSafeInteger(permission.start)) {
     reject("The period and the start must be whole numbers of milliseconds");
+  }
+  if (permission.end !== null && !Number.isSafeInteger(permission.end)) {
+    reject("The end time must be a whole number of milliseconds");
   }
   if (permission.periodMs < instance.params.minPeriodMs) {
     reject(`The period must be at least ${instance.params.minPeriodMs} ms`);
@@ -220,7 +257,6 @@ function checkNewPermission(
   if (permission.end !== null && permission.end <= permission.start) {
     reject("The permission must end after it starts");
   }
-  if (permission.asset.policyId === "") reject("ADA cannot be the asset of a permission");
   if (unitOf(permission.asset) === instance.wallet.unit) {
     reject("The wallet's own NFT cannot be the asset of a permission");
   }
@@ -264,11 +300,16 @@ export async function buildAddPermission(
     end: input.permission.end ?? null,
     lastPeriod: NEVER_CHARGED,
   };
-  checkNewPermission(state, permission, validUntil);
+  checkNewPermission(state, permission, validUntil, networkIdOf(builder));
+
+  const worstCaseDatum = walletDatumOf(
+    state,
+    maxPeriodPermissionsData(state.permissionsJson, permission),
+  );
+  await requireMinAda(builder, walletOutput(state, state.value, worstCaseDatum), state.value);
 
   const permissions = [...currentPermissions(state), permissionToData(permission)];
   const continuation = walletOutput(state, state.value, walletDatumOf(state, permissions));
-  await requireMinAda(builder, continuation, state.value);
 
   const parts = walletSpendParts(state, {
     redeemer: addPermissionRedeemer(),
@@ -296,16 +337,24 @@ export function permissionOf(state: AccountState, puller: string): PermissionSta
   return permission;
 }
 
-export type RevokeInput = {
-  state: AccountState;
-  /** The owner: pays the fee. */
-  payer: Payer;
-  /** Whose permission to remove: the merchant's payment key hash. */
-  puller: string;
-};
+export type RevokeInput =
+  | {
+      state: AccountState;
+      /** The owner: pays the fee. */
+      payer: Payer;
+      /** Whose permission to remove: the merchant's payment key hash. */
+      puller: string;
+    }
+  | {
+      state: AccountState;
+      /** The owner: pays the fee. */
+      payer: Payer;
+      /** Position in the permission list (allows revoking unreadable entries). */
+      index: number;
+    };
 
 export type RevokeTx = UnsignedTx & {
-  /** The permission that was removed. */
+  /** The permission that was removed (undefined when revoking an unreadable entry by index). */
   permission: PermissionState;
 };
 
@@ -322,15 +371,30 @@ export async function buildRevoke(
   input: RevokeInput,
 ): Promise<RevokeTx> {
   const { state } = input;
-  const permission = permissionOf(state, input.puller);
-  const permissions = currentPermissions(state).filter((_, i) => i !== permission.index);
+  let index: number;
+  let permission: PermissionState | undefined;
+  if ("index" in input) {
+    if (!Number.isInteger(input.index) || input.index < 0 || input.index >= state.permissionsJson.length) {
+      throw new OneSignError(
+        "NO_PERMISSION",
+        `The wallet holds no permission at index ${input.index}`,
+        { index: input.index },
+      );
+    }
+    index = input.index;
+    permission = state.permissions.find((p) => p.index === index);
+  } else {
+    permission = permissionOf(state, input.puller);
+    index = permission.index;
+  }
+  const permissions = currentPermissions(state).filter((_, i) => i !== index);
   const parts = walletSpendParts(state, {
-    redeemer: revokeRedeemer(permission.index),
+    redeemer: revokeRedeemer(index),
     signer: state.instance.params.owner,
     continuation: walletOutput(state, state.value, walletDatumOf(state, permissions)),
   });
   const tx = await buildUnsigned(builder, parts, input.payer);
-  return { ...tx, permission };
+  return { ...tx, permission: permission as PermissionState };
 }
 
 // --------------------------------------------------------------- owner pay
@@ -364,8 +428,16 @@ export async function buildOwnerPay(
     throw new OneSignError("INVALID_ARGUMENT", "The wallet's own NFT cannot be paid out");
   }
   const remaining = subtractValue(state.value, input.amount);
+  const worstCaseDatum = walletDatumOf(
+    state,
+    maxPeriodPermissionsData(state.permissionsJson),
+  );
+  await requireMinAda(
+    builder,
+    walletOutput(state, remaining, worstCaseDatum),
+    remaining,
+  );
   const datum = walletDatumOf(state, currentPermissions(state));
-  await requireMinAda(builder, walletOutput(state, remaining, datum), remaining);
 
   const parts = libraryWalletSpendParts({
     script: instance.wallet.script,

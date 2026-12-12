@@ -189,6 +189,7 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
     });
     const refusal = await buildMintWallet(builder, {
       ...input,
+      random: () => 0,
       registration: { pullPermissions: true, ownerDeposit: undefined },
     }).then(
       () => null,
@@ -199,6 +200,7 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
     // Not registered, or unknown to the provider: the mint is built.
     const mint = await buildMintWallet(builder, {
       ...input,
+      random: () => 0,
       registration: { pullPermissions: false, ownerDeposit: undefined },
     });
     // The refusal names the seed it tried, which is the one a mint spends

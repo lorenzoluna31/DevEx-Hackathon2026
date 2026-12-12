@@ -47,10 +47,11 @@ function chargeBlocker(
   now: number,
   t: ReturnType<typeof useT>,
   held: string,
+  shortfallAda?: string,
 ): string | null {
   if (wallet === null) return t.merchant.reasons.connect;
   if (wallet.networkId !== NETWORK_ID) return t.tx.gate.wrongNetwork;
-  if (wallet.keyHash !== permission.puller) return t.errors.NO_PERMISSION;
+  if (!wallet.keyHashes.includes(permission.puller)) return t.errors.NO_PERMISSION;
   if (charge.status === "ended") return t.errors.PERMISSION_ENDED;
   if (!permission.pullerIsMember) return t.merchant.reasons.notMember;
   if (charge.status === "waiting") {
@@ -62,6 +63,7 @@ function chargeBlocker(
   const balance =
     account.tokens.find((amount) => amount.token.unit === permission.token.unit)?.quantity ?? 0n;
   if (balance < permission.amount) return t.merchant.reasons.insufficient(held);
+  if (shortfallAda !== undefined) return t.merchant.reasons.insufficientAda(shortfallAda);
   return null;
 }
 
@@ -135,7 +137,11 @@ export function ChargePanel({
     account.tokens.find((each) => each.token.unit === permission.token.unit)?.quantity ?? 0n;
   const held = format.token({ token: permission.token, quantity: balance });
 
-  const blocker = chargeBlocker(permission, charge, account, wallet, now, t, held);
+  const shortfallAda =
+    permission.adaShortfall !== undefined && permission.adaShortfall > 0n
+      ? format.ada(permission.adaShortfall)
+      : undefined;
+  const blocker = chargeBlocker(permission, charge, account, wallet, now, t, held, shortfallAda);
   const reason =
     blocker ??
     (onCharge === undefined ? t.merchant.reasons.sample : busy && !charging ? t.tx.gate.busy : null);
@@ -399,7 +405,8 @@ export function MerchantView() {
   const words = t.merchant.permission;
   // With a wallet connected, its own permission; without one, every
   // permission of the account, to look at.
-  const mine = account?.permissions.filter((each) => each.puller === connected?.keyHash) ?? [];
+  const mine =
+    account?.permissions.filter((each) => connected !== null && connected.keyHashes.includes(each.puller)) ?? [];
   const shown = connected === null ? (account?.permissions ?? []) : mine;
 
   // The charge: `buildPull` of the off-chain library, signed by the merchant.
@@ -413,9 +420,13 @@ export function MerchantView() {
       (session) => sendCharge(session, record, () => Date.now() + skew),
     );
     if (result.ok) {
+      const chargedAmount = format.token({
+        token: permission.token,
+        quantity: result.value.amount,
+      });
       toasts.push({
         kind: "success",
-        title: words.charged(amount, result.value.period),
+        title: words.charged(chargedAmount, result.value.period),
         txHash: result.value.txHash,
       });
     }
@@ -429,7 +440,7 @@ export function MerchantView() {
       ? undefined
       : history.history.entries.find(
           (entry) =>
-            entry.puller === connected.keyHash &&
+            connected.keyHashes.includes(entry.puller ?? "") &&
             (entry.kind === "permissionRevoked" || entry.kind === "permissionAdded"),
         );
   const revocation = latest?.kind === "permissionRevoked" ? latest : null;

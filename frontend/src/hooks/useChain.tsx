@@ -41,7 +41,10 @@ export type ChainContext = {
   skew: number;
 };
 
-const settings = readProviderSettings(import.meta.env);
+const settings = readProviderSettings({
+  VITE_PROVIDER: import.meta.env.VITE_PROVIDER,
+  VITE_PROVIDER_API_KEY: import.meta.env.VITE_PROVIDER_API_KEY,
+});
 const problem = "problem" in settings ? settings : null;
 const chain = "problem" in settings ? null : openChain(createProvider(settings));
 

@@ -136,7 +136,7 @@ export const es = {
         "No encuentro los parámetros de una cuenta: owner, settingsSeed, walletSeed, applyDelayMs, minPeriodMs y maxPermissions.",
       wrongNetwork: "Ese registro es de otra red. Esta app lee preprod.",
       addressMismatch:
-        "La dirección del registro no es la que dan sus parámetros con los validadores de esta versión. El registro se hizo con otros validadores.",
+        "La dirección o los hashes de scripts del registro no coinciden con los derivados de sus parámetros y los validadores de esta versión.",
       invalidParameters: "Los parámetros de la cuenta no son válidos.",
       blueprintMissing:
         "Esta versión no trae los validadores, así que no puedo derivar la cuenta. Corré just build y recargá.",
@@ -174,6 +174,15 @@ export const es = {
     copyAddress: "Copiar la dirección del Smart Wallet",
     openAddress: "Ver el Smart Wallet en el explorador",
     forget: "Usar otra cuenta",
+    close: {
+      button: "Cerrar cuenta",
+      title: "Cerrar la cuenta OneSign",
+      body: "Cierra el Smart Wallet y Settings, y devuelve todo el saldo y los 4 ADA de depósitos de stake a tu wallet. Se necesitan dos firmas.",
+      needSoleMember: "Antes de cerrar la cuenta, revocá todos los permisos y sacá al resto de los comercios de los miembros (sin cambios pendientes).",
+      submit: "Cerrar cuenta",
+      running: "Cerrando la cuenta",
+      done: "Cuenta cerrada: los fondos volvieron a tu wallet",
+    },
     notFoundTitle: "Esa cuenta no está en preprod",
     notFoundBody:
       "Leí la cadena y no hay un Smart Wallet con estos parámetros. Puede que la cuenta sea de otra red, o que se haya cerrado.",
@@ -199,6 +208,7 @@ export const es = {
     help: "Solo vos podés depositar: owner_deposit exige tu firma.",
     submit: "Depositar",
     inWallet: (amount: string) => `Tu wallet tiene ${amount} tUSDM.`,
+    preview: (amount: string) => `Vas a depositar: ${amount}`,
     tooMuch: "Es más de lo que tiene tu wallet.",
     running: (amount: string) => `Depositando ${amount}`,
     done: "Depósito confirmado",
@@ -208,6 +218,9 @@ export const es = {
     title: "Pagar a alguien",
     recipient: "Dirección de destino",
     amount: "Monto en tUSDM",
+    ada: "ADA (opcional)",
+    adaAvailable: (amount: string) => `Tu cuenta tiene ${amount}.`,
+    preview: (amount: string) => `Vas a pagar: ${amount}`,
     help: "Sale de tu cuenta con tu firma. Los permisos de cobro no cambian.",
     submit: "Pagar",
     available: (amount: string) => `Tu cuenta tiene ${amount} tUSDM.`,
@@ -231,8 +244,9 @@ export const es = {
       opensIn: (countdown: string) => `En ${countdown}`,
       startsIn: (countdown: string) => `Empieza en ${countdown}`,
       ended: "El permiso terminó",
-      notMember: "Todavía no puede cobrar",
-      notMemberHint: "Falta aplicar el cambio de miembros",
+      notMember: "No puede cobrar por sí solo",
+      notMemberHint:
+        "Falta aplicar el cambio de miembros (o la co-firma de otro miembro existente). Si abandonaste la suscripción, podés revocar el permiso.",
     },
     lastNever: "Todavía no cobró",
     revoke: "Revocar",
@@ -258,6 +272,12 @@ export const es = {
       title: (name: string) => `${name} sigue siendo miembro de la cuenta`,
       body: "Ya no tiene permiso, así que no puede cobrar. Falta proponer el cambio de miembros que lo saca.",
       action: "Sacarlo de los miembros",
+    },
+    membersPreview: {
+      current: "Miembros actuales",
+      proposed: "Miembros que vas a proponer",
+      owner: "Vos (owner)",
+      unknown: "Clave desconocida (sin permiso)",
     },
   },
 
@@ -290,6 +310,7 @@ export const es = {
     subscribe: "Suscribirme",
     subscribed: "Activo",
     inProgress: "En curso",
+    otherTerms: "Este comercio ya tiene otro permiso con términos distintos. Revocalo primero para suscribirte a este plan.",
     needAccount: "Necesitás una cuenta OneSign para suscribirte.",
   },
 
@@ -308,7 +329,7 @@ export const es = {
       },
       wait: (delay: string) => ({
         title: `Esperar ${delay}`,
-        body: "Es la demora de seguridad de tu cuenta. Hasta que pase, el comercio no puede cobrar.",
+        body: "Es la demora de seguridad de tu cuenta. Hasta que pase, el comercio no puede cobrar por cuenta propia.",
       }),
       apply: {
         title: "Aplicar el cambio",
@@ -414,6 +435,8 @@ export const es = {
       notMember:
         "Todavía no sos miembro de esta cuenta: el cliente tiene que aplicar el cambio de miembros.",
       insufficient: (held: string) => `La cuenta no tiene saldo para este cobro: le quedan ${held}.`,
+      insufficientAda: (missing: string) =>
+        `A la cuenta le faltan ${missing} para el min-ADA del próximo datum. El dueño debe depositar un poco más de ADA.`,
       sample: "Datos de muestra: este botón no envía nada.",
     },
     charges: {
@@ -650,6 +673,8 @@ export const es = {
       countdown === null
         ? "Todavía no se puede aplicar el cambio."
         : `Todavía no se puede aplicar el cambio. Falta ${countdown}.`,
+    EXCESSIVE_FEE:
+      "La comisión o el colateral calculados por el proveedor superan el límite de seguridad. La transacción no se envió a firmar.",
     INVALID_ARGUMENT: "Alguno de los datos no es válido.",
     providerUnreachable:
       "No llego al proveedor de preprod. Revisá tu conexión y la clave de frontend/.env, y probá de nuevo.",

@@ -22,6 +22,7 @@ import {
   mintRefusedAsRegistered,
 } from "@off-chain/tx/account.js";
 import { buildUnsigned } from "@off-chain/tx/common.js";
+import { buildCloseSettings, buildCloseWallet } from "@off-chain/tx/exit.js";
 import {
   buildApplyMembers,
   buildProposeMembers,
@@ -118,7 +119,8 @@ async function inPresentPeriod(
   for (let round = 1; ; round++) {
     tx.progress({ phase: "preparing", txHash: null });
     const state = await tx.state(record);
-    const permission = permissionOf(state, tx.keyHash);
+    const matching = state.permissions.find((p) => tx.keyHashes.includes(p.puller));
+    const permission = matching ?? permissionOf(state, tx.keyHash);
     const range = {
       ttlMs: options.ttlMs,
       minWindowMs: options.minWindowMs ?? minPullWindowMs(permission.periodMs),
@@ -167,9 +169,15 @@ export async function charge(
   const built = await buildPull(tx.chain.builder, {
     state,
     payer: await tx.payer(),
+    puller: permission.puller,
     minWindowMs: minPullWindowMs(permission.periodMs),
   });
-  const txHash = await tx.send(built, { seenAt: [state.instance.wallet.address, tx.address] });
+  const txHash = await tx.send(built, {
+    seenAt: [
+      { address: state.instance.wallet.address, asset: state.instance.wallet.unit },
+      tx.address,
+    ],
+  });
   return { txHash, period: built.period, amount: built.permission.amount };
 }
 
@@ -198,27 +206,72 @@ export async function deposit(
     payer: await tx.payer(),
     deposit: { ...(lovelace > 0n ? { lovelace } : {}), ...tokens },
   });
-  return tx.send(built, { seenAt: [state.instance.wallet.address, tx.address] });
+  return tx.send(built, {
+    seenAt: [
+      { address: state.instance.wallet.address, asset: state.instance.wallet.unit },
+      tx.address,
+    ],
+  });
 }
 
-/** The owner pays `quantity` of the account's token to `recipient`. */
+/** The owner pays `amount` (tUSDM and/or ADA) from the account to `recipient`. */
 export async function pay(
   tx: TxSession,
   record: AccountRecord,
   recipient: string,
-  quantity: bigint,
+  amount: bigint | { tusdm: bigint; lovelace?: bigint },
 ): Promise<string> {
   tx.progress({ phase: "preparing", txHash: null });
   const state = await tx.state(record);
+  const tusdmQty = typeof amount === "bigint" ? amount : amount.tusdm;
+  const lovelaceQty = typeof amount === "bigint" ? 0n : (amount.lovelace ?? 0n);
+  if (tusdmQty <= 0n && lovelaceQty <= 0n) {
+    throw new OneSignError("INVALID_ARGUMENT", "There is nothing to pay");
+  }
+  const value: Value = {
+    ...(tusdmQty > 0n ? { [unitOf(tokenOf(record))]: tusdmQty } : {}),
+    ...(lovelaceQty > 0n ? { lovelace: lovelaceQty } : {}),
+  };
   const built = await buildOwnerPay(tx.chain.builder, {
     state,
     payer: await tx.payer(),
     recipient,
-    amount: { [unitOf(tokenOf(record))]: quantity },
+    amount: value,
   });
   return tx.send(built, {
-    seenAt: [state.instance.wallet.address, recipient, tx.address],
+    seenAt: [
+      { address: state.instance.wallet.address, asset: state.instance.wallet.unit },
+      recipient,
+      tx.address,
+    ],
   });
+}
+
+/**
+ * Close the account: close the Smart Wallet (recovering funds and stake
+ * deposits), then close Settings. Requires the owner to be the sole member
+ * with no pending member change.
+ */
+export async function closeAccount(
+  tx: TxSession,
+  record: AccountRecord,
+): Promise<string> {
+  tx.progress({ phase: "preparing", txHash: null });
+  const state = await tx.state(record);
+  const closeWalletTx = await buildCloseWallet(tx.chain.builder, {
+    state,
+    payer: await tx.payer(),
+  });
+  await tx.send(closeWalletTx, { seenAt: [tx.address] });
+
+  tx.progress({ phase: "preparing", txHash: null });
+  const closeSettingsTx = await buildCloseSettings(tx.chain.builder, {
+    instance: state.instance,
+    settingsUtxo: state.settingsUtxo,
+    payer: await tx.payer(),
+    walletStillExists: false,
+  });
+  return tx.send(closeSettingsTx, { seenAt: [tx.address] });
 }
 
 // ----------------------------------------------------------------- members
@@ -234,7 +287,12 @@ export async function applyPending(tx: TxSession, record: AccountRecord): Promis
     state = await tx.state(record);
   }
   const built = await buildApplyMembers(tx.chain.builder, { state, payer: await tx.payer() });
-  return tx.send(built, { seenAt: [state.instance.settings.address, tx.address] });
+  return tx.send(built, {
+    seenAt: [
+      { address: state.instance.settings.address, asset: state.instance.settings.unit },
+      tx.address,
+    ],
+  });
 }
 
 async function propose(tx: TxSession, state: AccountState, members: string[]): Promise<string> {
@@ -244,7 +302,12 @@ async function propose(tx: TxSession, state: AccountState, members: string[]): P
     members,
     ttlMs: PROPOSE_TTL_MS,
   });
-  return tx.send(built, { seenAt: [state.instance.settings.address, tx.address] });
+  return tx.send(built, {
+    seenAt: [
+      { address: state.instance.settings.address, asset: state.instance.settings.unit },
+      tx.address,
+    ],
+  });
 }
 
 // --------------------------------------------------------------- subscribe
@@ -304,7 +367,12 @@ export async function subscribe(
             ),
           },
         });
-        await tx.send(built, { seenAt: [state.instance.wallet.address, tx.address] });
+        await tx.send(built, {
+          seenAt: [
+            { address: state.instance.wallet.address, asset: state.instance.wallet.unit },
+            tx.address,
+          ],
+        });
         break;
       }
       case "propose":
@@ -350,7 +418,10 @@ export async function revoke(
           puller,
         });
         const txHash = await tx.send(built, {
-          seenAt: [state.instance.wallet.address, tx.address],
+          seenAt: [
+            { address: state.instance.wallet.address, asset: state.instance.wallet.unit },
+            tx.address,
+          ],
         });
         events.onRevoked?.(txHash);
         break;
@@ -416,7 +487,7 @@ export async function createAccount(
 ): Promise<AccountParams> {
   tx.progress({ phase: "preparing", txHash: null });
 
-  let pending = resume !== null && resume.owner === tx.keyHash ? resume : null;
+  let pending = resume !== null && tx.keyHashes.includes(resume.owner) ? resume : null;
   if (pending !== null && !(await settingsLaunched(tx, pending))) {
     // The page closed before the launch was seen in a block: it may be on its
     // way still. Past a short wait it is taken as never sent.
@@ -427,7 +498,7 @@ export async function createAccount(
       () => true,
       () => false,
     );
-    if (!landed) pending = null;
+    if (!landed || !(await settingsLaunched(tx, pending))) pending = null;
   }
 
   if (pending === null) {

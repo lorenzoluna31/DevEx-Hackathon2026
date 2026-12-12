@@ -69,10 +69,18 @@ export function formatSignedAmount(
 /**
  * What a person typed as an amount ("12.5", "12,5"), in base units. `null`
  * when it is not a positive-or-zero number with at most `decimals` decimals.
- * No grouping marks are read: "1.000" would be ambiguous between locales.
+ * Rejects ambiguous thousands-separator shapes like "1,000" or "1.000", and
+ * when `locale` is given, accepts only that locale's decimal separator.
  */
-export function parseAmount(text: string, decimals: number): bigint | null {
-  const match = /^(\d+)(?:[.,](\d*))?$/.exec(text.trim());
+export function parseAmount(text: string, decimals: number, locale?: string): bigint | null {
+  const trimmed = text.trim();
+  if (/^[1-9]\d{0,2}[.,]\d{3}$/.test(trimmed)) return null;
+  if (locale !== undefined) {
+    const { decimal } = separators(locale);
+    const other = decimal === "." ? "," : ".";
+    if (trimmed.includes(other)) return null;
+  }
+  const match = /^(\d+)(?:[.,](\d*))?$/.exec(trimmed);
   if (match === null) return null;
   const [, whole = "0", fraction = ""] = match;
   if (fraction.length > decimals) return null;

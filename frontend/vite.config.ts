@@ -56,7 +56,7 @@ export default defineConfig({
     // The unit tests run in Node, which has the real ones.
     !process.env.VITEST &&
       nodePolyfills({
-        include: ["buffer", "crypto", "events", "process", "stream", "util"],
+        include: ["buffer", "events", "process", "stream", "util"],
         globals: { Buffer: true, global: true, process: true },
       }),
     react(),
@@ -66,8 +66,13 @@ export default defineConfig({
     alias: {
       "@off-chain": offChainSrc,
       "@": here("./src"),
-      // A Node built-in the browser build has no use for: see the stub.
-      ...(process.env.VITEST ? {} : { vm: here("./src/shims/empty.ts") }),
+      // Node built-ins the browser build either has no use for or shims via Web Crypto.
+      ...(process.env.VITEST
+        ? {}
+        : {
+            vm: here("./src/shims/empty.ts"),
+            crypto: here("./src/shims/crypto.ts"),
+          }),
     },
     // The off-chain sources live outside this package: their imports of the
     // Cardano libraries must resolve to the single copy installed here.

@@ -1,6 +1,15 @@
+import {
+  type AccountParams,
+  MAX_APPLY_DELAY_MS,
+  MAX_PERMISSIONS_LIMIT,
+} from "@off-chain/account.js";
+import { hasBundledBlueprint } from "@off-chain/blueprint.js";
+import type { AssetId } from "@off-chain/codec.js";
+
 import type { AccountRecord, PendingAccount } from "@/types";
 
 import { demoAccount } from "./demo";
+import { instanceOf } from "./onesign";
 
 // The accounts this browser knows, kept in its local storage: the one shown
 // in "My wallet" and the customers of the merchant view. What is kept is
@@ -28,16 +37,71 @@ type RemovableStore = KeyValueStore & Pick<Storage, "removeItem">;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const isLowerHex = (value: unknown, bytes: number): value is string =>
+  typeof value === "string" && new RegExp(`^[0-9a-f]{${bytes * 2}}$`).test(value);
+
+function validOutRef(value: unknown): value is AccountParams["settingsSeed"] {
+  return (
+    isRecord(value) &&
+    isLowerHex(value.txHash, 32) &&
+    typeof value.outputIndex === "number" &&
+    Number.isSafeInteger(value.outputIndex) &&
+    value.outputIndex >= 0
+  );
+}
+
+function validParams(value: unknown): value is AccountParams {
+  if (!isRecord(value)) return false;
+  const { owner, settingsSeed, walletSeed, applyDelayMs, minPeriodMs, maxPermissions } = value;
+  return (
+    isLowerHex(owner, 28) &&
+    validOutRef(settingsSeed) &&
+    validOutRef(walletSeed) &&
+    typeof applyDelayMs === "number" &&
+    Number.isSafeInteger(applyDelayMs) &&
+    applyDelayMs >= 0 &&
+    applyDelayMs <= MAX_APPLY_DELAY_MS &&
+    typeof minPeriodMs === "number" &&
+    Number.isSafeInteger(minPeriodMs) &&
+    minPeriodMs > 0 &&
+    typeof maxPermissions === "number" &&
+    Number.isSafeInteger(maxPermissions) &&
+    maxPermissions > 0 &&
+    maxPermissions <= MAX_PERMISSIONS_LIMIT
+  );
+}
+
+function validAsset(value: unknown): AssetId | null {
+  if (!isRecord(value)) return null;
+  const { policyId, assetName } = value;
+  if (!isLowerHex(policyId, 28) || typeof assetName !== "string") return null;
+  if (!/^([0-9a-f]{2}){0,32}$/.test(assetName)) return null;
+  return { policyId, assetName };
+}
+
 /** What was stored, when it still has the shape this version writes. */
 function parseStored(text: string | null): SavedAccounts {
   if (text === null) return EMPTY;
   try {
     const stored: unknown = JSON.parse(text);
     if (!isRecord(stored) || !Array.isArray(stored.accounts)) return EMPTY;
-    const accounts = stored.accounts.filter(
-      (account): account is AccountRecord =>
-        isRecord(account) && typeof account.address === "string" && isRecord(account.params),
-    );
+    const blueprint = hasBundledBlueprint();
+    const accounts: AccountRecord[] = [];
+    for (const raw of stored.accounts) {
+      if (!isRecord(raw) || typeof raw.address !== "string" || !validParams(raw.params)) continue;
+      if (blueprint) {
+        try {
+          if (instanceOf(raw.params).wallet.address !== raw.address) continue;
+        } catch {
+          continue;
+        }
+      }
+      accounts.push({
+        address: raw.address,
+        params: raw.params,
+        tusdm: validAsset(raw.tusdm),
+      });
+    }
     const known = (address: unknown) =>
       typeof address === "string" && accounts.some((account) => account.address === address)
         ? address
@@ -147,22 +211,27 @@ export const accountsStore = createAccountsStore(browserStorage(), demoAccount()
 
 export const CREATING_KEY = "onesign.creating.v1";
 
-const isOutRef = (value: unknown): value is PendingAccount["settingsSeed"] =>
-  isRecord(value) && typeof value.txHash === "string" && typeof value.outputIndex === "number";
-
 /** What was stored about an account being created, when it has that shape. */
 export function parsePendingAccount(text: string | null): PendingAccount | null {
   if (text === null) return null;
   try {
     const stored: unknown = JSON.parse(text);
-    if (!isRecord(stored) || !isOutRef(stored.settingsSeed)) return null;
+    if (!isRecord(stored) || !validOutRef(stored.settingsSeed)) return null;
     const { owner, settingsSeed, applyDelayMs, minPeriodMs, maxPermissions, launchTxHash } = stored;
     if (
-      typeof owner !== "string" ||
-      typeof launchTxHash !== "string" ||
+      !isLowerHex(owner, 28) ||
+      !isLowerHex(launchTxHash, 32) ||
       typeof applyDelayMs !== "number" ||
+      !Number.isSafeInteger(applyDelayMs) ||
+      applyDelayMs < 0 ||
+      applyDelayMs > MAX_APPLY_DELAY_MS ||
       typeof minPeriodMs !== "number" ||
-      typeof maxPermissions !== "number"
+      !Number.isSafeInteger(minPeriodMs) ||
+      minPeriodMs <= 0 ||
+      typeof maxPermissions !== "number" ||
+      !Number.isSafeInteger(maxPermissions) ||
+      maxPermissions <= 0 ||
+      maxPermissions > MAX_PERMISSIONS_LIMIT
     ) {
       return null;
     }

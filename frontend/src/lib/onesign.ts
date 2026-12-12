@@ -3,7 +3,7 @@ import { TxBuilder } from "@meshsdk/core";
 import { type AccountInstance, type AccountParams, instantiate } from "@off-chain/account.js";
 import { type AssetId, type Permission, unitOf } from "@off-chain/codec.js";
 import { isOneSignError } from "@off-chain/errors.js";
-import { type AccountState, fetchAccountState } from "@off-chain/state.js";
+import { type AccountState, fetchAccountState, pullAdaShortfall } from "@off-chain/state.js";
 import { periodEnd, pullWindow, type PullWindowOptions, type SlotClock } from "@off-chain/time.js";
 import { TUSDM_DECIMALS } from "@off-chain/tx/tusdm.js";
 
@@ -184,8 +184,9 @@ export function instanceOf(params: AccountParams): AccountInstance {
  * (`deployments/preprod.json`).
  *
  * Nothing of a record is taken on trust. Its scripts are derived again from
- * its parameters and this build's validators, and a record whose wallet
- * address is another one is refused: it was made from other validators.
+ * its parameters and this build's validators, and a deployment record whose
+ * wallet, Settings, or delegate script hashes/addresses differ is refused: it
+ * was made from other validators or parameters.
  *
  * @throws AccountInputError with the reason, for a text that is not an
  *   account of this network
@@ -219,12 +220,51 @@ export function parseAccountRecord(text: string): AccountRecord {
     );
   }
 
-  const recorded = isDeployment && isRecord(json.wallet) ? json.wallet.address : undefined;
-  if (typeof recorded === "string" && recorded !== instance.wallet.address) {
-    throw new AccountInputError(
-      "addressMismatch",
-      `The record says ${recorded} and its parameters give ${instance.wallet.address}`,
-    );
+  if (isDeployment) {
+    const mismatch = (what: string, got: unknown, expected: string): void => {
+      if (got !== expected) {
+        throw new AccountInputError(
+          "addressMismatch",
+          `${what} says ${String(got)} and its parameters give ${expected}`,
+        );
+      }
+    };
+    if (isRecord(json.wallet)) {
+      if (typeof json.wallet.address === "string") {
+        mismatch("wallet.address", json.wallet.address, instance.wallet.address);
+      }
+      if ("policyId" in json.wallet) {
+        mismatch("wallet.policyId", json.wallet.policyId, instance.wallet.scriptHash);
+      }
+    }
+    if (isRecord(json.settings)) {
+      mismatch("settings.address", json.settings.address, instance.settings.address);
+      mismatch("settings.policyId", json.settings.policyId, instance.settings.policyId);
+    }
+    if (isRecord(json.scripts)) {
+      const pull = isRecord(json.scripts.pullPermissions) ? json.scripts.pullPermissions : null;
+      const dep = isRecord(json.scripts.ownerDeposit) ? json.scripts.ownerDeposit : null;
+      mismatch(
+        "scripts.pullPermissions.scriptHash",
+        pull?.scriptHash,
+        instance.pullPermissions.scriptHash,
+      );
+      mismatch(
+        "scripts.pullPermissions.rewardAddress",
+        pull?.rewardAddress,
+        instance.pullPermissions.rewardAddress,
+      );
+      mismatch(
+        "scripts.ownerDeposit.scriptHash",
+        dep?.scriptHash,
+        instance.ownerDeposit.scriptHash,
+      );
+      mismatch(
+        "scripts.ownerDeposit.rewardAddress",
+        dep?.rewardAddress,
+        instance.ownerDeposit.rewardAddress,
+      );
+    }
   }
   return {
     address: instance.wallet.address,
@@ -292,7 +332,23 @@ export async function readAccount(chain: Chain, record: AccountRecord): Promise<
     if (isOneSignError(error, "ACCOUNT_NOT_FOUND")) await confirmAbsent(chain.reader, instance);
     throw error;
   }
-  return toAccountView(state, record.tusdm);
+  const view = toAccountView(state, record.tusdm);
+  const shortfalls = await Promise.all(
+    state.permissions.map(async (p) =>
+      p.charge.chargeable
+        ? await pullAdaShortfall(chain.builder, state, p.index, p.charge.period).catch(() => 0n)
+        : 0n,
+    ),
+  );
+  if (shortfalls.some((s) => s > 0n)) {
+    return {
+      ...view,
+      permissions: view.permissions.map((p, i) =>
+        (shortfalls[i] ?? 0n) > 0n ? { ...p, adaShortfall: shortfalls[i] } : p,
+      ),
+    };
+  }
+  return view;
 }
 
 /** An account as the library read it, in the shape the views take. */
