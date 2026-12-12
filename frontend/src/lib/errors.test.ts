@@ -36,6 +36,7 @@ const CODES = Object.keys({
   MEMBERS_UNCHANGED: true,
   NO_PENDING_CHANGE: true,
   TOO_EARLY_TO_APPLY: true,
+  EXCESSIVE_FEE: true,
   INVALID_ARGUMENT: true,
 } satisfies Record<OneSignErrorCode, true>) as OneSignErrorCode[];
 

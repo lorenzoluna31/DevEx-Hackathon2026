@@ -57,6 +57,8 @@ export type PermissionView = Permission & {
   token: TokenInfo;
   /** The demo plan of this merchant (`config/plans.ts`), when it is one. */
   planId: string | null;
+  /** Lovelace shortfall (if any) blocking the next charge due to datum min-ADA. */
+  adaShortfall?: bigint;
 };
 
 /** A change of the wallet's `members` that was proposed and not applied yet. */
@@ -167,6 +169,8 @@ export type ConnectedWallet = {
   address: string;
   /** The payment key hash of that address, or null for a script address. */
   keyHash: string | null;
+  /** All unique payment key hashes across change, used, and unused wallet addresses. */
+  keyHashes: readonly string[];
   lovelace: bigint;
   /** The tUSDM of the demo it holds, in base units. */
   tusdm: bigint;

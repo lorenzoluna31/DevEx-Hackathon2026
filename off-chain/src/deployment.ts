@@ -38,7 +38,7 @@ const EXPLORERS: Record<DeploymentNetwork, string> = {
 };
 
 function requireNetwork(network: string): DeploymentNetwork {
-  if (!(network in NETWORK_IDS)) {
+  if (!Object.hasOwn(NETWORK_IDS, network)) {
     throw new OneSignError(
       "INVALID_ARGUMENT",
       `"${network}" is not a public network: use preview, preprod or mainnet`,

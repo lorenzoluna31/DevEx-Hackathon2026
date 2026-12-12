@@ -131,13 +131,16 @@ export type TestWallet = {
  * The address of each role that has a mnemonic in the secrets file, on a test
  * network. Derived from the mnemonic alone: no network is needed.
  */
-export async function testWallets(envPath = ".env"): Promise<TestWallet[]> {
+export async function testWallets(
+  envPath = ".env",
+  networkId: 0 | 1 = 0,
+): Promise<TestWallet[]> {
   const held = existsSync(envPath) ? mnemonicsIn(readFileSync(envPath, "utf-8")) : {};
   const wallets: TestWallet[] = [];
   for (const role of ROLES) {
     const words = held[role];
     if (words === undefined) continue;
-    const wallet = new MeshWallet({ networkId: 0, key: { type: "mnemonic", words } });
+    const wallet = new MeshWallet({ networkId, key: { type: "mnemonic", words } });
     await wallet.init();
     wallets.push({
       role,

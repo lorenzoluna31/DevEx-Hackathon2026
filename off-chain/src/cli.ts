@@ -8,6 +8,8 @@ import {
   type AccountState,
   buildAddPermission,
   buildApplyMembers,
+  buildCloseSettings,
+  buildCloseWallet,
   buildCreateAccount,
   buildDeposit,
   buildMintTusdm,
@@ -28,6 +30,7 @@ import {
   instantiate,
   buildMintWallet,
   lovelaceToDeposit,
+  MAX_APPLY_DELAY_MS,
   membersWith,
   membersWithout,
   mintRefusedAsRegistered,
@@ -49,6 +52,7 @@ import {
   loadAccount,
   loadEnv,
   mnemonicOf,
+  type Network,
   type OneSignEnv,
   payerOf,
   type Role,
@@ -57,6 +61,8 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
+import { NETWORK_IDS } from "./network.js";
+import type { WaitAddress } from "./wait.js";
 import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
 
 // The development CLI: one command per operation of an account, signed with
@@ -229,12 +235,15 @@ async function send(
   what: string,
   tx: UnsignedTx,
   signers: MeshWallet[],
-  seenAt: string[],
+  seenAt: WaitAddress[],
 ): Promise<void> {
+  console.log(`${what}`);
+  console.log(
+    `  fee ${formatAda(tx.fee)}, collateral ${formatAda(tx.collateral)} (unsigned ${tx.size} bytes)`,
+  );
   const txHash = await signAndSubmit(tx, signers);
   const bytes = tx.built.signedTx!.length / 2;
-  console.log(`${what}`);
-  console.log(`  tx: ${txHash}  (${bytes} bytes, fee ${formatAda(tx.fee)})`);
+  console.log(`  tx: ${txHash}  (${bytes} bytes)`);
   await waitForTx(session.provider, txHash);
   for (const address of seenAt) await waitForTx(session.provider, txHash, address);
 }
@@ -348,8 +357,14 @@ async function accountCreate(args: string[]): Promise<void> {
     minPeriodMs = 60_000,
     maxPermissions = DEFAULT_MAX_PERMISSIONS,
   ] = args.map(Number);
-  if (![applyDelayMs, minPeriodMs, maxPermissions].every(Number.isSafeInteger)) {
-    throw new Error("usage: account-create [applyDelayMs] [minPeriodMs] [maxPermissions]");
+  if (
+    ![applyDelayMs, minPeriodMs, maxPermissions].every(Number.isSafeInteger) ||
+    applyDelayMs < 0 ||
+    applyDelayMs > MAX_APPLY_DELAY_MS
+  ) {
+    throw new Error(
+      `usage: account-create [applyDelayMs (0..${MAX_APPLY_DELAY_MS})] [minPeriodMs] [maxPermissions]`,
+    );
   }
   const session = await open();
   const user = await walletOf(session, "user");
@@ -361,28 +376,41 @@ async function accountCreate(args: string[]): Promise<void> {
     minPeriodMs,
     maxPermissions,
   });
-  await send(session, "Settings launched: members = [owner], threshold 1.", created.launch, [user], [
-    created.instance.settings.address,
-    address,
-  ]);
+  // Submit launch and chained mint consecutively before waiting for block
+  // confirmation so the wallet seed/hashes are not exposed across a block gap (L2).
+  console.log("Settings launched: members = [owner], threshold 1.");
+  console.log(
+    `  fee ${formatAda(created.launch.fee)}, collateral ${formatAda(created.launch.collateral)}`,
+  );
+  const launchHash = await signAndSubmit(created.launch, [user]);
+  console.log(`  tx: ${launchHash}`);
 
-  // Limitation L2: when someone registered a delegate's credential first, the
-  // mint is refused. The Settings is kept and the wallet minted again from
-  // another seed, which gives its scripts new hashes.
   let mint = created.mint;
+  let mintHash: string;
   const avoidSeeds = [];
   for (let attempt = 1; ; attempt++) {
     try {
-      await send(session, "Wallet minted, with pull_permissions and owner_deposit.", mint, [user], [
-        mint.instance.wallet.address,
-        address,
-      ]);
+      console.log("Wallet minted, with pull_permissions and owner_deposit.");
+      console.log(
+        `  fee ${formatAda(mint.fee)}, collateral ${formatAda(mint.collateral)}`,
+      );
+      mintHash = await signAndSubmit(mint, [user]);
+      console.log(`  tx: ${mintHash}`);
       break;
     } catch (err) {
       const refusal = mintRefusedAsRegistered(err, mint);
-      if (refusal === null || attempt === 3) throw refusal ?? err;
-      console.log(`${refusal.message}\nTrying another seed…`);
-      avoidSeeds.push(mint.account.walletSeed);
+      if (attempt === 1 && refusal === null) {
+        // Chained mint may be rejected by nodes without mempool chaining; wait for launch and retry.
+        await waitForTx(session.provider, launchHash, {
+          address: created.instance.settings.address,
+          asset: created.instance.settings.unit,
+        });
+      } else if (refusal === null || attempt >= 3) {
+        throw refusal ?? err;
+      } else {
+        console.log(`${refusal.message}\nTrying another seed…`);
+        avoidSeeds.push(mint.account.walletSeed);
+      }
       mint = await buildMintWallet(session.builder, {
         payer: await payerOf(session.builder, user),
         owner: created.launch.owner,
@@ -394,6 +422,15 @@ async function accountCreate(args: string[]): Promise<void> {
       });
     }
   }
+  await waitForTx(session.provider, launchHash, {
+    address: created.instance.settings.address,
+    asset: created.instance.settings.unit,
+  });
+  await waitForTx(session.provider, mintHash, {
+    address: mint.instance.wallet.address,
+    asset: mint.instance.wallet.unit,
+  });
+  await waitForTx(session.provider, mintHash, address);
   const { instance } = mint;
   saveAccount(mint.account);
   console.log(`Account saved to ${ACCOUNT_FILE}.`);
@@ -440,13 +477,16 @@ async function deposit(args: string[]): Promise<void> {
     payer: await payerOf(session.builder, user),
     deposit: { ...(lovelace > 0n ? { lovelace } : {}), ...tokens },
   });
-  await send(
-    session,
-    `Deposited ${formatTusdm(quantity)} tUSDM and ${formatAda(lovelace)}.`,
-    tx,
-    [user],
-    [instance.wallet.address, await user.getChangeAddress()],
-  );
+    await send(
+      session,
+      `Deposited ${formatTusdm(quantity)} tUSDM and ${formatAda(lovelace)}.`,
+      tx,
+      [user],
+      [
+        { address: instance.wallet.address, asset: instance.wallet.unit },
+        await user.getChangeAddress(),
+      ],
+    );
 }
 
 /** Propose `members`, wait for the delay, and apply them. */
@@ -463,6 +503,7 @@ async function changeMembers(
 
   if (state.pendingMembers === null || !same(state.pendingMembers.members, wanted)) {
     if (state.pendingMembers === null && same(state.members, wanted)) return;
+    console.log(`Proposing members: ${wanted.join(", ")}`);
     const proposed = await buildProposeMembers(session.builder, {
       state,
       payer: await payerOf(session.builder, user),
@@ -470,7 +511,7 @@ async function changeMembers(
       ttlMs: proposeTtlMs(session),
     });
     await send(session, `Proposed members: ${wanted.join(", ")}.`, proposed, [user], [
-      instance.settings.address,
+      { address: instance.settings.address, asset: instance.settings.unit },
       address,
     ]);
     state = await readState(session, instance);
@@ -482,7 +523,10 @@ async function changeMembers(
     state: await readState(session, instance),
     payer: await payerOf(session.builder, user),
   });
-  await send(session, "Members applied.", applied, [user], [instance.settings.address, address]);
+  await send(session, "Members applied.", applied, [user], [
+    { address: instance.settings.address, asset: instance.settings.unit },
+    address,
+  ]);
 }
 
 async function subscribe(args: string[]): Promise<void> {
@@ -523,7 +567,10 @@ async function subscribe(args: string[]): Promise<void> {
       `Permission added: ${amount} tUSDM every ${periodMs} ms, from ${formatTime(added.permission.start)}.`,
       added,
       [user],
-      [instance.wallet.address, await user.getChangeAddress()],
+      [
+        { address: instance.wallet.address, asset: instance.wallet.unit },
+        await user.getChangeAddress(),
+      ],
     );
   }
   // 2 and 3. The proposal that makes the merchant a member, and its apply.
@@ -546,7 +593,7 @@ async function pull(args: string[]): Promise<void> {
     `Charged period ${tx.period}: ${tx.permission.amount} base units to ${tx.permission.payee.slice(0, 24)}…`,
     tx,
     [merchant],
-    [instance.wallet.address, address],
+    [{ address: instance.wallet.address, asset: instance.wallet.unit }, address],
   );
   console.log(`  execution units: ${tx.exUnits.mem} mem, ${tx.exUnits.steps} steps`);
 }
@@ -567,7 +614,7 @@ async function revoke(args: string[]): Promise<void> {
       puller,
     });
     await send(session, "Permission revoked: the merchant can no longer charge.", tx, [user], [
-      instance.wallet.address,
+      { address: instance.wallet.address, asset: instance.wallet.unit },
       await user.getChangeAddress(),
     ]);
   } else {
@@ -578,25 +625,71 @@ async function revoke(args: string[]): Promise<void> {
 }
 
 async function pay(args: string[]): Promise<void> {
-  const [recipient, amount] = args;
+  const [recipient, amount, ada] = args;
   if (recipient === undefined || amount === undefined) {
-    throw new Error("usage: pay <address> <tusdm>");
+    throw new Error("usage: pay <address> <tusdm> [ada]");
   }
   const session = await open();
   const instance = requireAccount(session);
   const user = await walletOf(session, "user");
   const token = await tusdmOf(session);
   const quantity = parseTusdm(amount);
+  const lovelace = ada !== undefined && ada !== "" ? parseAda(ada) : 0n;
+  if (quantity === 0n && lovelace === 0n) {
+    throw new Error("Nothing to pay: specify a positive tUSDM or ADA amount");
+  }
   const tx = await buildOwnerPay(session.builder, {
     state: await readState(session, instance),
     payer: await payerOf(session.builder, user),
     recipient,
-    amount: { [token.unit]: quantity },
+    amount: {
+      ...(quantity > 0n ? { [token.unit]: quantity } : {}),
+      ...(lovelace > 0n ? { lovelace } : {}),
+    },
   });
-  await send(session, `Paid ${formatTusdm(quantity)} tUSDM to ${recipient.slice(0, 24)}…`, tx, [user], [
-    instance.wallet.address,
+  const partsDesc = [
+    quantity > 0n ? `${formatTusdm(quantity)} tUSDM` : "",
+    lovelace > 0n ? formatAda(lovelace) : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  await send(session, `Paid ${partsDesc} to ${recipient.slice(0, 24)}…`, tx, [user], [
+    { address: instance.wallet.address, asset: instance.wallet.unit },
     recipient,
   ]);
+}
+
+async function closeAccount(): Promise<void> {
+  const session = await open();
+  const instance = requireAccount(session);
+  const user = await walletOf(session, "user");
+  const address = await user.getChangeAddress();
+
+  let state = await readState(session, instance);
+  if (
+    state.members.length !== 1 ||
+    state.members[0] !== instance.params.owner ||
+    state.pendingMembers !== null
+  ) {
+    await changeMembers(session, instance, user, () => [instance.params.owner]);
+    state = await readState(session, instance);
+  }
+
+  const closeWallet = await buildCloseWallet(session.builder, {
+    state,
+    payer: await payerOf(session.builder, user),
+  });
+  await send(session, "Smart Wallet closed (funds and stake deposits returned).", closeWallet, [user], [
+    address,
+  ]);
+
+  const closeSettings = await buildCloseSettings(session.builder, {
+    instance,
+    settingsUtxo: state.settingsUtxo,
+    payer: await payerOf(session.builder, user),
+    walletStillExists: false,
+  });
+  await send(session, "Settings closed (min-ADA returned).", closeSettings, [user], [address]);
 }
 
 // ------------------------------------------------------- the test wallets
@@ -604,14 +697,30 @@ async function pay(args: string[]): Promise<void> {
 /** The secrets file of the CLI, from the directory the recipes run in. */
 const SECRETS_FILE = ".env";
 
+function configuredNetwork(): { network: Network; networkId: 0 | 1 } {
+  const env = loadEnv();
+  if (env.ok) return { network: env.env.network, networkId: env.env.networkId };
+  const raw = (process.env.CARDANO_NETWORK ?? "preview") as Network;
+  if (!Object.hasOwn(NETWORK_IDS, raw)) {
+    throw new Error(`Invalid CARDANO_NETWORK "${raw}" (use preview or preprod)`);
+  }
+  if (raw === "mainnet" && process.env.ONESIGN_ALLOW_MAINNET !== "1") {
+    throw new Error(
+      "CARDANO_NETWORK=mainnet is disabled in the development CLI (set ONESIGN_ALLOW_MAINNET=1 to override)",
+    );
+  }
+  return { network: raw, networkId: NETWORK_IDS[raw] };
+}
+
 /**
  * Make the test wallets and show where to fund them. A role without a
  * mnemonic in the secrets file gets a new one; the addresses are printed, the
  * mnemonics never are.
  */
 async function wallets(): Promise<void> {
+  const { network, networkId } = configuredNetwork();
   const generated = ensureMnemonics(SECRETS_FILE);
-  const all = await testWallets(SECRETS_FILE);
+  const all = await testWallets(SECRETS_FILE, networkId);
   console.log(
     generated.length === 0
       ? `Every role already has a mnemonic in off-chain/${SECRETS_FILE}: nothing was written.`
@@ -619,27 +728,27 @@ async function wallets(): Promise<void> {
           `${generated.join(", ")}.`,
   );
   console.log("");
-  console.log("Addresses on preprod:");
+  console.log(`Addresses on ${network}:`);
   for (const wallet of all) {
     console.log(`  ${wallet.role.padEnd(10)} ${wallet.variable.padEnd(20)} ${wallet.address}`);
   }
   console.log("");
-  console.log("These are throwaway wallets, for the devnet and preprod only. Fund each");
-  console.log("address with test ADA from the preprod faucet, then:  just balances");
+  console.log(`These are throwaway wallets, for the devnet and testnets only. Fund each`);
+  console.log(`address with test ADA from the ${network} faucet, then:  just balances`);
 }
 
-/** What each test wallet holds on preprod, read through Demeter. */
+/** What each test wallet holds on the configured network, read through Demeter. */
 async function balances(): Promise<void> {
   // The key comes from the secrets file; the shared ../.env has no secrets.
-  loadEnv();
+  const { network, networkId } = configuredNetwork();
   const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
   if (apiKey === "") {
     throw new Error(
-      `DEMETER_API_KEY is not set. Put a Demeter key for preprod in off-chain/${SECRETS_FILE} ` +
+      `DEMETER_API_KEY is not set. Put a Demeter key for ${network} in off-chain/${SECRETS_FILE} ` +
         "(see .env.example; https://demeter.run) and run this again.",
     );
   }
-  const all = await testWallets(SECRETS_FILE);
+  const all = await testWallets(SECRETS_FILE, networkId);
   const missing = ROLES.filter((role) => !all.some((wallet) => wallet.role === role));
   if (missing.length > 0) {
     throw new Error(
@@ -647,7 +756,7 @@ async function balances(): Promise<void> {
         "Make the test wallets first:  just wallets",
     );
   }
-  const provider = new BlockfrostProvider(demeterUrl("preprod", apiKey));
+  const provider = new BlockfrostProvider(demeterUrl(network, apiKey));
   // The provider reads an address it cannot reach as an empty one, so the
   // connection is tried first: a wrong key must not show up as four zeros.
   let tip: { height?: number; time?: number };
@@ -655,14 +764,14 @@ async function balances(): Promise<void> {
     tip = await provider.get("blocks/latest");
   } catch (cause) {
     throw new Error(
-      "Preprod could not be read through Demeter with this DEMETER_API_KEY. " +
-        "Check that it is a key for preprod, and the connection.",
+      `${network} could not be read through Demeter with this DEMETER_API_KEY. ` +
+        `Check that it is a key for ${network}, and the connection.`,
       { cause },
     );
   }
   const held = await balancesOf(provider, all);
   console.log(
-    `Balances on preprod, at block ${tip.height} (${formatTime(Number(tip.time) * 1000)}):`,
+    `Balances on ${network}, at block ${tip.height} (${formatTime(Number(tip.time) * 1000)}):`,
   );
   for (const wallet of held) {
     console.log(
@@ -830,6 +939,8 @@ async function main(): Promise<void> {
       return revoke(args);
     case "pay":
       return pay(args);
+    case "close-account":
+      return closeAccount();
     case "wallets":
       return wallets();
     case "balances":
@@ -843,8 +954,8 @@ async function main(): Promise<void> {
     default:
       throw new Error(
         `Unknown command "${command}". Use: status | account-create | mint-tusdm | ` +
-          "deposit | subscribe | pull | revoke | pay | wallets | balances | send-ada | " +
-          "record-deployment | verify-deployment",
+          "deposit | subscribe | pull | revoke | pay | close-account | wallets | balances | " +
+          "send-ada | record-deployment | verify-deployment",
       );
   }
 }

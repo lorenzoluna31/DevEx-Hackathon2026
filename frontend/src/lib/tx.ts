@@ -1,9 +1,20 @@
 import type { Utxo } from "@meshsdk/core";
 
+import { OneSignError } from "@off-chain/errors.js";
 import { type AccountState, chainTime, fetchAccountState } from "@off-chain/state.js";
 import type { PullWindowOptions } from "@off-chain/time.js";
-import type { Payer, UnsignedTx } from "@off-chain/tx/common.js";
-import { CONFIRMATION_TIMEOUT_MS, waitForTx, waitUntil } from "@off-chain/wait.js";
+import {
+  DEFAULT_MAX_COLLATERAL_LOVELACE,
+  DEFAULT_MAX_FEE_LOVELACE,
+  type Payer,
+  type UnsignedTx,
+} from "@off-chain/tx/common.js";
+import {
+  CONFIRMATION_TIMEOUT_MS,
+  type WaitAddress,
+  waitForTx,
+  waitUntil,
+} from "@off-chain/wait.js";
 
 import type { AccountRecord } from "@/types";
 
@@ -87,8 +98,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 export type ConfirmOptions = {
-  /** Addresses that must list the transaction's outputs before it counts. */
-  seenAt?: readonly string[];
+  /** Addresses (optionally filtered by asset unit) that must list the transaction's outputs before it counts. */
+  seenAt?: readonly WaitAddress[];
   /** The end of the transaction's validity, POSIX ms, when it has one. */
   expiresAt?: number;
   timeoutMs?: number;
@@ -162,10 +173,10 @@ export function expiryOf(tx: UnsignedTx): number | undefined {
 /** One transaction of a session, as it is sent. */
 export type SendOptions = {
   /**
-   * Addresses to wait for, besides being in a block. Only the ones the
-   * transaction pays are waited for.
+   * Addresses (optionally filtered by asset unit) to wait for, besides being
+   * in a block. Only the ones the transaction pays are waited for.
    */
-  seenAt?: readonly string[];
+  seenAt?: readonly WaitAddress[];
 };
 
 /**
@@ -176,6 +187,8 @@ export type TxSession = {
   chain: Chain;
   /** The payment key hash of the wallet's change address. */
   keyHash: string;
+  /** All unique payment key hashes of the connected wallet (change, used, unused). */
+  keyHashes: readonly string[];
   /** The wallet's change address, bech32. */
   address: string;
   /**
@@ -242,7 +255,15 @@ export async function openTxSession(options: TxSessionOptions): Promise<TxSessio
   const addresses = await payingAddresses(wallet);
   const [address] = addresses;
   if (address === undefined) throw new Error("The wallet gave no address");
-  const keyHash = paymentKeyHashOf(address);
+  const unused = await wallet.api.getUnusedAddresses().catch(() => [] as string[]);
+  const keyHashes = [
+    ...new Set(
+      [...addresses, ...unused]
+        .map(paymentKeyHashOf)
+        .filter((hash): hash is string => hash !== null),
+    ),
+  ];
+  const keyHash = paymentKeyHashOf(address) ?? keyHashes[0] ?? null;
   if (keyHash === null) throw new Error("The wallet's address has no payment key to sign with");
 
   const stopIfAborted = () => {
@@ -252,6 +273,7 @@ export async function openTxSession(options: TxSessionOptions): Promise<TxSessio
   const session: TxSession = {
     chain,
     keyHash,
+    keyHashes,
     address,
     signal,
     progress: onProgress,
@@ -283,6 +305,21 @@ export async function openTxSession(options: TxSessionOptions): Promise<TxSessio
     async sign(tx) {
       stopIfAborted();
       if (stillConnected?.() === false) throw new TxAbortedError();
+      if (
+        tx.fee > DEFAULT_MAX_FEE_LOVELACE ||
+        tx.collateral > DEFAULT_MAX_COLLATERAL_LOVELACE
+      ) {
+        throw new OneSignError(
+          "EXCESSIVE_FEE",
+          `Transaction fee (${tx.fee} lovelace) or collateral (${tx.collateral} lovelace) exceeds safety limit`,
+          {
+            fee: tx.fee,
+            maxFee: DEFAULT_MAX_FEE_LOVELACE,
+            collateral: tx.collateral,
+            maxCollateral: DEFAULT_MAX_COLLATERAL_LOVELACE,
+          },
+        );
+      }
       onProgress({ phase: "signing", txHash: tx.txHash });
       // A CIP-30 api is asked with `signTx(cbor, true)`: a partial signature,
       // of which the witnesses are kept. `partial: false` is about the
@@ -301,7 +338,9 @@ export async function openTxSession(options: TxSessionOptions): Promise<TxSessio
       onProgress({ phase: "confirming", txHash: tx.txHash });
       const paid = new Set(tx.built.outputs.map((output) => output.address));
       await confirmTx(chain.reader, tx.txHash, {
-        seenAt: seenAt.filter((each) => paid.has(each)),
+        seenAt: seenAt.filter((each) =>
+          paid.has(typeof each === "string" ? each : each.address),
+        ),
         expiresAt: expiryOf(tx),
         signal,
       });

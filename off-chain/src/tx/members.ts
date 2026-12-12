@@ -6,7 +6,7 @@ import {
   walletConfigToData,
 } from "@contracts-library/meshjs";
 
-import { toCbor } from "../codec.js";
+import { isHash28Hex, toCbor } from "../codec.js";
 import { OneSignError } from "../errors.js";
 import type { AccountState } from "../state.js";
 import { slotStart } from "../time.js";
@@ -81,6 +81,25 @@ export async function buildProposeMembers(
   const { state } = input;
   const { instance } = state;
   const owner = instance.params.owner;
+  const allowed = new Set<string>([
+    owner,
+    ...state.members,
+    ...state.permissions.map((p) => p.puller),
+  ]);
+  for (const member of input.members) {
+    if (!isHash28Hex(member)) {
+      throw new OneSignError(
+        "INVALID_ARGUMENT",
+        "Each member must be a 28-byte hash in lower-case hex",
+      );
+    }
+    if (!allowed.has(member)) {
+      throw new OneSignError(
+        "INVALID_ARGUMENT",
+        `Member ${member} is not the owner, a current member, or a permitted puller`,
+      );
+    }
+  }
   if (!input.members.includes(owner)) {
     throw new OneSignError(
       "INVALID_ARGUMENT",

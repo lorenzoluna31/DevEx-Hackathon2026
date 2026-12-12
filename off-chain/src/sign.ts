@@ -88,6 +88,7 @@ export async function restoreTx(
     cbor: built.tx,
     txHash: built.txHash,
     fee: built.fee,
+    collateral: built.collateral?.total ?? 0n,
     size: built.tx.length / 2,
     exUnits: built.exUnits,
     requiredSigners: [...built.signers.keyHashes],

@@ -59,7 +59,7 @@ verify-deployment: build-on-chain
     @just -f off-chain/Justfile verify-deployment
 
 # --- Aggregate tasks ---
-build: build-on-chain build-off-chain build-frontend
+build: build-on-chain build-off-chain build-frontend verify-deployment
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
 
 # Build the blueprint first (the other components read blueprint/plutus.json),

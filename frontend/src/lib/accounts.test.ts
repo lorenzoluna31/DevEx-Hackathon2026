@@ -5,6 +5,8 @@ import { hasBundledBlueprint } from "@off-chain/blueprint.js";
 import { SAMPLE_INSTANCE, WALLET_ADDRESS } from "@/dev/fixtures";
 import type { AccountRecord, PendingAccount } from "@/types";
 
+import { instanceOf } from "./onesign";
+
 import {
   createAccountsStore,
   CREATING_KEY,
@@ -24,12 +26,23 @@ const memory = (initial: Record<string, string> = {}) => {
   };
 };
 
+const recordAddress = hasBundledBlueprint()
+  ? instanceOf(SAMPLE_INSTANCE.params).wallet.address
+  : WALLET_ADDRESS;
 const record: AccountRecord = {
-  address: WALLET_ADDRESS,
+  address: recordAddress,
   params: SAMPLE_INSTANCE.params,
   tusdm: null,
 };
-const other: AccountRecord = { ...record, address: "addr_test1other" };
+const otherParams = {
+  ...SAMPLE_INSTANCE.params,
+  walletSeed: { ...SAMPLE_INSTANCE.params.walletSeed, outputIndex: 99 },
+};
+const other: AccountRecord = {
+  address: hasBundledBlueprint() ? instanceOf(otherParams).wallet.address : "addr_test1other",
+  params: otherParams,
+  tusdm: null,
+};
 
 describe("the accounts store", () => {
   it("starts empty", () => {
@@ -43,7 +56,7 @@ describe("the accounts store", () => {
     const store = createAccountsStore(memory());
     store.save(record, "wallet");
     expect(store.get().accounts).toEqual([record]);
-    expect(store.get().selected).toEqual({ wallet: WALLET_ADDRESS, merchant: null });
+    expect(store.get().selected).toEqual({ wallet: recordAddress, merchant: null });
   });
 
   it("keeps one entry per account, however often it is saved", () => {
@@ -51,7 +64,7 @@ describe("the accounts store", () => {
     store.save(record, "wallet");
     store.save({ ...record }, "merchant");
     expect(store.get().accounts).toHaveLength(1);
-    expect(store.get().selected).toEqual({ wallet: WALLET_ADDRESS, merchant: WALLET_ADDRESS });
+    expect(store.get().selected).toEqual({ wallet: recordAddress, merchant: recordAddress });
   });
 
   it("survives a reload", () => {
@@ -59,14 +72,14 @@ describe("the accounts store", () => {
     createAccountsStore(storage).save(record, "wallet");
     const reloaded = createAccountsStore(storage);
     expect(reloaded.get().accounts).toEqual([record]);
-    expect(reloaded.get().selected.wallet).toBe(WALLET_ADDRESS);
+    expect(reloaded.get().selected.wallet).toBe(recordAddress);
   });
 
   it("forgets an account, and no view goes on showing it", () => {
     const store = createAccountsStore(memory());
     store.save(record, "wallet");
     store.save(other, "merchant");
-    store.remove(WALLET_ADDRESS);
+    store.remove(recordAddress);
     expect(store.get().accounts).toEqual([other]);
     expect(store.get().selected).toEqual({ wallet: null, merchant: other.address });
   });
@@ -76,8 +89,8 @@ describe("the accounts store", () => {
     store.save(record);
     store.select("merchant", "addr_test1unknown");
     expect(store.get().selected.merchant).toBeNull();
-    store.select("merchant", WALLET_ADDRESS);
-    expect(store.get().selected.merchant).toBe(WALLET_ADDRESS);
+    store.select("merchant", recordAddress);
+    expect(store.get().selected.merchant).toBe(recordAddress);
     store.select("merchant", null);
     expect(store.get().selected.merchant).toBeNull();
   });
@@ -91,7 +104,7 @@ describe("the accounts store", () => {
     store.save(record, "wallet");
     store.select("wallet", null);
     leave();
-    store.remove(WALLET_ADDRESS);
+    store.remove(recordAddress);
     expect(calls).toBe(2);
   });
 
@@ -105,7 +118,7 @@ describe("the accounts store", () => {
   it("works without a storage, for as long as the page lasts", () => {
     const store = createAccountsStore(null);
     store.save(record, "wallet");
-    expect(store.get().selected.wallet).toBe(WALLET_ADDRESS);
+    expect(store.get().selected.wallet).toBe(recordAddress);
   });
 });
 
@@ -115,7 +128,7 @@ describe("the account a browser starts with", () => {
     const store = createAccountsStore(storage, record);
     expect(store.get()).toEqual({
       accounts: [record],
-      selected: { wallet: WALLET_ADDRESS, merchant: WALLET_ADDRESS },
+      selected: { wallet: recordAddress, merchant: recordAddress },
     });
     // Nothing is written until something changes.
     expect(storage.data.has(STORAGE_KEY)).toBe(false);
@@ -127,9 +140,9 @@ describe("the account a browser starts with", () => {
     first.select("wallet", null);
     const reloaded = createAccountsStore(storage, record);
     // The person chose to see no account in the wallet view: that stands.
-    expect(reloaded.get().selected).toEqual({ wallet: null, merchant: WALLET_ADDRESS });
+    expect(reloaded.get().selected).toEqual({ wallet: null, merchant: recordAddress });
 
-    first.remove(WALLET_ADDRESS);
+    first.remove(recordAddress);
     expect(createAccountsStore(storage, record).get().accounts).toEqual([]);
   });
 
@@ -138,7 +151,7 @@ describe("the account a browser starts with", () => {
     createAccountsStore(storage, record).save(other, "wallet");
     const reloaded = createAccountsStore(storage, record);
     expect(reloaded.get().accounts).toEqual([record, other]);
-    expect(reloaded.get().selected).toEqual({ wallet: other.address, merchant: WALLET_ADDRESS });
+    expect(reloaded.get().selected).toEqual({ wallet: other.address, merchant: recordAddress });
   });
 });
 

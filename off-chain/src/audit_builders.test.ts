@@ -33,7 +33,9 @@ import {
   decodeAccountState,
   hasBundledBlueprint,
   lovelaceToDeposit,
+  MAX_APPLY_DELAY_MS,
   membersWith,
+  pickSeed,
   membersWithout,
   type NewPermission,
   ONE_TUSDM,
@@ -370,7 +372,7 @@ describe.runIf(hasBundledBlueprint())("audit · a charge finds its permission by
     const scene = await newScene();
     const { builder, owner, merchant, state } = scene;
     const [second, third] = await Promise.all([newActor(), newActor()]);
-    await scene.subscribe(merchant);
+    await scene.subscribe(merchant, { amount: 10n });
     await scene.subscribe(second);
     await scene.subscribe(third);
     const before = state();
@@ -696,10 +698,20 @@ describe.runIf(hasBundledBlueprint())("audit · what the owner signs", () => {
 describe.runIf(hasBundledBlueprint())("audit · the members the owner proposes", () => {
   it("keep the owner, the threshold and the list in force, and build on a pending change", async () => {
     const scene = await newScene();
-    const { builder, owner, merchant, third, instance, state, chain } = scene;
+    const { builder, owner, merchant, third, instance, state, chain, token } = scene;
     const ownerKey = instance.params.owner;
     const first = paymentKeyHash(merchant.address);
     const second = paymentKeyHash(third.address);
+    const addPerm = async (puller: string, payee: string) => {
+      const tx = await buildAddPermission(builder, {
+        state: state(),
+        payer: payerOf(owner),
+        permission: { puller, payee, asset: token, amount: 10n, periodMs: PERIOD_MS },
+      });
+      scene.landWallet(tx, owner);
+    };
+    await addPerm(first, merchant.address);
+    await addPerm(second, third.address);
     const propose = (members: string[], ttlMs = 30_000) =>
       buildProposeMembers(builder, { state: state(), payer: payerOf(owner), members, ttlMs });
 
@@ -890,5 +902,211 @@ describe.runIf(hasBundledBlueprint())("audit · the two transactions that create
         maxPermissions: 3,
       }),
     ).rejects.toMatchObject(invalid);
+  });
+});
+
+describe.runIf(hasBundledBlueprint())("audit · Phase 2 builder hardening (OS-09..OS-16)", () => {
+  it("refuses unsafe end, invalid asset/payee/member formats, and excessive applyDelayMs (OS-09, OS-10, OS-16)", async () => {
+    const scene = await newScene();
+    const { builder, owner, merchant, state } = scene;
+    const token = tusdm(paymentKeyHash(owner.address));
+
+    await expect(
+      buildAddPermission(builder, {
+        state: state(),
+        payer: payerOf(owner),
+        permission: {
+          puller: paymentKeyHash(merchant.address),
+          payee: merchant.address,
+          asset: token,
+          amount: 10n,
+          periodMs: PERIOD_MS,
+          end: 2 ** 60,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_PERMISSION" });
+
+    await expect(
+      buildAddPermission(builder, {
+        state: state(),
+        payer: payerOf(owner),
+        permission: {
+          puller: paymentKeyHash(merchant.address),
+          payee: merchant.address,
+          asset: token,
+          amount: 10n,
+          periodMs: PERIOD_MS,
+          end: T0 + 0.5,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_PERMISSION" });
+
+    await expect(
+      buildAddPermission(builder, {
+        state: state(),
+        payer: payerOf(owner),
+        permission: {
+          puller: paymentKeyHash(merchant.address),
+          payee: scene.instance.pullPermissions.rewardAddress,
+          asset: token,
+          amount: 10n,
+          periodMs: PERIOD_MS,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_PERMISSION" });
+
+    await expect(
+      buildAddPermission(builder, {
+        state: state(),
+        payer: payerOf(owner),
+        permission: {
+          puller: paymentKeyHash(merchant.address),
+          payee: merchant.address,
+          asset: { policyId: "not-a-policy", assetName: "" },
+          amount: 10n,
+          periodMs: PERIOD_MS,
+        },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_PERMISSION" });
+
+    await expect(
+      buildCreateAccount(builder, {
+        payer: payerOf(owner),
+        applyDelayMs: -1,
+        minPeriodMs: PERIOD_MS,
+        maxPermissions: 3,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+
+    await expect(
+      buildCreateAccount(builder, {
+        payer: payerOf(owner),
+        applyDelayMs: MAX_APPLY_DELAY_MS + 1,
+        minPeriodMs: PERIOD_MS,
+        maxPermissions: 3,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  });
+
+  it("refuses injected unknown keys in buildProposeMembers (OS-11)", async () => {
+    const scene = await newScene();
+    const { builder, owner, merchant, state } = scene;
+    const intruder = "ee".repeat(28);
+    const poisoned: AccountState = {
+      ...state(),
+      pendingMembers: {
+        members: [scene.instance.params.owner, intruder],
+        threshold: 1,
+        applyAfter: T0,
+      },
+    };
+    await expect(
+      buildProposeMembers(builder, {
+        state: poisoned,
+        payer: payerOf(owner),
+        members: membersWith(poisoned, paymentKeyHash(merchant.address)),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+  });
+
+  it("refuses excessive fee or collateral from manipulated protocol parameters (OS-12)", async () => {
+    const scene = await newScene();
+    const { owner, merchant, state } = scene;
+    await scene.subscribe(merchant, { amount: 10n });
+
+    const highFeeBuilder = new TxBuilder({
+      network: "preprod",
+      params: { ...DEFAULT_PROTOCOL_PARAMETERS, minFeeB: DEFAULT_PROTOCOL_PARAMETERS.minFeeB * 1000 },
+      costModels: [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST],
+    });
+    await expect(
+      buildPull(highFeeBuilder, { state: state(), payer: payerOf(merchant) }),
+    ).rejects.toMatchObject({ code: "EXCESSIVE_FEE" });
+
+    const highCollateralBuilder = new TxBuilder({
+      network: "preprod",
+      params: { ...DEFAULT_PROTOCOL_PARAMETERS, collateralPercent: 50_000 },
+      costModels: [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST],
+    });
+    await expect(
+      buildPull(highCollateralBuilder, { state: state(), payer: payerOf(merchant) }),
+    ).rejects.toMatchObject({ code: "EXCESSIVE_FEE" });
+
+    // Owner still works in normal scene
+    expect(owner.address).toContain("addr_test1");
+  });
+
+  it("covers period 24 and 256+ min-ADA when funded to buildAddPermission's missing amount (OS-13)", async () => {
+    const scene = await newScene();
+    const { builder, owner, merchant, team, third, state, chain, token } = scene;
+    const minted = await buildMintTusdm(builder, {
+      payer: payerOf(team),
+      recipients: [{ address: owner.address, quantity: 1000n }],
+    });
+    settle(minted, team, owner);
+    const dep = await buildDeposit(builder, {
+      state: state(),
+      payer: payerOf(owner),
+      deposit: { [token.unit]: 1000n },
+    });
+    scene.landWallet(dep, owner);
+
+    const drain = state().lovelace - 1_600_000n;
+    if (drain > 0n) {
+      const drained = await buildOwnerPay(builder, {
+        state: state(),
+        payer: payerOf(owner),
+        recipient: third.address,
+        amount: { lovelace: drain },
+      });
+      scene.landWallet(drained, owner, third);
+    }
+
+    let missing = 0n;
+    try {
+      await buildAddPermission(builder, {
+        state: state(),
+        payer: payerOf(owner),
+        permission: {
+          puller: paymentKeyHash(merchant.address),
+          payee: merchant.address,
+          asset: token,
+          amount: 10n,
+          periodMs: PERIOD_MS,
+        },
+      });
+    } catch (err) {
+      missing = (err as { details: { missing: bigint } }).details.missing;
+    }
+    expect(missing).toBeGreaterThan(0n);
+
+    const topup = await buildDeposit(builder, {
+      state: state(),
+      payer: payerOf(owner),
+      deposit: { lovelace: missing },
+    });
+    scene.landWallet(topup, owner);
+
+    await scene.subscribe(merchant, { amount: 10n });
+    for (const p of [1, 23, 24, 256]) {
+      chain.now = periodStart(state().permissions[0]!, p);
+      const pull = await buildPull(builder, { state: state(), payer: payerOf(merchant) });
+      scene.landWallet(pull, merchant, third);
+      expect(pull.period).toBe(p);
+    }
+  });
+
+  it("pickSeed selects randomly across eligible ADA-only UTxOs rather than deterministically picking the largest (OS-14)", () => {
+    const utxos = [0, 1, 2, 3, 4].map((i) => ({
+      txHash: `${i}0`.repeat(32),
+      outputIndex: i,
+      address: "addr_test1vz09v9y229326y0p3333333333333333333333333333333333333333333333333333333333333333333333333333s5k7k8",
+      value: { lovelace: BigInt(10_000_000 + i * 1_000_000) },
+    }));
+    const picked = new Set<number>();
+    for (let k = 0; k < 40; k++) {
+      picked.add(pickSeed(utxos).outputIndex);
+    }
+    expect(picked.size).toBeGreaterThan(1);
   });
 });

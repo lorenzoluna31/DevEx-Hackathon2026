@@ -206,7 +206,7 @@ export async function fetchHistory(
   let listed: RawAddressTx[];
   try {
     listed = await reader.get(
-      `addresses/${wallet.address}/transactions?order=desc&count=${limit}`,
+      `assets/${wallet.unit}/transactions?order=desc&count=${limit}`,
     );
   } catch (failure) {
     // An address the chain has never seen has no history.

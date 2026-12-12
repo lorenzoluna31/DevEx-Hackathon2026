@@ -135,7 +135,7 @@ export const en: Messages = {
         "The parameters of an account are missing: owner, settingsSeed, walletSeed, applyDelayMs, minPeriodMs and maxPermissions.",
       wrongNetwork: "That record is for another network. This app reads preprod.",
       addressMismatch:
-        "The record's address is not the one its parameters give with this build's validators. The record was made from other validators.",
+        "The record's address or script hashes do not match what its parameters and this build's validators derive.",
       invalidParameters: "The account's parameters are not valid.",
       blueprintMissing:
         "This build has no validators, so the account cannot be derived. Run just build and reload.",
@@ -173,6 +173,15 @@ export const en: Messages = {
     copyAddress: "Copy the Smart Wallet address",
     openAddress: "See the Smart Wallet on the explorer",
     forget: "Use another account",
+    close: {
+      button: "Close account",
+      title: "Close your OneSign account",
+      body: "Closes the Smart Wallet and Settings, returning all remaining funds and the 4 ADA of stake deposits to your wallet. Takes two signatures.",
+      needSoleMember: "Before closing the account, revoke all permissions and remove all other merchants from members (with no pending change).",
+      submit: "Close account",
+      running: "Closing the account",
+      done: "Account closed: funds returned to your wallet",
+    },
     notFoundTitle: "That account is not on preprod",
     notFoundBody:
       "The chain was read and no Smart Wallet has these parameters. The account may belong to another network, or it was closed.",
@@ -198,6 +207,7 @@ export const en: Messages = {
     help: "Only you can deposit: owner_deposit requires your signature.",
     submit: "Deposit",
     inWallet: (amount: string) => `Your wallet holds ${amount} tUSDM.`,
+    preview: (amount: string) => `You will deposit: ${amount}`,
     tooMuch: "That is more than your wallet holds.",
     running: (amount: string) => `Depositing ${amount}`,
     done: "Deposit confirmed",
@@ -207,6 +217,9 @@ export const en: Messages = {
     title: "Pay someone",
     recipient: "Recipient address",
     amount: "Amount in tUSDM",
+    ada: "ADA (optional)",
+    adaAvailable: (amount: string) => `Your account holds ${amount}.`,
+    preview: (amount: string) => `You will pay: ${amount}`,
     help: "It leaves your account with your signature. The permissions do not change.",
     submit: "Pay",
     available: (amount: string) => `Your account holds ${amount} tUSDM.`,
@@ -230,8 +243,9 @@ export const en: Messages = {
       opensIn: (countdown: string) => `In ${countdown}`,
       startsIn: (countdown: string) => `Starts in ${countdown}`,
       ended: "The permission has ended",
-      notMember: "Cannot charge yet",
-      notMemberHint: "The change of members has to be applied",
+      notMember: "Cannot charge on its own yet",
+      notMemberHint:
+        "The member change still needs to be applied (or another existing member must co-sign). If you abandoned the subscription, revoke this permission.",
     },
     lastNever: "Not charged yet",
     revoke: "Revoke",
@@ -257,6 +271,12 @@ export const en: Messages = {
       title: (name: string) => `${name} is still a member of the account`,
       body: "It holds no permission any more, so it cannot charge. The change of members that takes it out is still to be proposed.",
       action: "Take it out of the members",
+    },
+    membersPreview: {
+      current: "Current members",
+      proposed: "Members to be proposed",
+      owner: "You (owner)",
+      unknown: "Unknown key (no permission)",
     },
   },
 
@@ -295,6 +315,7 @@ export const en: Messages = {
     subscribe: "Subscribe",
     subscribed: "Active",
     inProgress: "In progress",
+    otherTerms: "This merchant already holds another permission with different terms. Revoke it first to subscribe to this plan.",
     needAccount: "You need a OneSign account to subscribe.",
   },
 
@@ -313,7 +334,7 @@ export const en: Messages = {
       },
       wait: (delay: string) => ({
         title: `Wait ${delay}`,
-        body: "It is your account's safety delay. Until it passes, the merchant cannot charge.",
+        body: "It is your account's safety delay. Until it passes, the merchant cannot charge on its own.",
       }),
       apply: {
         title: "Apply the change",
@@ -417,6 +438,8 @@ export const en: Messages = {
         "You are not a member of this account yet: the customer has to apply the change of members.",
       insufficient: (held: string) =>
         `The account cannot cover this charge: it holds ${held}.`,
+      insufficientAda: (missing: string) =>
+        `The account needs ${missing} more for the next datum's min-ADA. The owner must deposit a little more ADA.`,
       sample: "Sample data: this button sends nothing.",
     },
     charges: {
@@ -652,6 +675,8 @@ export const en: Messages = {
       countdown === null
         ? "The change cannot be applied yet."
         : `The change cannot be applied yet. ${countdown} to go.`,
+    EXCESSIVE_FEE:
+      "The fee or collateral computed from the provider's parameters exceeds the safety cap. The transaction was not sent to sign.",
     INVALID_ARGUMENT: "Some of the data is not valid.",
     providerUnreachable: "The preprod provider cannot be reached. Check your connection and the key in frontend/.env, then try again.",
     providerRejectedKey:

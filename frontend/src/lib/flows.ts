@@ -1,4 +1,6 @@
-import type { AccountView } from "@/types";
+import { unitOf } from "@off-chain/codec.js";
+
+import type { AccountView, PermissionView } from "@/types";
 
 // What takes several transactions, and where each one stands.
 //
@@ -132,6 +134,24 @@ export function leftoverMembers(account: Standing & Pick<AccountView, "owner">):
 /** The order of the steps of each flow, as a stepper lists them. */
 export const SUBSCRIBE_STEPS = ["addPermission", "propose", "wait", "apply"] as const;
 export const REVOKE_STEPS = ["revoke", "propose", "wait", "apply"] as const;
+
+/**
+ * Whether an on-chain permission matches a plan's exact terms (puller, payee,
+ * asset unit, amount, and period length). Prevents a custom permission for the
+ * same merchant with different terms from posing as an active plan.
+ */
+export function permissionMatchesPlan(
+  permission: Pick<PermissionView, "puller" | "payee" | "asset" | "amount" | "periodMs">,
+  plan: { merchantKeyHash: string; payee: string; amount: bigint; periodMs: number; assetUnit: string },
+): boolean {
+  return (
+    permission.puller === plan.merchantKeyHash &&
+    permission.payee === plan.payee &&
+    unitOf(permission.asset) === plan.assetUnit &&
+    permission.amount === plan.amount &&
+    permission.periodMs === plan.periodMs
+  );
+}
 
 /** How a step of a flow stands, given the stage the flow is at. */
 export function stepState<S extends string>(

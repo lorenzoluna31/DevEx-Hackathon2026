@@ -50,6 +50,12 @@ import { assetsOf, quantityOf, type Value } from "../value.js";
  */
 export type Payer = PayerSnapshotInput;
 
+/** Default cap on transaction fee (5 ADA) to guard against manipulated provider params. */
+export const DEFAULT_MAX_FEE_LOVELACE = 5_000_000n;
+
+/** Default cap on collateral (10 ADA) to guard against manipulated provider params. */
+export const DEFAULT_MAX_COLLATERAL_LOVELACE = 10_000_000n;
+
 /** A built, balanced transaction that nobody has signed yet. */
 export type UnsignedTx = {
   /** The unsigned transaction, in CBOR hex. */
@@ -58,6 +64,8 @@ export type UnsignedTx = {
   txHash: string;
   /** The fee it pays, in lovelace. */
   fee: bigint;
+  /** Total collateral required, in lovelace (0n when none). */
+  collateral: bigint;
   /** Its size in bytes, without the signatures still to be added. */
   size: number;
   /** Total execution units of its scripts. */
@@ -71,18 +79,37 @@ export type UnsignedTx = {
   built: BuiltTx;
 };
 
+export type BuildLimits = {
+  maxFee?: bigint;
+  maxCollateral?: bigint;
+};
+
 /** Build `parts` into an unsigned transaction paid by `payer`. */
 export async function buildUnsigned(
   builder: TxBuilder,
   parts: readonly PartEntry[],
   payer: Payer,
-  options: Omit<BuildOptions, "payer"> = {},
+  options: Omit<BuildOptions, "payer"> & BuildLimits = {},
 ): Promise<UnsignedTx> {
-  const built = await builder.build(parts, { ...options, payer });
+  const {
+    maxFee = DEFAULT_MAX_FEE_LOVELACE,
+    maxCollateral = DEFAULT_MAX_COLLATERAL_LOVELACE,
+    ...buildOptions
+  } = options;
+  const built = await builder.build(parts, { ...buildOptions, payer });
+  const collateral = built.collateral?.total ?? 0n;
+  if (built.fee > maxFee || collateral > maxCollateral) {
+    throw new OneSignError(
+      "EXCESSIVE_FEE",
+      `Transaction fee (${built.fee} lovelace) or collateral (${collateral} lovelace) exceeds safety limit`,
+      { fee: built.fee, maxFee, collateral, maxCollateral },
+    );
+  }
   return {
     cbor: built.tx,
     txHash: built.txHash,
     fee: built.fee,
+    collateral,
     size: built.tx.length / 2,
     exUnits: built.exUnits,
     requiredSigners: [...built.signers.keyHashes],

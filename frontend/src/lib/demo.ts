@@ -9,9 +9,10 @@ import { parseAccountRecord } from "./onesign";
 // creates an account of their own.
 //
 // The record is read like any pasted one: its scripts are derived again from
-// its parameters and this build's validators, and a record whose wallet
-// address is another one is refused. A build without the blueprint, or with
-// validators changed since the deployment, has no demo account.
+// its parameters and this build's validators, and a record whose wallet,
+// Settings, or delegate script hashes/addresses differ is refused. A build
+// without the blueprint, or with validators changed since the deployment, has
+// no demo account.
 
 let cached: AccountRecord | null | undefined;
 

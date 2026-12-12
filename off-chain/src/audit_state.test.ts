@@ -10,7 +10,8 @@ import { describe, expect, it } from "vitest";
 import { type AccountInstance, type AccountParams, instantiate } from "./account.js";
 import { hasBundledBlueprint } from "./blueprint.js";
 import { type Permission, permissionToData, toCbor } from "./codec.js";
-import { type AccountState, decodeAccountState } from "./state.js";
+import { type AccountState, chainTime, decodeAccountState, fetchAccountSnapshot } from "./state.js";
+import { waitForTx } from "./wait.js";
 import { MERCHANT_B, OWNER, PLAN_B, PLAN_C } from "./testing/fixtures.js";
 import type { SlotClock } from "./time.js";
 
@@ -289,5 +290,119 @@ describe.runIf(hasBundledBlueprint())("audit · an account read from data somebo
     expect(state.permissions[0]!.pullerIsMember).toBe(false);
     expect(state.pendingMembers?.members).toEqual([OWNER, MERCHANT_B]);
     expect(read(wallet).permissions[0]!.pullerIsMember).toBe(true);
+  });
+
+  it("recovers readable permissions when allowUnreadablePermissions is set (OS-09)", () => {
+    const wallet = walletUtxo([
+      mConStr0(fields(PLAN_B)),
+      mConStr0(fields(PLAN_C, { 6: mConStr0([2n ** 60n]) })),
+    ]);
+    expect(() => read(wallet)).toThrowError(UNEXPECTED);
+    const lenient = decodeAccountState(
+      instance,
+      { walletUtxo: wallet, settingsUtxo: settingsUtxo(settingsOf([OWNER])), now: NOW },
+      clock,
+      undefined,
+      { allowUnreadablePermissions: true },
+    );
+    expect(lenient.permissions).toHaveLength(1);
+    expect(lenient.permissions[0]!.puller).toBe(MERCHANT_B);
+    expect(lenient.unreadablePermissions).toEqual([
+      { index: 1, reason: expect.stringContaining("safe integer") },
+    ]);
+  });
+
+  it("refuses wallet or Settings UTxOs with wrong address or missing NFT (OS-17)", () => {
+    const goodWallet = walletUtxo([mConStr0(fields(PLAN_B))]);
+    const goodSettings = settingsUtxo(settingsOf([OWNER]));
+
+    const wrongAddrWallet: UTxO = {
+      ...goodWallet,
+      output: { ...goodWallet.output, address: other.wallet.address },
+    };
+    expect(() => read(wrongAddrWallet, goodSettings)).toThrowError(UNEXPECTED);
+
+    const noNftWallet: UTxO = {
+      ...goodWallet,
+      output: {
+        ...goodWallet.output,
+        amount: [{ unit: "lovelace", quantity: "12000000" }],
+      },
+    };
+    expect(() => read(noNftWallet, goodSettings)).toThrowError(UNEXPECTED);
+
+    const wrongAddrSettings: UTxO = {
+      ...goodSettings,
+      output: {
+        ...goodSettings.output,
+        address: "addr_test1wzzzway4v6fc5pt2xvkcq0qm8jzna7c3p7wdjcfmf5e4kuq5gqmcq",
+      },
+    };
+    expect(() => read(goodWallet, wrongAddrSettings)).toThrowError(UNEXPECTED);
+
+    const noNftSettings: UTxO = {
+      ...goodSettings,
+      output: {
+        ...goodSettings.output,
+        amount: [{ unit: "lovelace", quantity: "2000000" }],
+      },
+    };
+    expect(() => read(goodWallet, noNftSettings)).toThrowError(UNEXPECTED);
+  });
+});
+
+describe("audit · provider failures and waitForTx (OS-17, OS-21)", () => {
+  it("rejects non-positive chainTime (OS-17)", async () => {
+    for (const time of [0, -100, undefined]) {
+      await expect(chainTime({ get: async () => ({ time }) } as never)).rejects.toThrow();
+    }
+  });
+
+  it("propagates provider 500/429 errors from fetchAccountSnapshot instead of ACCOUNT_NOT_FOUND (OS-17)", async () => {
+    const fetcher = {
+      fetchAddressUTxOs: async () => [],
+      get: async (url: string) => {
+        if (url === "blocks/latest") return { time: 1700000000 };
+        throw Object.assign(new Error("429 Too Many Requests"), { status: 429 });
+      },
+    };
+    const fakeInstance = {
+      wallet: { address: "addr_test1w...", unit: "aa".repeat(28) + "4f" },
+      settings: { address: "addr_test1w...", unit: "bb".repeat(28) + "53" },
+    } as never;
+    await expect(fetchAccountSnapshot(fetcher as never, fakeInstance)).rejects.toThrow(/429/);
+  });
+
+  it("passes asset filter to fetchAddressUTxOs and fails fast on 401/403 (OS-17, OS-21)", async () => {
+    const calls: unknown[][] = [];
+    await waitForTx(
+      {
+        fetchUTxOs: async () => [{ input: { txHash: "aa".repeat(32), outputIndex: 0 }, output: { address: "a", amount: [] } }],
+        fetchAddressUTxOs: async (...args: unknown[]) => {
+          calls.push(args);
+          return [{ input: { txHash: "aa".repeat(32), outputIndex: 0 }, output: { address: "a", amount: [] } }];
+        },
+      } as never,
+      "aa".repeat(32),
+      { address: "addr_test1w...", asset: "unit123" },
+      1000,
+      10,
+    );
+    expect(calls).toEqual([["addr_test1w...", "unit123"]]);
+
+    await expect(
+      waitForTx(
+        {
+          fetchUTxOs: async () => {
+            throw Object.assign(new Error("403 Forbidden"), { status: 403 });
+          },
+          fetchAddressUTxOs: async () => [],
+        },
+        "aa".repeat(32),
+        undefined,
+        5000,
+        10,
+      ),
+    ).rejects.toThrow(/403/);
   });
 });

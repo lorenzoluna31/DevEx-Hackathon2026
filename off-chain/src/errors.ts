@@ -28,6 +28,8 @@ export type OneSignErrorCode =
   | "MEMBERS_UNCHANGED"
   | "NO_PENDING_CHANGE"
   | "TOO_EARLY_TO_APPLY"
+  /** The fee or collateral computed from provider parameters exceeds the safety cap. */
+  | "EXCESSIVE_FEE"
   /** An argument that makes no sense, whatever the chain says. */
   | "INVALID_ARGUMENT";
 

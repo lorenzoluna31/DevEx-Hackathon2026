@@ -7,6 +7,8 @@ import {
   type AccountState,
   buildAddPermission,
   buildApplyMembers,
+  buildCloseSettings,
+  buildCloseWallet,
   buildCreateAccount,
   buildDeposit,
   buildMintTusdm,
@@ -277,5 +279,59 @@ describe.runIf(hasBundledBlueprint())("audit: leaving the account (L1, D4)", () 
     await expect(
       buildUnsigned(builder, withoutSettings, payerOf(owner)),
     ).rejects.toMatchObject(refusedByPullPermissions());
+  });
+
+  it("buildCloseWallet and buildCloseSettings close the account cleanly and enforce ordering (OS-07)", async () => {
+    const s = state();
+    expect(s.members).toEqual([instance.params.owner]);
+    expect(s.pendingMembers).toBeNull();
+
+    // Closing Settings while the wallet still exists (or unconfirmed) is refused.
+    await expect(
+      buildCloseSettings(builder, {
+        instance,
+        settingsUtxo: s.settingsUtxo,
+        payer: payerOf(owner),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(
+      buildCloseSettings(builder, {
+        instance,
+        settingsUtxo: s.settingsUtxo,
+        payer: payerOf(owner),
+        walletStillExists: true,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+
+    // Closing the wallet with another member or pending change is refused.
+    await expect(
+      buildCloseWallet(builder, {
+        state: { ...s, members: [instance.params.owner, paymentKeyHash(merchant.address)] },
+        payer: payerOf(owner),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    await expect(
+      buildCloseWallet(builder, {
+        state: {
+          ...s,
+          pendingMembers: { members: [instance.params.owner], threshold: 1, applyAfter: now },
+        },
+        payer: payerOf(owner),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+
+    // Owner closes wallet, then closes Settings.
+    const closedWallet = await buildCloseWallet(builder, { state: s, payer: payerOf(owner) });
+    expect(closedWallet.requiredSigners).toEqual([instance.params.owner]);
+    expect(closedWallet.size).toBeLessThan(16_384);
+
+    const closedSettings = await buildCloseSettings(builder, {
+      instance,
+      settingsUtxo: s.settingsUtxo,
+      payer: payerOf(owner),
+      walletStillExists: false,
+    });
+    expect(closedSettings.requiredSigners).toEqual([instance.params.owner]);
+    expect(closedSettings.size).toBeLessThan(16_384);
   });
 });

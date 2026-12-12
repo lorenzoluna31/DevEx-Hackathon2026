@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { hasBundledBlueprint } from "@off-chain/blueprint.js";
+
 import { SAMPLE_INSTANCE, WALLET_ADDRESS } from "@/dev/fixtures";
 import type { AccountRecord } from "@/types";
 
 import { createAccountsStore, CREATING_KEY, parsePendingAccount, pendingAccount, STORAGE_KEY } from "./accounts";
+import { instanceOf } from "./onesign";
 
 // Security audit, area C (frontend). What the app reads back from the
 // browser's storage: the checks that hold. Each passes while the check stays.
@@ -18,7 +21,10 @@ const memory = (initial: Record<string, string> = {}) => {
   };
 };
 
-const record: AccountRecord = { address: WALLET_ADDRESS, params: SAMPLE_INSTANCE.params, tusdm: null };
+const validAddress = hasBundledBlueprint()
+  ? instanceOf(SAMPLE_INSTANCE.params).wallet.address
+  : WALLET_ADDRESS;
+const record: AccountRecord = { address: validAddress, params: SAMPLE_INSTANCE.params, tusdm: null };
 
 describe("audit: the saved accounts, read back", () => {
   it("drops a selection that names no saved account", () => {
@@ -33,12 +39,12 @@ describe("audit: the saved accounts, read back", () => {
 
   it("drops entries that are not an address with parameters, and keeps the rest", () => {
     const stored = {
-      accounts: [null, 7, "addr_test1", [], { address: WALLET_ADDRESS }, { params: {} }, record],
-      selected: { wallet: WALLET_ADDRESS },
+      accounts: [null, 7, "addr_test1", [], { address: validAddress }, { params: {} }, record],
+      selected: { wallet: validAddress },
     };
     const store = createAccountsStore(memory({ [STORAGE_KEY]: JSON.stringify(stored) }));
     expect(store.get().accounts).toEqual([record]);
-    expect(store.get().selected).toEqual({ wallet: WALLET_ADDRESS, merchant: null });
+    expect(store.get().selected).toEqual({ wallet: validAddress, merchant: null });
   });
 
   it("does not let a stored `__proto__` reach the objects the app builds", () => {
@@ -69,6 +75,23 @@ describe("audit: the saved accounts, read back", () => {
     const everything = [...storage.data.values()].join("\n");
     expect(everything).not.toMatch(/mnemonic|private|xprv|ed25519e?_sk|apiKey|project_id|dmtr_/i);
   });
+
+  it("drops entries with spoofed tusdm or invalid parameters (OS-19)", () => {
+    const spoofedTusdm = {
+      ...record,
+      tusdm: { policyId: "lovelace", assetName: "" },
+    };
+    const badOwner = {
+      ...record,
+      params: { ...record.params, owner: "short" },
+    };
+    const store = createAccountsStore(
+      memory({
+        [STORAGE_KEY]: JSON.stringify({ accounts: [spoofedTusdm, badOwner] }),
+      }),
+    );
+    expect(store.get().accounts).toEqual([{ ...record, tusdm: null }]);
+  });
 });
 
 describe("audit: an account left halfway, read back", () => {
@@ -89,8 +112,13 @@ describe("audit: an account left halfway, read back", () => {
     }
     for (const wrong of [
       { owner: 7 },
+      { owner: "short" },
+      { launchTxHash: "short" },
+      { applyDelayMs: -1 },
       { applyDelayMs: "60000" },
+      { minPeriodMs: 0 },
       { minPeriodMs: null },
+      { maxPermissions: 0 },
       { maxPermissions: [3] },
       { settingsSeed: { txHash: 1, outputIndex: 1 } },
       { settingsSeed: { txHash: "51".repeat(32), outputIndex: "1" } },

@@ -54,15 +54,22 @@ describe("audit: an amount typed into a form", () => {
     );
   });
 
-  it("is never read as more than the figure spells, whichever mark is the decimal one", () => {
-    // "1,000" and "1.000" are a thousand in one language and one in another:
-    // whatever is read must not exceed the larger reading.
-    for (const text of ["1,000", "1.000", "25,000", "999.999", "1,5", "1.5", "12", "0,1"]) {
+  it("refuses ambiguous thousands-separator shapes and respects the active locale (OS-20)", () => {
+    // "1,000" and "1.000" are ambiguous between thousands and decimals: refused.
+    for (const text of ["1,000", "1.000", "25,000", "999.999"]) {
+      expect(parseAmount(text, 6), text).toBeNull();
+    }
+    // Unambiguous decimals (including leading 0) still parse.
+    for (const text of ["0.001", "0,001", "1,5", "1.5", "12", "0,1"]) {
       const read = parseAmount(text, 6);
       expect(read, text).not.toBeNull();
       const largest = BigInt(text.replace(/[.,]/g, "")) * 1_000_000n;
       expect((read ?? largest + 1n) <= largest, text).toBe(true);
     }
+    expect(parseAmount("12.5", 6, "en-US")).toBe(12_500_000n);
+    expect(parseAmount("12,5", 6, "en-US")).toBeNull();
+    expect(parseAmount("12,5", 6, "es-AR")).toBe(12_500_000n);
+    expect(parseAmount("12.5", 6, "es-AR")).toBeNull();
   });
 });
 

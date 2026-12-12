@@ -21,7 +21,17 @@ import { buildMintTusdm, ONE_TUSDM, type Tusdm, tusdm } from "@off-chain/tx/tusd
 
 import type { AccountRecord } from "@/types";
 
-import { applyPending, charge, createAccount, deposit, pay, type PlanTerms, revoke, subscribe } from "./actions";
+import {
+  applyPending,
+  charge,
+  closeAccount,
+  createAccount,
+  deposit,
+  pay,
+  type PlanTerms,
+  revoke,
+  subscribe,
+} from "./actions";
 import { type Chain, instanceOf } from "./onesign";
 import type { TxSession } from "./tx";
 
@@ -61,6 +71,13 @@ describe.runIf(hasBundledBlueprint())("audit: what the operations refuse by them
 
   function land(tx: UnsignedTx): void {
     settle(tx, owner, merchant, stranger, team);
+    const spent = new Set(tx.built.inputs.map((i) => `${i.txHash}#${i.outputIndex}`));
+    if (walletUtxo && spent.has(`${walletUtxo.input.txHash}#${walletUtxo.input.outputIndex}`)) {
+      walletUtxo = undefined;
+    }
+    if (settingsUtxo && spent.has(`${settingsUtxo.input.txHash}#${settingsUtxo.input.outputIndex}`)) {
+      settingsUtxo = undefined;
+    }
     for (const made of tx.built.outputs) {
       if (made.label === "wallet") walletUtxo = toMeshUtxo(made);
       if (made.label === "settings") settingsUtxo = toMeshUtxo(made);
@@ -72,9 +89,11 @@ describe.runIf(hasBundledBlueprint())("audit: what the operations refuse by them
   /** A session for `actor`, counting what it hands to the node. */
   function sessionOf(actor: Actor, options: { stopAtWait?: boolean } = {}) {
     const sent = { signed: 0, submitted: 0 };
+    const keyHash = paymentKeyHash(actor.address);
     const session: TxSession = {
       chain,
-      keyHash: paymentKeyHash(actor.address),
+      keyHash,
+      keyHashes: [keyHash],
       address: actor.address,
       signal: new AbortController().signal,
       progress: () => {},
@@ -261,6 +280,22 @@ describe.runIf(hasBundledBlueprint())("audit: what the operations refuse by them
     expect(state().pendingMembers).not.toBeNull();
     await applyPending(sessionOf(owner).session, record);
     expect(state().members).toEqual([record.params.owner]);
+  });
+
+  it("supports paying ADA and closing the account via closeAccount (OS-07)", async () => {
+    const { session } = sessionOf(owner);
+    const paidBefore = holding(stranger, "lovelace");
+    await pay(session, record, stranger.address, { tusdm: 0n, lovelace: 2_000_000n });
+    expect(holding(stranger, "lovelace") - paidBefore).toBe(2_000_000n);
+
+    if (state().pendingMembers !== null) {
+      now = state().pendingMembers!.applyAfter + BLOCK_MS;
+      await applyPending(session, record);
+    }
+    expect(state().members).toEqual([record.params.owner]);
+    await closeAccount(session, record);
+    expect(walletUtxo).toBeUndefined();
+    expect(settingsUtxo).toBeUndefined();
   });
 });
 

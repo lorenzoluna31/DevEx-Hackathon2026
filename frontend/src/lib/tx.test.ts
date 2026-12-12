@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CONFIRMATION_TIMEOUT_MS, TxNotConfirmedError } from "@off-chain/wait.js";
 
-import { confirmTx, CONFIRM_POLL_MS, EXPIRY_GRACE_MS, TxAbortedError, TxExpiredError } from "./tx";
+import {
+  confirmTx,
+  CONFIRM_POLL_MS,
+  EXPIRY_GRACE_MS,
+  openTxSession,
+  TxAbortedError,
+  TxExpiredError,
+} from "./tx";
+import { readWallet } from "./wallet";
 
 // The chain as a provider shows it, for a transaction that lands at a given
 // moment (or never): what `confirmTx` polls.
@@ -140,5 +148,43 @@ describe("confirmTx", () => {
     const outcome = await waiting;
     expect(outcome.ok).toBe(false);
     if (!outcome.ok) expect(outcome.error).toBeInstanceOf(TxAbortedError);
+  });
+
+  it("collects keyHashes across change, used, and unused addresses and blocks excessive fees before signing (OS-12, OS-18)", async () => {
+    const changeAddr =
+      "addr_test1qpaun8k5q70m6kj8caem2g5l25pxg3epgkdqkgr65elq0anpl638lfwc45ckjlwtmw8a5ak3m3pmmtv0krr5rlqr3xdsy99sld";
+    const usedAddr =
+      "addr_test1qr7xl00w4u5xl032arvgvkxu0ld70d6kqughzfl6dt5u877lewl52h0jrqvxtgc5mlmv5urulst2r9se8hwq35ufcj8srv9pf5";
+    const fakeApi = {
+      getChangeAddress: async () => changeAddr,
+      getUsedAddresses: async () => [usedAddr],
+      getUnusedAddresses: async () => [],
+      getBalance: async () => [{ unit: "lovelace", quantity: "5000000" }],
+      getNetworkId: async () => 0,
+      walletInstance: {},
+    };
+    const connected = await readWallet({ id: "fake", name: "Fake", api: fakeApi as never });
+    expect(connected.keyHashes).toHaveLength(2);
+
+    const session = await openTxSession({
+      chain: { reader: {} as never, builder: {} as never },
+      wallet: { id: "fake", name: "Fake", api: fakeApi as never },
+      onProgress: () => {},
+      signal: new AbortController().signal,
+    });
+    expect(session.keyHashes).toEqual(connected.keyHashes);
+
+    await expect(
+      session.sign({
+        cbor: "",
+        txHash: TX,
+        fee: 99_000_000n,
+        collateral: 0n,
+        size: 100,
+        exUnits: { mem: 0n, steps: 0n },
+        requiredSigners: [],
+        built: {} as never,
+      }),
+    ).rejects.toMatchObject({ code: "EXCESSIVE_FEE" });
   });
 });

@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { demeterUrl, NETWORK_IDS } from "./network.js";
@@ -15,6 +19,7 @@ const WATCHED = [
   "INDEXER_URL",
   "YACI_ADMIN_URL",
   "DEMETER_API_KEY",
+  "ONESIGN_ALLOW_MAINNET",
   ...Object.values(MNEMONIC_VARIABLES),
 ];
 
@@ -46,7 +51,16 @@ describe("audit · where the CLI connects, and with which keys", () => {
 
   it("takes no network but the three it knows, by their exact names", () => {
     process.env.DEMETER_API_KEY = "a-key";
-    for (const name of ["", "testnet", "Preprod", "MAINNET", "sanchonet", "preprod "]) {
+    for (const name of [
+      "",
+      "testnet",
+      "Preprod",
+      "MAINNET",
+      "sanchonet",
+      "preprod ",
+      "constructor",
+      "toString",
+    ]) {
       process.env.CARDANO_NETWORK = name;
       expect(loadEnv([]), name).toEqual({
         ok: false,
@@ -54,6 +68,23 @@ describe("audit · where the CLI connects, and with which keys", () => {
       });
     }
     expect(Object.keys(NETWORK_IDS)).toEqual(expect.arrayContaining(["preprod", "preview"]));
+  });
+
+  it("refuses mainnet unless ONESIGN_ALLOW_MAINNET=1 is explicitly set", () => {
+    process.env.DEMETER_API_KEY = "a-key";
+    process.env.CARDANO_NETWORK = "mainnet";
+    expect(loadEnv([])).toEqual({
+      ok: false,
+      missing: [expect.stringContaining("ONESIGN_ALLOW_MAINNET=1")],
+    });
+
+    process.env.ONESIGN_ALLOW_MAINNET = "1";
+    const allowed = loadEnv([]);
+    expect(allowed.ok).toBe(true);
+    if (allowed.ok) {
+      expect(allowed.env.network).toBe("mainnet");
+      expect(allowed.env.networkId).toBe(1);
+    }
   });
 
   it("reads through the provider of the network it builds for", () => {
@@ -108,6 +139,38 @@ describe("audit · where the CLI connects, and with which keys", () => {
       expect(message).toContain(MNEMONIC_VARIABLES[role]);
       // The words that are held are no part of what is said.
       expect(message).not.toMatch(/alpha|beta|gamma/);
+    }
+  });
+
+  it("refuses secrets placed in the tracked root .env file while accepting them from off-chain/.env", () => {
+    const dir = mkdtempSync(join(tmpdir(), "onesign-env-"));
+    try {
+      const trackedEnv = join(dir, "root.env");
+      const secretEnv = join(dir, "local.env");
+
+      writeFileSync(trackedEnv, "CARDANO_NETWORK=preprod\nDEMETER_API_KEY=leaked\n");
+      writeFileSync(secretEnv, "DEMETER_API_KEY=ok\n");
+      expect(loadEnv([trackedEnv, secretEnv], { trackedFiles: [trackedEnv] })).toEqual({
+        ok: false,
+        missing: [expect.stringContaining("DEMETER_API_KEY")],
+      });
+
+      writeFileSync(trackedEnv, "CARDANO_NETWORK=preprod\nMNEMONIC_USER=one two three\n");
+      expect(loadEnv([trackedEnv, secretEnv], { trackedFiles: [trackedEnv] })).toEqual({
+        ok: false,
+        missing: [expect.stringContaining("MNEMONIC_USER")],
+      });
+
+      // Empty secret keys in tracked .env are harmless; secrets in the ignored file work.
+      writeFileSync(trackedEnv, "CARDANO_NETWORK=preprod\nDEMETER_API_KEY=\n");
+      writeFileSync(secretEnv, "DEMETER_API_KEY=ok\nMNEMONIC_USER=one two three\n");
+      const ok = loadEnv([trackedEnv, secretEnv], { trackedFiles: [trackedEnv] });
+      expect(ok.ok).toBe(true);
+      if (ok.ok) {
+        expect(ok.env.mnemonics.user).toEqual(["one", "two", "three"]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

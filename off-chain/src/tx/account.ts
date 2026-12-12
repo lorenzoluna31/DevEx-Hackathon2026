@@ -53,27 +53,36 @@ function sameRef(a: OutRef, b: OutRef): boolean {
   return a.txHash === b.txHash && a.outputIndex === b.outputIndex;
 }
 
+function cryptoRandomIndex(length: number): number {
+  const buf = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(buf);
+  return buf[0]! % length;
+}
+
 /**
- * The UTxO a one-shot mint spends to be unique: the payer's largest UTxO that
- * holds ADA alone, or failing that its first one. Spending the largest keeps
- * the transaction to a single input in the usual case.
+ * Pick a UTxO for a one-shot mint randomly from the payer's ADA-only UTxOs
+ * (or all non-excluded UTxOs if none is ADA-only), so the resulting script
+ * hashes are not predictable ahead of submission (L2 mitigation).
  */
-function pickSeed(utxos: readonly Utxo[], exclude: readonly OutRef[] = []): Utxo {
+export function pickSeed(
+  utxos: readonly Utxo[],
+  exclude: readonly OutRef[] = [],
+  random?: () => number,
+): Utxo {
   const candidates = utxos.filter((utxo) => !exclude.some((ref) => sameRef(ref, utxo)));
   const adaOnly = candidates.filter((utxo) => Object.keys(utxo.value).length === 1);
   const pool = adaOnly.length > 0 ? adaOnly : candidates;
-  const seed = pool.reduce<Utxo | undefined>(
-    (best, utxo) =>
-      best === undefined || utxo.value.lovelace > best.value.lovelace ? utxo : best,
-    undefined,
-  );
-  if (seed === undefined) {
+  if (pool.length === 0) {
     throw new OneSignError(
       "NO_SEED_UTXO",
       "The payer has no UTxO to spend as the seed of the one-shot mint",
     );
   }
-  return seed;
+  const index =
+    random !== undefined
+      ? Math.floor(Math.min(Math.max(random(), 0), 0.999999999) * pool.length)
+      : cryptoRandomIndex(pool.length);
+  return pool[index]!;
 }
 
 // ------------------------------------------------------------------ launch
@@ -92,6 +101,8 @@ export type LaunchSettingsInput = {
    * for the largest datum is locked at launch.
    */
   maxPermissions: number;
+  /** Optional RNG in `[0, 1)` for deterministic tests. */
+  random?: () => number;
 };
 
 export type LaunchSettingsTx = UnsignedTx & {
@@ -112,7 +123,7 @@ export async function buildLaunchSettings(
 ): Promise<LaunchSettingsTx> {
   const networkId = networkIdOf(builder);
   const owner = input.owner ?? paymentKeyHash(input.payer.changeAddress);
-  const seed = pickSeed(input.payer.utxos.map(toUtxo));
+  const seed = pickSeed(input.payer.utxos.map(toUtxo), [], input.random);
   const settingsSeed = { txHash: seed.txHash, outputIndex: seed.outputIndex };
   const settings = instantiateSettings(owner, settingsSeed, input.applyDelayMs, networkId);
 
@@ -290,6 +301,8 @@ export type MintWalletInput = {
    * scripts turned out to be registered already (limitation L2).
    */
   avoidSeeds?: readonly OutRef[];
+  /** Optional RNG in `[0, 1)` for deterministic tests. */
+  random?: () => number;
 };
 
 export type MintWalletTx = UnsignedTx & {
@@ -320,7 +333,11 @@ export async function buildMintWallet(
   // Once the launch lands, its inputs are gone and its change is there.
   const available =
     input.after === undefined ? payerUtxos : utxosAfter(payerUtxos, input.after);
-  const seed = pickSeed(available, [input.settingsSeed, ...(input.avoidSeeds ?? [])]);
+  const seed = pickSeed(
+    available,
+    [input.settingsSeed, ...(input.avoidSeeds ?? [])],
+    input.random,
+  );
 
   const account: AccountParams = {
     owner: input.owner,
@@ -380,6 +397,8 @@ export type CreateAccountInput = {
   maxPermissions: number;
   /** See `MintWalletInput.registration`. */
   registration?: DelegateRegistration;
+  /** Optional RNG in `[0, 1)` for deterministic tests. */
+  random?: () => number;
 };
 
 export type CreateAccountTxs = {
@@ -409,6 +428,7 @@ export async function buildCreateAccount(
     owner: input.owner,
     applyDelayMs: input.applyDelayMs,
     maxPermissions: input.maxPermissions,
+    random: input.random,
   });
   const mint = await buildMintWallet(builder, {
     payer: input.payer,
@@ -419,6 +439,7 @@ export async function buildCreateAccount(
     maxPermissions: input.maxPermissions,
     registration: input.registration,
     after: launch.built,
+    random: input.random,
   });
   return { launch, mint, account: mint.account, instance: mint.instance };
 }

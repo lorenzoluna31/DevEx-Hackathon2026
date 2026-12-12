@@ -12,7 +12,7 @@ platform = "github"
 
 [[dependencies]]
 name = "aiken-lang/stdlib"
-version = "v4.0.0"
+version = "dfdf5ffc4fa28896c075f06faf2bf6709a11cc5e" # v4.0.0
 source = "github"
 
 # Beta: pre-release and not audited; behavior may change between v0.x versions.
@@ -20,14 +20,14 @@ source = "github"
 # the off-chain package ships the Settings validator this code reads.
 [[dependencies]]
 name = "input-output-hk/contracts-library-aiken"
-version = "v0.2.0"
+version = "14845802e638f57c1a241a667fcc3fda1ba042fe" # v0.2.0
 source = "github"
 
 # Test-only: property tests (`use aiken/fuzz`). No validator imports it, so it
 # never reaches the compiled scripts. Same version the contracts-library uses.
 [[dependencies]]
 name = "aiken-lang/fuzz"
-version = "v3.0.0"
+version = "96b6ecea3669e5c71dfda40f5669872b1d9af11d" # v3.0.0
 source = "github"
 
 [config]

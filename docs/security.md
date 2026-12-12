@@ -90,7 +90,7 @@ the node answered on the devnet.
 | 10b | B removes C's permission (`Revoke`) without A's signature | The same | The same | `pull_permissions` |
 | 10c | B pays itself all the tUSDM (`OwnerSpend`) without A's signature | The same | The same | `pull_permissions` |
 | 11a | D, not a member and without a permission, charges B's permission | The wallet's M-of-N floor, and `Pull` rule 2 | `11 · refuses a charge by someone who is not a member` | The Smart Wallet, and `pull_permissions` too |
-| 11b | D holds a permission and is not a member yet | The wallet's M-of-N floor alone ([D2](design.md#d2-subscribe-and-revoke-in-one-transaction)) | `11 · refuses a charge by a puller with a permission who is not a member` | The Smart Wallet |
+| 11b | D holds a permission and is not a member yet | The wallet's M-of-N floor alone ([D2](design.md#d2-subscribe-and-revoke-in-one-transaction)) — refused when D signs alone without an existing member's co-signature | `11 · refuses a charge by a puller with a permission who is not a member` | The Smart Wallet |
 | 12a | D, a stranger, deposits 2 ADA | [D1](design.md#d1-deposits-gated-by-the-owners-signature): a deposit needs the owner's signature | `12 · refuses a deposit that the owner did not sign` | `owner_deposit` |
 | 12b | D makes an empty deposit, only to replace the wallet UTxO | The same | The same | `owner_deposit` |
 | 13 | D deregisters `pull_permissions` in a transaction that does not touch the wallet | Invariant 7 and [D4](design.md#d4-deregistration-must-also-be-a-removal-from-the-wallet): only while leaving the wallet | `13 · refuses a deregistration of pull_permissions outside the wallet (D4)` | `pull_permissions` (its `publish` handler) |
@@ -146,8 +146,8 @@ Both are described in full in [design.md, section 10](design.md#10-known-limitat
 
 | | Limitation | What it means | What holds it |
 |---|---|---|---|
-| [L1](design.md#l1-pull_permissions-cannot-veto-an-updatepermissions) | `pull_permissions` does not run when the owner rewrites the wallet's list of scripts (`UpdatePermissions`) | If the script could be taken out of the wallet while merchants were still members, any of them could drain it | The wallet demands a deregistration certificate for a script that leaves, and `pull_permissions` refuses that certificate while anyone but the owner is a member, or outside a transaction that removes it from the wallet (attack 13). It also refuses to be registered in a wallet that lists it as a depositor, the one way out without a certificate. The protection rests on the reference `smart_wallet` validator of ContractsLibrary v0.2.0 |
-| [L2](design.md#l2-a-credential-registered-ahead-of-the-wallet-blocks-its-creation) | Whoever registers a delegate's stake credential before the wallet exists blocks its creation | The mint of that wallet is refused by the ledger. No funds are at risk: the wallet does not exist yet | The off-chain code names the problem and mints again from another seed, which changes every hash. Each attempt costs the stranger a stake deposit. Shown on the devnet in `off-chain/src/limitations.integration.test.ts` |
+| [L1](design.md#l1-pull_permissions-cannot-veto-an-updatepermissions) | `pull_permissions` does not run when the owner rewrites the wallet's list of scripts (`UpdatePermissions`) | If the script could be taken out of the wallet while merchants were still members, any of them could drain it | The wallet demands a deregistration certificate for a script that leaves, and `pull_permissions` refuses that certificate while anyone but the owner is a member, or outside a transaction that removes it from the wallet (attack 13, plus `13b`/`13c` in `attacks.integration.test.ts` and `off-chain/src/audit_exit.test.ts`). It also refuses to be registered in a wallet that lists it as a depositor, the one way out without a certificate. The protection rests on the reference `smart_wallet` validator of ContractsLibrary v0.2.0 |
+| [L2](design.md#l2-a-credential-registered-ahead-of-the-wallet-blocks-its-creation) | Whoever registers a delegate's stake credential before the wallet exists blocks its creation | The mint of that wallet is refused by the ledger. No funds are at risk: the wallet does not exist yet | The off-chain code names the problem, chooses seed UTxOs randomly (`pickSeed`), submits launch and mint consecutively in the CLI, and mints again from another seed (`avoidSeeds`), which changes every hash. Each attempt costs the stranger a stake deposit. Shown on the devnet in `off-chain/src/limitations.integration.test.ts` |
 
 What the battery does not cover:
 
@@ -159,3 +159,11 @@ What the battery does not cover:
   can.
 - A merchant can stop charging, and cannot be made to. A collector that is
   late loses the payment of that period; the user loses nothing.
+- **Provider (Blockfrost / Demeter):** bounded trust for availability, UTxO/history
+  views, and protocol parameters. Manipulated fee or collateral parameters are
+  mitigated by hard safety caps (`DEFAULT_MAX_FEE_LOVELACE` and
+  `DEFAULT_MAX_COLLATERAL_LOVELACE`) enforced both when building (`buildUnsigned`)
+  and before signing in the browser (`lib/tx.ts`). For the preprod hackathon demo,
+  `VITE_PROVIDER` and `VITE_PROVIDER_API_KEY` are passed to `createProvider` at
+  build time; for production, place a backend proxy in front of the provider so
+  no API key is shipped in the client bundle.

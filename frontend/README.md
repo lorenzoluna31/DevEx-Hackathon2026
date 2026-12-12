@@ -49,17 +49,24 @@ the validators are missing.
 
 Vite inlines both into the bundle, where anyone who opens the page can read
 them: use a key of a test network, never a mainnet key. `.env.example` says
-where each provider gives its key.
+where each provider gives its key. For a production deployment, put a backend
+proxy in front of the provider so the API key stays on the server instead of
+entering the client bundle.
 
 ### The wallet
 
-Any CIP-30 wallet on preprod: Lace, Eternl and others. The app reads its
-address, its balance and its network, and asks it for one thing more, a
-signature per transaction (`signTx`). A signed transaction is submitted
-through the app's provider, not through the wallet. A wallet on mainnet is
-told to switch: every button that would send something is disabled and says
-"Switch your wallet to Preprod". CIP-30 does not tell preprod from preview: a
-wallet with nothing on preprod is asked to check its network.
+CIP-30 wallets on preprod. The E2E suite (`e2e-preprod`) verifies the full flow
+against an in-process CIP-30 provider backed by MeshJS; in browser sessions,
+single-address and multi-address HD wallets are supported by collecting payment
+key hashes across `getChangeAddress()`, `getUsedAddresses()`, and
+`getUnusedAddresses()` (browser extension UIs such as Lace and Eternl were not
+driven by automated tests). The app reads its addresses, its balance and its
+network, and asks it for one thing more, a signature per transaction (`signTx`).
+A signed transaction is submitted through the app's provider, not through the
+wallet. A wallet on mainnet is told to switch: every button that would send
+something is disabled and says "Switch your wallet to Preprod". CIP-30 does not
+tell preprod from preview: a wallet with nothing on preprod is asked to check
+its network.
 
 ### Accounts
 

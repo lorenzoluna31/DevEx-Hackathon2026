@@ -45,16 +45,9 @@ const ATTACKER_KEY = "ab".repeat(28);
 const ATTACKER_HASH = "cd".repeat(28);
 
 describe.skipIf(!hasBundledBlueprint())("audit: a pasted account record", () => {
-  it("keeps the six parameters and a token, and nothing else of what was pasted", () => {
+  it("keeps the six parameters and a token, and strips unknown extra fields", () => {
     const pasted = {
       ...DEPLOYED,
-      // Hashes and addresses an attacker would like the app to use.
-      scripts: {
-        pullPermissions: { scriptHash: ATTACKER_HASH, rewardAddress: "stake_test1attacker" },
-        ownerDeposit: { scriptHash: ATTACKER_HASH, rewardAddress: "stake_test1attacker" },
-      },
-      settings: { address: "addr_test1attacker", policyId: ATTACKER_HASH, tokenName: "00" },
-      wallet: { ...DEPLOYED.wallet, policyId: ATTACKER_HASH, tokenName: "00" },
       parameters: { ...DEPLOYED.parameters, extra: "kept?", admin: ATTACKER_KEY },
       owner: ATTACKER_KEY,
     };
@@ -79,6 +72,34 @@ describe.skipIf(!hasBundledBlueprint())("audit: a pasted account record", () => 
     expect(instance.settings.policyId).toBe(DEPLOYED.settings.policyId);
     expect(instance.pullPermissions.scriptHash).toBe(DEPLOYED.scripts.pullPermissions.scriptHash);
     expect(instance.ownerDeposit.scriptHash).toBe(DEPLOYED.scripts.ownerDeposit.scriptHash);
+  });
+
+  it("refuses a deployment record whose hashes, addresses, or parameters were tampered with (OS-22)", () => {
+    const tampered: Record<string, object> = {
+      maxPermissions: { parameters: { ...DEPLOYED.parameters, maxPermissions: 4 } },
+      minPeriodMs: { parameters: { ...DEPLOYED.parameters, minPeriodMs: 120_000 } },
+      pullScriptHash: {
+        scripts: {
+          ...DEPLOYED.scripts,
+          pullPermissions: { ...DEPLOYED.scripts.pullPermissions, scriptHash: ATTACKER_HASH },
+        },
+      },
+      depositScriptHash: {
+        scripts: {
+          ...DEPLOYED.scripts,
+          ownerDeposit: { ...DEPLOYED.scripts.ownerDeposit, scriptHash: ATTACKER_HASH },
+        },
+      },
+      settingsAddress: {
+        settings: { ...DEPLOYED.settings, address: "addr_test1attacker" },
+      },
+      walletPolicy: {
+        wallet: { ...DEPLOYED.wallet, policyId: ATTACKER_HASH },
+      },
+    };
+    for (const [name, patch] of Object.entries(tampered)) {
+      expect(problemOf({ ...DEPLOYED, ...patch }), name).toBe("addressMismatch");
+    }
   });
 
   it("refuses the familiar address under another owner, other seeds or another delay", () => {

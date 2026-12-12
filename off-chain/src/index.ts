@@ -18,6 +18,7 @@ export * from "./state.js";
 export * from "./time.js";
 export * from "./tx/account.js";
 export * from "./tx/common.js";
+export * from "./tx/exit.js";
 export * from "./tx/members.js";
 export * from "./tx/owner.js";
 export * from "./tx/pull.js";

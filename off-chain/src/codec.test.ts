@@ -1,4 +1,4 @@
-import { deserializeDatum } from "@meshsdk/core";
+﻿import { deserializeDatum } from "@meshsdk/core";
 import {
   settingsDatumToData,
   walletConfigToData,
@@ -9,8 +9,11 @@ import { describe, expect, it } from "vitest";
 import {
   addPermissionRedeemer,
   assetOf,
+  assertPaymentAddress,
   decodeSettingsDatum,
   decodeWalletDatum,
+  isAssetNameHex,
+  isHash28Hex,
   outputReferenceToData,
   ownerSpendRedeemer,
   permissionFromJson,
@@ -247,5 +250,61 @@ describe("assets are named by one unit", () => {
     expect(unitOf(asset)).toBe(TUSDM_POLICY + TUSDM_NAME);
     expect(assetOf(unitOf(asset))).toEqual(asset);
     expect(assetOf(TUSDM_POLICY)).toEqual({ policyId: TUSDM_POLICY, assetName: "" });
+  });
+
+  it("rejects malformed hashes, asset names, and non-payment addresses (OS-10, OS-16)", () => {
+    expect(isHash28Hex("aa".repeat(28))).toBe(true);
+    expect(isHash28Hex("AA".repeat(28))).toBe(false);
+    expect(isHash28Hex("aa".repeat(27))).toBe(false);
+    expect(isAssetNameHex("")).toBe(true);
+    expect(isAssetNameHex("745553444d")).toBe(true);
+    expect(isAssetNameHex("aa".repeat(33))).toBe(false);
+    expect(isAssetNameHex("abc")).toBe(false);
+
+    expect(() =>
+      assertPaymentAddress(
+        "stake_test1uzw5ede487x45q7t35k57s52j5207v6r5x73z2f2l7h2w0q70j3f6",
+        0,
+        "payee",
+        "INVALID_PERMISSION",
+      ),
+    ).toThrowError(expect.objectContaining({ code: "INVALID_PERMISSION" }));
+
+    expect(() =>
+      assertPaymentAddress(
+        "addr1qy2kpv3y9326y0p3333333333333333333333333333333333333333333333333333333333333333333333333333s9x7k8",
+        0,
+        "payee",
+        "INVALID_PERMISSION",
+      ),
+    ).toThrowError(expect.objectContaining({ code: "INVALID_PERMISSION" }));
+
+    expect(() =>
+      permissionToData({
+        puller: "aa".repeat(27),
+        payee:
+          "addr_test1vz09v9y229326y0p3333333333333333333333333333333333333333333333333333333333333333333333333333s5k7k8",
+        asset: { policyId: "bb".repeat(28), assetName: "" },
+        amount: 1n,
+        periodMs: 1000,
+        start: 1000,
+        end: null,
+        lastPeriod: -1,
+      }),
+    ).toThrowError(expect.objectContaining({ code: "INVALID_ARGUMENT" }));
+
+    expect(() =>
+      permissionToData({
+        puller: "aa".repeat(28),
+        payee:
+          "addr_test1vz09v9y229326y0p3333333333333333333333333333333333333333333333333333333333333333333333333333s5k7k8",
+        asset: { policyId: "bb".repeat(27), assetName: "cc745553444d" },
+        amount: 1n,
+        periodMs: 1000,
+        start: 1000,
+        end: null,
+        lastPeriod: -1,
+      }),
+    ).toThrowError(expect.objectContaining({ code: "INVALID_ARGUMENT" }));
   });
 });

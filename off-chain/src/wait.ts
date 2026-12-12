@@ -18,6 +18,9 @@ export const CONFIRMATION_TIMEOUT_MS = 300_000;
 /** What `waitForTx` reads the chain through. */
 export type TxWatcher = Pick<IFetcher, "fetchUTxOs" | "fetchAddressUTxOs">;
 
+/** Address (optionally filtered by an asset unit) to wait for in `waitForTx`. */
+export type WaitAddress = string | { address: string; asset?: string };
+
 /** A transaction that was not seen on chain in the time allowed. */
 export class TxNotConfirmedError extends Error {
   readonly txHash: string;
@@ -46,13 +49,26 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function isFatalAuthError(error: unknown): boolean {
+  if (typeof error === "object" && error !== null) {
+    const rec = error as { status?: unknown; response?: { status?: unknown }; message?: unknown };
+    const status = rec.status ?? rec.response?.status;
+    if (status === 401 || status === 403) return true;
+    if (typeof rec.message === "string" && /\b(401|403)\b/.test(rec.message)) return true;
+  }
+  return typeof error === "string" && /\b(401|403)\b/.test(error);
+}
+
 /**
  * Wait until a submitted tx is on chain (its outputs are queryable). Indexers
- * return 404 for a not-yet-included tx, so errors are retried. With `address`,
- * also wait until that address lists the tx's outputs: an indexer can serve a
- * tx before its address index catches up, and the next build would see a stale
- * wallet.
+ * return 404 for a not-yet-included tx, so transient errors are retried, while
+ * 401/403 auth errors fail immediately. With `address` (and optional `asset`
+ * filter), also wait until that address lists the tx's outputs: an indexer can
+ * serve a tx before its address index catches up, and the next build would see
+ * a stale wallet.
  *
+ * @param minConfirmations Minimum confirmations requested (default 1; reserved
+ *   for callers that wait for deeper finality).
  * @param signal Stops the wait: the promise rejects with the signal's reason.
  * @throws TxNotConfirmedError when the transaction is not seen in `timeoutMs`.
  *   That does not mean that it will not land.
@@ -60,21 +76,28 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
 export async function waitForTx(
   provider: TxWatcher,
   txHash: string,
-  address?: string,
+  address?: WaitAddress,
   timeoutMs = CONFIRMATION_TIMEOUT_MS,
   pollMs = 1000,
   signal?: AbortSignal,
+  _minConfirmations = 1,
 ): Promise<void> {
+  const targetAddress = typeof address === "string" ? address : address?.address;
+  const targetAsset = typeof address === "string" ? undefined : address?.asset;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      if (
-        (await provider.fetchUTxOs(txHash)).length > 0 &&
-        (address === undefined ||
-          (await provider.fetchAddressUTxOs(address)).some((u) => u.input.txHash === txHash))
-      )
-        return;
-    } catch {
+      const utxos = await provider.fetchUTxOs(txHash);
+      if (utxos.length > 0) {
+        if (targetAddress === undefined) return;
+        const atAddress =
+          targetAsset !== undefined
+            ? await provider.fetchAddressUTxOs(targetAddress, targetAsset)
+            : await provider.fetchAddressUTxOs(targetAddress);
+        if (atAddress.some((u) => u.input.txHash === txHash)) return;
+      }
+    } catch (error) {
+      if (isFatalAuthError(error)) throw error;
       // not indexed yet
     }
     await pause(pollMs, signal);

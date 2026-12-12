@@ -1,10 +1,13 @@
 import {
   type Data,
+  deserializeAddress,
   deserializeDatum,
   mConStr,
   mConStr0,
   mConStr1,
   mConStr2,
+  pubKeyAddress,
+  scriptAddress,
   serializeAddressObj,
   serializeData,
 } from "@meshsdk/core";
@@ -65,6 +68,53 @@ export const NEVER_CHARGED = -1;
 /** The asset as one unit: its policy id followed by its asset name. */
 export function unitOf(asset: AssetId): string {
   return asset.policyId + asset.assetName;
+}
+
+/** Whether `value` is a 28-byte hash in lower-case hex (56 hex chars). */
+export function isHash28Hex(value: string): boolean {
+  return /^[0-9a-f]{56}$/.test(value);
+}
+
+/** Whether `value` is a valid Cardano asset name in lower-case hex (0..32 bytes). */
+export function isAssetNameHex(value: string): boolean {
+  return /^([0-9a-f]{2}){0,32}$/.test(value);
+}
+
+/**
+ * Verify that `address` is a Cardano payment address (base or enterprise) for
+ * `networkId` and round-trips through ContractsLibrary's `addressToData`.
+ * Rejects stake addresses (`stake1…`/`stake_test1…`), Byron, and cross-network addresses.
+ */
+export function assertPaymentAddress(
+  address: string,
+  networkId: 0 | 1,
+  what: string,
+  code: "INVALID_ARGUMENT" | "INVALID_PERMISSION" = "INVALID_ARGUMENT",
+): string {
+  const prefix = networkId === 1 ? "addr1" : "addr_test1";
+  const message = `${what} must be a payment address (base or enterprise) for this network`;
+  if (!address.startsWith(prefix)) {
+    throw new OneSignError(code, message);
+  }
+  try {
+    const parsed = deserializeAddress(address);
+    const obj = parsed.pubKeyHash
+      ? pubKeyAddress(parsed.pubKeyHash, parsed.stakeCredentialHash || undefined)
+      : parsed.scriptHash
+        ? scriptAddress(parsed.scriptHash, parsed.stakeScriptCredentialHash || undefined)
+        : null;
+    if (obj === null) {
+      throw new OneSignError(code, message);
+    }
+    const roundTrip = serializeAddressObj(obj, networkId);
+    if (roundTrip !== address) {
+      throw new OneSignError(code, message);
+    }
+  } catch (error) {
+    if (error instanceof OneSignError) throw error;
+    throw new OneSignError(code, message);
+  }
+  return address;
 }
 
 /** The token a unit names. A policy id is 28 bytes: 56 hex characters. */
@@ -180,6 +230,24 @@ export function toCbor(data: Data): string {
  * and `end` an `Option`.
  */
 export function permissionToData(permission: Permission): Data {
+  if (!isHash28Hex(permission.puller)) {
+    throw new OneSignError(
+      "INVALID_ARGUMENT",
+      "permission puller must be a 28-byte lower-case hex hash",
+    );
+  }
+  if (!isHash28Hex(permission.asset.policyId)) {
+    throw new OneSignError(
+      "INVALID_ARGUMENT",
+      "permission asset policyId must be a 28-byte lower-case hex hash",
+    );
+  }
+  if (!isAssetNameHex(permission.asset.assetName)) {
+    throw new OneSignError(
+      "INVALID_ARGUMENT",
+      "permission asset assetName must be 0 to 32 bytes in lower-case hex",
+    );
+  }
   return mConStr0([
     permission.puller,
     addressToData(permission.payee),
@@ -216,12 +284,24 @@ export function permissionFromJson(json: PlutusJson, networkId: 0 | 1): Permissi
       cause: String(cause),
     });
   }
+  const pullerHex = asBytes(puller, "permission puller");
+  const policyHex = asBytes(policyId, "permission asset policy");
+  const assetNameHex = asBytes(assetName, "permission asset name");
+  if (!isHash28Hex(pullerHex)) {
+    throw malformed("permission puller", "a 28-byte lower-case hex hash");
+  }
+  if (!isHash28Hex(policyHex)) {
+    throw malformed("permission asset policy", "a 28-byte lower-case hex hash");
+  }
+  if (!isAssetNameHex(assetNameHex)) {
+    throw malformed("permission asset name", "0 to 32 bytes in lower-case hex");
+  }
   return {
-    puller: asBytes(puller, "permission puller"),
+    puller: pullerHex,
     payee: payeeAddress,
     asset: {
-      policyId: asBytes(policyId, "permission asset policy"),
-      assetName: asBytes(assetName, "permission asset name"),
+      policyId: policyHex,
+      assetName: assetNameHex,
     },
     amount: asInt(amount, "permission amount"),
     periodMs: asSafeNumber(asInt(periodMs, "permission period"), "permission period"),
@@ -311,11 +391,17 @@ export type DecodedWalletDatum = {
 };
 
 function delegateEntries(json: PlutusJson | undefined, what: string): DelegateEntry[] {
-  return asMap(json, what).map(({ k, v }) => ({
-    scriptHash: asBytes(k, `${what} key`),
-    json: v,
-    data: plutusJsonToData(v),
-  }));
+  return asMap(json, what).map(({ k, v }) => {
+    const scriptHash = asBytes(k, `${what} key`);
+    if (!isHash28Hex(scriptHash)) {
+      throw malformed(`${what} key`, "a 28-byte lower-case hex hash");
+    }
+    return {
+      scriptHash,
+      json: v,
+      data: plutusJsonToData(v),
+    };
+  });
 }
 
 /** Decode a Smart Wallet UTxO's inline datum. */
@@ -333,7 +419,13 @@ export function decodeWalletDatum(datumCbor: string): DecodedWalletDatum {
 function walletConfigFromJson(json: PlutusJson, what: string): WalletConfig {
   const [members, threshold] = asConstr(json, 0, 2, what);
   return {
-    members: asList(members, `${what} members`).map((m) => asBytes(m, "member")),
+    members: asList(members, `${what} members`).map((m) => {
+      const hex = asBytes(m, "member");
+      if (!isHash28Hex(hex)) {
+        throw malformed("member", "a 28-byte lower-case hex hash");
+      }
+      return hex;
+    }),
     threshold: asSafeNumber(asInt(threshold, `${what} threshold`), `${what} threshold`),
   };
 }

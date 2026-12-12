@@ -50,11 +50,20 @@ export async function enableWallet(wallet: InstalledWallet): Promise<WalletSessi
 
 /** What the wallet says about itself now: address, balance and network. */
 export async function readWallet(session: WalletSession): Promise<ConnectedWallet> {
-  const [address, balance, networkId] = await Promise.all([
+  const [address, used, unused, balance, networkId] = await Promise.all([
     session.api.getChangeAddress(),
+    session.api.getUsedAddresses().catch(() => [] as string[]),
+    session.api.getUnusedAddresses().catch(() => [] as string[]),
     session.api.getBalance(),
     session.api.getNetworkId(),
   ]);
+  const keyHashes = [
+    ...new Set(
+      [address, ...used, ...unused]
+        .map(paymentKeyHashOf)
+        .filter((hash): hash is string => hash !== null),
+    ),
+  ];
   const held = (unit: string) =>
     balance
       .filter((asset) => asset.unit === unit)
@@ -64,6 +73,7 @@ export async function readWallet(session: WalletSession): Promise<ConnectedWalle
     name: session.name,
     address,
     keyHash: paymentKeyHashOf(address),
+    keyHashes,
     lovelace: held("lovelace"),
     tusdm: held(TUSDM.unit),
     networkId,

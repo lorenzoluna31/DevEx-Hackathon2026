@@ -5,6 +5,7 @@ import type { AccountView } from "@/types";
 
 import {
   leftoverMembers,
+  permissionMatchesPlan,
   planStart,
   REVOKE_STEPS,
   revokeStage,
@@ -180,5 +181,29 @@ describe("stepState", () => {
     expect(REVOKE_STEPS).toEqual(["revoke", "propose", "wait", "apply"]);
     expect(stepState(REVOKE_STEPS, "revoke", "propose")).toBe("done");
     expect(stepState(REVOKE_STEPS, "apply", "wait")).toBe("upcoming");
+  });
+
+  it("matches a permission to a plan only when puller, payee, asset, amount, and period all match (OS-23)", () => {
+    const base = {
+      puller: "aa".repeat(28),
+      payee: "addr_test1qpayee",
+      asset: { policyId: "bb".repeat(28), assetName: "745553444d" },
+      amount: 20_000_000n,
+      periodMs: 300_000,
+    };
+    const plan = {
+      merchantKeyHash: base.puller,
+      payee: base.payee,
+      amount: base.amount,
+      periodMs: base.periodMs,
+      assetUnit: "bb".repeat(28) + "745553444d",
+    };
+    expect(permissionMatchesPlan(base, plan)).toBe(true);
+    expect(permissionMatchesPlan({ ...base, amount: 500_000_000n }, plan)).toBe(false);
+    expect(permissionMatchesPlan({ ...base, periodMs: 60_000 }, plan)).toBe(false);
+    expect(permissionMatchesPlan({ ...base, payee: "addr_test1other" }, plan)).toBe(false);
+    expect(
+      permissionMatchesPlan({ ...base, asset: { policyId: "cc".repeat(28), assetName: "" } }, plan),
+    ).toBe(false);
   });
 });
