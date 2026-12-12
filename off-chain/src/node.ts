@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
-import { config as loadDotenv } from "dotenv";
+import { config as loadDotenv, parse as parseDotenv } from "dotenv";
 import {
   BlockfrostProvider,
   customNetwork,
@@ -77,17 +78,54 @@ export type EnvResult =
  * The mnemonics are optional here: each command asks for the ones it signs
  * with (`mnemonicOf`).
  */
-export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): EnvResult {
+const SECRET_ENV_VARS = new Set<string>([
+  "DEMETER_API_KEY",
+  ...Object.values(MNEMONIC_VARIABLES),
+]);
+
+export function loadEnv(
+  envFiles: readonly string[] = ["../.env", ".env.local", ".env"],
+  options?: { trackedFiles?: readonly string[] },
+): EnvResult {
+  const tracked = new Set(
+    (options?.trackedFiles ?? ["../.env"]).map((p) => resolve(p)),
+  );
   for (const path of envFiles) {
-    if (existsSync(path)) loadDotenv({ path, override: false });
+    if (!existsSync(path)) continue;
+    if (tracked.has(resolve(path))) {
+      const parsed = parseDotenv(readFileSync(path, "utf-8"));
+      const leaked = Object.entries(parsed)
+        .filter(([key, val]) => SECRET_ENV_VARS.has(key) && val.trim() !== "")
+        .map(([key]) => key);
+      if (leaked.length > 0) {
+        return {
+          ok: false,
+          missing: [
+            `Refusing secrets in tracked ${path} (${leaked.join(", ")}). Move them to off-chain/.env.`,
+          ],
+        };
+      }
+      for (const [key, val] of Object.entries(parsed)) {
+        if (!SECRET_ENV_VARS.has(key) && process.env[key] === undefined) {
+          process.env[key] = val;
+        }
+      }
+      continue;
+    }
+    loadDotenv({ path, override: false });
   }
 
   const network = (process.env.CARDANO_NETWORK ?? "preview") as Network;
   const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
 
   const missing: string[] = [];
-  if (!(network in NETWORK_IDS))
+  if (!Object.hasOwn(NETWORK_IDS, network)) {
     missing.push("CARDANO_NETWORK (one of preview|preprod|mainnet)");
+  } else if (network === "mainnet" && process.env.ONESIGN_ALLOW_MAINNET !== "1") {
+    missing.push(
+      "CARDANO_NETWORK=mainnet is disabled in the development CLI (set ONESIGN_ALLOW_MAINNET=1 to override)",
+    );
+  }
 
   // The connection seam: a local devnet (INDEXER_URL) wins over Demeter.
   let provider: ProviderConfig;
@@ -99,7 +137,7 @@ export function loadEnv(envFiles = ["../.env", ".env.local", ".env"]): EnvResult
     if (!apiKey) missing.push("DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
     provider = {
       kind: "blockfrost",
-      url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
+      url: demeterUrl(Object.hasOwn(NETWORK_IDS, network) ? network : "preview", apiKey),
     };
   }
   if (missing.length > 0) return { ok: false, missing };

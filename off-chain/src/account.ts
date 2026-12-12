@@ -44,6 +44,12 @@ export const WALLET_TOKEN_NAME = stringToHex("OneSign");
  */
 export const DEFAULT_MAX_PERMISSIONS = 3;
 
+/** Upper bound on `applyDelayMs` (1 year in ms) so `next_apply` stays readable. */
+export const MAX_APPLY_DELAY_MS = 365 * 24 * 60 * 60 * 1000;
+
+/** Reasonable upper bound on `maxPermissions` in an account's parameters. */
+export const MAX_PERMISSIONS_LIMIT = 100;
+
 /** A transaction output, by the transaction that made it and its position. */
 export type OutRef = {
   txHash: string;
@@ -133,8 +139,11 @@ export function settingsParams(
   applyDelayMs: number,
 ): SettingsParams {
   checkKeyHash(owner, "owner");
-  if (!Number.isSafeInteger(applyDelayMs)) {
-    throw new OneSignError("INVALID_ARGUMENT", "applyDelayMs must be an integer");
+  if (!Number.isSafeInteger(applyDelayMs) || applyDelayMs < 0 || applyDelayMs > MAX_APPLY_DELAY_MS) {
+    throw new OneSignError(
+      "INVALID_ARGUMENT",
+      `applyDelayMs must be an integer between 0 and ${MAX_APPLY_DELAY_MS}`,
+    );
   }
   const auth = { kind: "key", hash: owner } as const;
   return {

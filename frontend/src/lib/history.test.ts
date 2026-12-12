@@ -121,7 +121,7 @@ describe("fetchHistory", () => {
   };
 
   const answer = (url: string) => {
-    if (url.startsWith("addresses/")) return listed;
+    if (url.startsWith("assets/")) return listed;
     const tx = byHash.get(url.split("/")[1] ?? "");
     if (tx === undefined) throw new Error(`unexpected request: ${url}`);
     return tx;
@@ -132,7 +132,7 @@ describe("fetchHistory", () => {
     const history = await fetchHistory(reader, SAMPLE_WALLET, 25);
 
     expect(reader.asked[0]).toBe(
-      `addresses/${SAMPLE_WALLET.address}/transactions?order=desc&count=25`,
+      `assets/${SAMPLE_WALLET.unit}/transactions?order=desc&count=25`,
     );
     expect(history.entries.map((entry) => entry.kind)).toEqual([
       "charge",
@@ -181,5 +181,15 @@ describe("fetchHistory", () => {
       throw JSON.stringify({ data: {}, headers: {}, status: 500 });
     });
     await expect(fetchHistory(reader, SAMPLE_WALLET, 25)).rejects.toContain('"status":500');
+  });
+
+  it("queries the wallet NFT asset endpoint so junk outputs at the wallet address do not crowd history (OS-21)", async () => {
+    const urls: string[] = [];
+    const reader = readerOf((url) => {
+      urls.push(url);
+      return [];
+    });
+    await fetchHistory(reader, SAMPLE_WALLET, 25);
+    expect(urls).toEqual([`assets/${SAMPLE_WALLET.unit}/transactions?order=desc&count=25`]);
   });
 });

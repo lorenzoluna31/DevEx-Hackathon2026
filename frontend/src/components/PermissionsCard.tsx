@@ -17,7 +17,7 @@ import { PROSE } from "@/ui/tokens";
 
 import { Modal } from "./Modal";
 import { PermissionRow } from "./PermissionRow";
-import { SubscribeDialog, type SubscribeTerms } from "./PlanCard";
+import { MembersPreview, SubscribeDialog, type SubscribeTerms } from "./PlanCard";
 import { type Step, Stepper } from "./Stepper";
 import { TxProgress } from "./TxProgress";
 
@@ -198,6 +198,18 @@ function RevokeDialog({
           </div>
         )}
         <Stepper steps={steps} />
+        {stage === "propose" && puller !== null && (
+          <MembersPreview
+            account={account}
+            proposed={(account.pendingMembers !== null
+              ? [
+                  ...account.members.filter((m) => !account.pendingMembers!.removes.includes(m)),
+                  ...account.pendingMembers.adds,
+                ]
+              : account.members
+            ).filter((m) => m !== puller)}
+          />
+        )}
         {/* The transaction on its way, under the steps: the account is read
             again between two of them, so it belongs to the flow, not to one. */}
         {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
@@ -267,6 +279,7 @@ export function PermissionsCard({
                   payee: each.payee,
                   amount: each.amount,
                   periodMs: each.periodMs,
+                  token: each.token,
                 })
               }
             />

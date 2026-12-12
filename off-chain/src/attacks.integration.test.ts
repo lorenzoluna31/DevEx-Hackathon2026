@@ -1238,6 +1238,54 @@ function chargeParts(charge: Charge): PartEntry[] {
     expect((await tusdmAt(treasuryB)) - treasuryBefore).toBe(2n * B_AMOUNT);
   }, 300_000);
 
+  it("13b · refuses removing pull_permissions while a merchant is still a member (L1)", async () => {
+    const state = await read(A);
+    expect(state.members).toContain(merchantB.key);
+    await refused({
+      id: "13b",
+      attack: "A removes pull_permissions (with deregistration) while B is still a member",
+      parts: [
+        walletUpdatePermissionsParts({
+          script: A.wallet.script,
+          walletUtxo: state.walletUtxo,
+          newDatum: {
+            spenders: [],
+            depositors: [{ scriptHash: state.depositor.scriptHash, data: state.depositor.data }],
+          },
+          admin: { kind: "key", hash: ownerA.key },
+          deregisterScripts: [A.pullPermissions.script],
+        }),
+        referenceInput({ utxo: state.settingsUtxo }),
+      ],
+      by: ownerA,
+      against: [state],
+      expected: { by: "scripts", scripts: ["pull_permissions"] },
+    });
+  }, 120_000);
+
+  it("13c · refuses removing pull_permissions without its deregistration certificate (L1)", async () => {
+    const state = await read(A);
+    await refused({
+      id: "13c",
+      attack: "A removes pull_permissions without deregistering it",
+      parts: [
+        walletUpdatePermissionsParts({
+          script: A.wallet.script,
+          walletUtxo: state.walletUtxo,
+          newDatum: {
+            spenders: [],
+            depositors: [{ scriptHash: state.depositor.scriptHash, data: state.depositor.data }],
+          },
+          admin: { kind: "key", hash: ownerA.key },
+        }),
+        referenceInput({ utxo: state.settingsUtxo }),
+      ],
+      by: ownerA,
+      against: [state],
+      expected: { by: "scripts", scripts: ["wallet"] },
+    });
+  }, 120_000);
+
   // --------------------------------------------- revocation, and the `end`
 
   /** The account as it was when B still had its permission. */

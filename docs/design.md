@@ -39,7 +39,7 @@ Each rule in this design exists to close one attack or problem.
 |---|---|---|
 | 1 | The merchant collects past periods by backdating the `lower_bound` | Both bounds of the validity range are finite and fall **in the same period**. Since the ledger requires `lower ≤ now < upper`, the only chargeable period is the current one |
 | 2 | An owner-mode "sign-up" that accepts any transition can drain the wallet | Owner mode is split into redeemers with rules: `AddPermission` and `Revoke` move no value and validate the fields; `OwnerSpend` moves value but does not touch the state. The sign-up transaction is built by our dApp, never by the merchant |
-| 3 | If `pull_permissions` is removed while merchants are still in `members`, any of them can drain the wallet | `publish` rejects deregistration while `members ≠ [owner]`. The dApp never removes the script without first removing the merchants, and on revocation it also proposes removing the merchant from `members` |
+| 3 | If `pull_permissions` is removed while merchants are still in `members`, any of them can drain the wallet | `publish` rejects deregistration while `members ≠ [owner]`. The dApp never removes the script without first removing the merchants, and on revocation it also proposes removing the merchant from `members`. Account exit (`buildCloseWallet`, then `buildCloseSettings`, exposed in the CLI as `close-account` and in the web app) enforces this order |
 | 4 | Double satisfaction: a bot batches the charges of several wallets into one transaction | The output to the `payee` carries an **inline datum with the `OutputReference` of the charged wallet**, and the script requires that tag |
 | 5 | A 1% on-chain fee competes against something free and cannot be enforced | **There is no on-chain fee.** The contract is open and free. The business is the hosted collector for merchants (monthly subscription). This also removes the fee output and its min-UTxO from every charge |
 | 6 | Anyone can consume the wallet with an empty `Deposit` | `depositors` requires the owner's signature |
@@ -428,10 +428,12 @@ library has no part in it.
   - Revoke = `Revoke` (takes effect immediately), then `propose`, then `apply`.
 
   Splitting is safe in either order. A permission whose `puller` is not yet a
-  member cannot be charged, because the wallet's M-of-N floor fails. A member
-  without a permission cannot charge, because `pull_permissions` rejects it.
-  Both are tested without a network (`off-chain/src/flow.test.ts`), and the
-  second on the devnet too (`off-chain/src/happy-path.integration.test.ts`).
+  member cannot be charged **on its own**, because the wallet's M-of-N floor
+  fails without an existing member's signature (if another existing member
+  co-signs, the charge is valid from `start`). A member without a permission
+  cannot charge, because `pull_permissions` rejects it. Both are tested without
+  a network (`off-chain/src/flow.test.ts`), and the second on the devnet too
+  (`off-chain/src/happy-path.integration.test.ts`).
 
 ### D3. Parameter shapes
 
@@ -545,8 +547,10 @@ What is left of the limitation is where the protection lives: in the
 certificate rules of the wallet core, not in a check of our own on the
 `UpdatePermissions`. It holds for the reference `smart_wallet` validator of
 ContractsLibrary v0.2.0, which is the one the dApp deploys. The dApp still
-removes the script in order: it first proposes and applies
-`members = [owner]`.
+removes the script or closes the account in order: it first proposes and
+applies `members = [owner]`, then closes the Smart Wallet (`buildCloseWallet`)
+before closing Settings (`buildCloseSettings`, guarded against closing while
+the wallet still exists).
 
 ### L2. A credential registered ahead of the wallet blocks its creation
 
@@ -585,6 +589,14 @@ Decided on 11 December 2026: this stays a known limitation and
   seed (`avoidSeeds`), which changes all three hashes. The Settings that was
   already launched is kept: it does not depend on the wallet's seed. The
   `account-create` command does this by itself.
+- With deterministic seed selection (such as picking the largest ADA-only
+  UTxO), anyone watching the chain could predict the mint's script hashes
+  before seeing the mempool. To mitigate this, `pickSeed` chooses randomly
+  among eligible ADA-only UTxOs via Web Crypto, and the CLI submits `launch`
+  and the chained `mint` consecutively before waiting for block confirmation.
+  Note also that once `pull_permissions` is removed from a wallet and
+  deregistered, if someone registers its credential afterwards, that script
+  instance cannot be re-listed.
 - Each attempt costs the stranger a stake deposit that it cannot get back: a
   script credential is deregistered only with the script's approval.
 
@@ -796,8 +808,10 @@ These do not change any rule, but the off-chain code has to respect them.
 - **Never close the Settings before the wallet.** Every wallet `Spend` and the
   deregistration of `pull_permissions` read it; without it the funds are
   stranded (**[A]** `settings/spend.ak:106-112`).
-- **A merchant can charge only after `apply`.** Until the merchant is in
-  `members`, the wallet's floor rejects its signature.
+- **A merchant can charge on its own only after `apply`.** Until the merchant
+  is in `members`, the wallet's floor rejects a transaction signed by the
+  merchant alone (a co-signature from an existing member would satisfy the
+  floor).
 
 ## 12. Off-chain implementation
 

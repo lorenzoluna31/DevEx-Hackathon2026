@@ -1,6 +1,8 @@
 import { CircleCheck, Play, Plus } from "lucide-react";
 import { useState } from "react";
 
+import { unitOf } from "@off-chain/codec.js";
+
 import { TUSDM } from "@/config/network";
 import { type Plan, PLANS } from "@/config/plans";
 import { useChain } from "@/hooks/useChain";
@@ -9,10 +11,17 @@ import { useNow } from "@/hooks/useNow";
 import { useTx } from "@/hooks/useTx";
 import { useT } from "@/i18n";
 import { type PlanTerms, subscribe } from "@/lib/actions";
-import { planStart, SUBSCRIBE_STEPS, type SubscribeStage, subscribeStage, stepState } from "@/lib/flows";
+import {
+  permissionMatchesPlan,
+  planStart,
+  stepState,
+  SUBSCRIBE_STEPS,
+  type SubscribeStage,
+  subscribeStage,
+} from "@/lib/flows";
 import { formatCountdown } from "@/lib/format";
 import { tusdmToken } from "@/lib/onesign";
-import type { AccountRecord, AccountView } from "@/types";
+import type { AccountRecord, AccountView, TokenInfo } from "@/types";
 import { Button } from "@/ui/Button";
 import { Card } from "@/ui/Card";
 import { Notice, Reason } from "@/ui/Notice";
@@ -25,12 +34,53 @@ import { type Step, Stepper } from "./Stepper";
 import { TxProgress } from "./TxProgress";
 
 /** What a person subscribes to: the terms of a plan, and what to call it. */
-export type SubscribeTerms = PlanTerms & { name: string };
+export type SubscribeTerms = PlanTerms & { name: string; token?: TokenInfo };
+
+/** Full list of current and proposed members shown before signing a proposal (OS-11). */
+export function MembersPreview({
+  account,
+  proposed,
+}: {
+  account: AccountView;
+  proposed: readonly string[];
+}) {
+  const t = useT();
+  const format = useFormat();
+  const words = t.permissions.membersPreview;
+  const known = new Set([
+    account.owner,
+    ...account.members,
+    ...account.permissions.map((p) => p.puller),
+  ]);
+  const label = (key: string) =>
+    key === account.owner ? words.owner : format.merchant(key);
+  const unknown = proposed.filter((key) => !known.has(key));
+
+  return (
+    <div className="rounded-control border border-line bg-sunken px-3.5 py-2.5 text-small text-ink-2">
+      <p>
+        <span className="font-semibold text-ink">{words.current}:</span>{" "}
+        {account.members.map(label).join(", ")}
+      </p>
+      <p className="mt-1">
+        <span className="font-semibold text-ink">{words.proposed}:</span>{" "}
+        {proposed.map(label).join(", ")}
+      </p>
+      {unknown.length > 0 && (
+        <p className="mt-1 font-semibold text-danger">
+          {words.unknown}: {unknown.map((k) => format.merchant(k)).join(", ")}
+        </p>
+      )}
+    </div>
+  );
+}
 
 type PlanCardProps = {
   plan: Plan;
   /** Where subscribing to it stands: `addPermission` when it was not begun. */
   stage: SubscribeStage;
+  /** True when this merchant already holds a permission with different terms (OS-23). */
+  otherTerms?: boolean;
   onSubscribe(plan: Plan): void;
 };
 
@@ -38,12 +88,12 @@ type PlanCardProps = {
  * A plan of a demo merchant: what it costs each period, and the way to
  * subscribe. Who charges it and where it is paid are one press away.
  */
-export function PlanCard({ plan, stage, onSubscribe }: PlanCardProps) {
+export function PlanCard({ plan, stage, otherTerms = false, onSubscribe }: PlanCardProps) {
   const t = useT();
   const format = useFormat();
-  const begun = stage !== "addPermission";
+  const begun = !otherTerms && stage !== "addPermission";
   return (
-    <li data-plan-stage={stage} className="py-4 first:pt-0 last:pb-0">
+    <li data-plan-stage={otherTerms ? "otherTerms" : stage} className="py-4 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-3">
         <MerchantMark planId={plan.id} />
         <div className="min-w-0 flex-1 basis-36">
@@ -55,12 +105,12 @@ export function PlanCard({ plan, stage, onSubscribe }: PlanCardProps) {
             {format.every(plan.periodMs)}
           </span>
         </div>
-        {stage === "done" ? (
+        {!otherTerms && stage === "done" ? (
           <Status>{t.plans.subscribed}</Status>
         ) : (
           begun && <Status tone="warn">{t.plans.inProgress}</Status>
         )}
-        {stage !== "done" && (
+        {!otherTerms && stage !== "done" && (
           <Button
             variant={begun ? "primary" : "secondary"}
             size="sm"
@@ -71,6 +121,11 @@ export function PlanCard({ plan, stage, onSubscribe }: PlanCardProps) {
           </Button>
         )}
       </div>
+      {otherTerms && (
+        <div className="mt-2">
+          <Notice kind="warning">{t.plans.otherTerms}</Notice>
+        </div>
+      )}
       <div className="mt-1.5">
         <MerchantDetails puller={plan.merchantKeyHash} payee={plan.payee} />
       </div>
@@ -133,9 +188,26 @@ export function SubscribeDialog({
     };
   });
 
-  // When period 0 starts: the permission's own start once it is on chain, and
-  // until then the one it would be given now.
+  // When a permission is already on chain, show its actual on-chain terms (OS-23).
   const granted = account?.permissions.find((each) => each.puller === terms?.puller);
+  const shownToken = granted?.token ?? terms?.token ?? tusdmToken(record?.tusdm ?? TUSDM);
+  const shownAmount = granted?.amount ?? terms?.amount ?? 0n;
+  const shownPeriodMs = granted?.periodMs ?? terms?.periodMs ?? 0;
+  const baseMembers =
+    account === null
+      ? []
+      : account.pendingMembers !== null
+        ? [
+            ...account.members.filter((m) => !account.pendingMembers!.removes.includes(m)),
+            ...account.pendingMembers.adds,
+          ]
+        : account.members;
+  const proposedMembers =
+    terms === null
+      ? baseMembers
+      : baseMembers.includes(terms.puller)
+        ? baseMembers
+        : [...baseMembers, terms.puller];
   const begins =
     terms === null
       ? null
@@ -200,10 +272,13 @@ export function SubscribeDialog({
         <div className="flex flex-col gap-5">
           <p className={PROSE}>
             {t.subscribe.summary(
-              format.token({ token: tusdmToken(record?.tusdm ?? TUSDM), quantity: terms.amount }),
-              format.every(terms.periodMs),
+              format.token({ token: shownToken, quantity: shownAmount }),
+              format.every(shownPeriodMs),
             )}
           </p>
+          {account !== null && stage === "propose" && (
+            <MembersPreview account={account} proposed={proposedMembers} />
+          )}
           {account === null && <Notice kind="warning">{t.plans.needAccount}</Notice>}
           {stage === "done" ? (
             <div
@@ -245,16 +320,24 @@ export function PlansCard({
   return (
     <Card title={t.plans.title} hint={t.plans.hint} className={className}>
       <ul className="flex flex-col divide-y divide-line">
-        {PLANS.map((plan) => (
-          <PlanCard
-            key={plan.id}
-            plan={plan}
-            stage={
-              account === null ? "addPermission" : subscribeStage(account, plan.merchantKeyHash, now)
-            }
-            onSubscribe={setChosen}
-          />
-        ))}
+        {PLANS.map((plan) => {
+          const existing = account?.permissions.find((p) => p.puller === plan.merchantKeyHash);
+          const assetUnit = unitOf(record?.tusdm ?? TUSDM);
+          const otherTerms =
+            existing !== undefined &&
+            !permissionMatchesPlan(existing, { ...plan, assetUnit });
+          return (
+            <PlanCard
+              key={plan.id}
+              plan={plan}
+              stage={
+                account === null ? "addPermission" : subscribeStage(account, plan.merchantKeyHash, now)
+              }
+              otherTerms={otherTerms}
+              onSubscribe={setChosen}
+            />
+          );
+        })}
       </ul>
       <SubscribeDialog
         terms={

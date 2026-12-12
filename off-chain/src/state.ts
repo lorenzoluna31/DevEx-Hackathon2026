@@ -1,5 +1,5 @@
-import type { IFetcher, UTxO } from "@meshsdk/core";
-import type { SettingsDatum } from "@contracts-library/meshjs";
+import { type IFetcher, minCoin, output, type TxBuilder, type UTxO } from "@meshsdk/core";
+import { type SettingsDatum, walletDatumToData } from "@contracts-library/meshjs";
 
 import type { AccountInstance } from "./account.js";
 import {
@@ -7,8 +7,12 @@ import {
   decodeWalletDatum,
   type DelegateEntry,
   type Permission,
+  permissionFromJson,
   permissionsFromJson,
   type PlutusJson,
+  plutusJsonToData,
+  unitOf,
+  withLastPeriod,
 } from "./codec.js";
 import { OneSignError } from "./errors.js";
 import {
@@ -18,7 +22,7 @@ import {
   type PullWindowOptions,
   type SlotClock,
 } from "./time.js";
-import { type Value, valueOf } from "./value.js";
+import { assetsOf, subtractValue, type Value, valueOf } from "./value.js";
 
 // Reading an account: the wallet UTxO and its Settings UTxO, decoded into what
 // a person or a builder needs. `decodeAccountState` is pure (data in, data
@@ -64,6 +68,8 @@ export type AccountState = {
   /** The tokens the wallet holds, by unit, without its own NFT. */
   tokens: Value;
   permissions: PermissionState[];
+  /** Entries in the permission list that failed to decode (when lenient mode is enabled). */
+  unreadablePermissions: { index: number; reason: string }[];
   /** The permissions as the datum holds them, in the same order. */
   permissionsJson: PlutusJson[];
   /** The wallet's `owner_deposit` entry, written back unchanged. */
@@ -103,13 +109,44 @@ function inlineDatum(utxo: UTxO, what: string): string {
  *   used to say which period each permission can be charged for at `now`.
  * @param charge How the validity range of a charge is chosen (`pullWindow`).
  */
+function hasSingleNft(utxo: UTxO, unit: string): boolean {
+  return (
+    utxo.output.amount.filter((a) => a.unit === unit).reduce((sum, a) => sum + BigInt(a.quantity), 0n) ===
+    1n
+  );
+}
+
+export type DecodeAccountOptions = {
+  /** Skip unreadable permission entries and report them in `unreadablePermissions` instead of throwing. */
+  allowUnreadablePermissions?: boolean;
+};
+
 export function decodeAccountState(
   instance: AccountInstance,
   snapshot: AccountSnapshot,
   clock: SlotClock,
   charge?: PullWindowOptions,
+  options?: DecodeAccountOptions,
 ): AccountState {
   const { walletUtxo, settingsUtxo, now } = snapshot;
+  if (!Number.isFinite(now) || now <= 0) {
+    throw new OneSignError("INVALID_ARGUMENT", "snapshot.now must be a positive finite number");
+  }
+  if (walletUtxo.output.address !== instance.wallet.address || !hasSingleNft(walletUtxo, instance.wallet.unit)) {
+    throw new OneSignError(
+      "UNEXPECTED_DATUM",
+      "The wallet UTxO does not sit at the account's wallet address with its NFT",
+    );
+  }
+  if (
+    settingsUtxo.output.address !== instance.settings.address ||
+    !hasSingleNft(settingsUtxo, instance.settings.unit)
+  ) {
+    throw new OneSignError(
+      "UNEXPECTED_DATUM",
+      "The Settings UTxO does not sit at the account's Settings address with its NFT",
+    );
+  }
 
   const wallet = decodeWalletDatum(inlineDatum(walletUtxo, "wallet"));
   const [spender, ...otherSpenders] = wallet.spenders;
@@ -136,14 +173,37 @@ export function decodeAccountState(
   const value = valueOf(walletUtxo.output.amount);
   const { lovelace = 0n, [instance.wallet.unit]: _nft, ...tokens } = value;
 
-  const permissions = permissionsFromJson(spender.json, instance.networkId).map(
-    (permission, index): PermissionState => ({
-      ...permission,
-      index,
-      pullerIsMember: members.includes(permission.puller),
-      charge: pullWindow(permission, now, clock, charge),
-    }),
-  );
+  const unreadablePermissions: { index: number; reason: string }[] = [];
+  let permissions: PermissionState[];
+  if (options?.allowUnreadablePermissions) {
+    permissions = [];
+    for (let index = 0; index < spender.json.list.length; index++) {
+      try {
+        const permission = permissionFromJson(spender.json.list[index]!, instance.networkId);
+        permissions.push({
+          ...permission,
+          index,
+          pullerIsMember: members.includes(permission.puller),
+          charge: pullWindow(permission, now, clock, charge),
+        });
+      } catch (error) {
+        if (error instanceof OneSignError && error.code === "UNEXPECTED_DATUM") {
+          unreadablePermissions.push({ index, reason: error.message });
+        } else {
+          throw error;
+        }
+      }
+    }
+  } else {
+    permissions = permissionsFromJson(spender.json, instance.networkId).map(
+      (permission, index): PermissionState => ({
+        ...permission,
+        index,
+        pullerIsMember: members.includes(permission.puller),
+        charge: pullWindow(permission, now, clock, charge),
+      }),
+    );
+  }
 
   return {
     instance,
@@ -154,6 +214,7 @@ export function decodeAccountState(
     lovelace,
     tokens,
     permissions,
+    unreadablePermissions,
     permissionsJson: spender.json.list,
     depositor,
     members,
@@ -171,6 +232,45 @@ export function decodeAccountState(
 }
 
 /**
+ * Lovelace shortfall (if any) preventing a `Pull` at `index` for `period`
+ * because the updated `last_period` increases the wallet datum's min-ADA.
+ */
+export async function pullAdaShortfall(
+  builder: TxBuilder,
+  state: AccountState,
+  index: number,
+  period: number,
+): Promise<bigint> {
+  const permission = state.permissions.find((p) => p.index === index);
+  const entry = state.permissionsJson[index];
+  if (permission === undefined || entry === undefined) return 0n;
+  const remaining = subtractValue(state.value, {
+    [unitOf(permission.asset)]: permission.amount,
+  });
+  const nextPermissions = state.permissionsJson.map((item, i) =>
+    plutusJsonToData(i === index ? withLastPeriod(item, period) : item),
+  );
+  const datum = walletDatumToData({
+    spenders: [
+      { scriptHash: state.instance.pullPermissions.scriptHash, data: nextPermissions },
+    ],
+    depositors: [
+      { scriptHash: state.depositor.scriptHash, data: state.depositor.data },
+    ],
+  });
+  const { params } = await builder.chain();
+  const needed = minCoin(
+    output({
+      address: state.walletUtxo.output.address,
+      value: assetsOf(remaining),
+      datum: { type: "inline", data: datum },
+    }),
+    params,
+  );
+  return needed > state.lovelace ? needed - state.lovelace : 0n;
+}
+
+/**
  * The chain's "now": the time of its latest block, POSIX ms. Validity ranges
  * built from it never start ahead of the slot the node checks them against,
  * as the local clock can while the next block is pending.
@@ -178,10 +278,20 @@ export function decodeAccountState(
 export async function chainTime(fetcher: IFetcher): Promise<number> {
   const block = await fetcher.get("blocks/latest");
   const time = Number(block?.time);
-  if (!Number.isFinite(time)) {
-    throw new OneSignError("ACCOUNT_NOT_FOUND", "The provider returned no latest block");
+  if (!Number.isFinite(time) || time <= 0) {
+    throw new Error("The provider returned an invalid latest block time");
   }
   return time * 1000;
+}
+
+function isNotFoundError(error: unknown): boolean {
+  if (typeof error === "object" && error !== null) {
+    const rec = error as { status?: unknown; response?: { status?: unknown }; message?: unknown };
+    if (rec.status === 404 || rec.response?.status === 404) return true;
+    if (typeof rec.message === "string" && /\b404\b|not found/i.test(rec.message)) return true;
+  }
+  if (typeof error === "string" && /\b404\b|not found/i.test(error)) return true;
+  return false;
 }
 
 /** The UTxO at `address` that holds the NFT `unit` and an inline datum. */
@@ -191,6 +301,14 @@ async function findNftUtxo(
   unit: string,
 ): Promise<UTxO | undefined> {
   const utxos = await fetcher.fetchAddressUTxOs(address, unit);
+  if (utxos.length === 0 && typeof fetcher.get === "function") {
+    try {
+      await fetcher.get(`addresses/${address}/utxos/${unit}`);
+    } catch (error) {
+      if (isNotFoundError(error)) return undefined;
+      throw error;
+    }
+  }
   return utxos.find(
     (utxo) =>
       utxo.output.plutusData !== undefined &&
