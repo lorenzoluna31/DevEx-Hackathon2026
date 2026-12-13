@@ -9,7 +9,8 @@ import "./motion.css";
 // appears in front (60 → 160) leaves the others where they are; what is being
 // typed counts them from the left (`from="left"`), so the digit typed at the
 // end is the one that is new. A character that appears rises into place.
-// Whoever asks for less motion sees the new value at once. It is drawn for
+// Whoever asks for less motion sees the new value at once, and so does a
+// figure that counts up (`quiet`): the count is its motion. It is drawn for
 // the eye only: the caller gives the figure in words to screen readers.
 
 const DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
@@ -41,10 +42,12 @@ export function RollingDigits({
   text,
   className,
   from = "right",
+  quiet = false,
 }: {
   text: string;
   className?: string;
   from?: "left" | "right";
+  quiet?: boolean;
 }) {
   const chars = [...text];
   const drawn = useRef(false);
@@ -52,11 +55,11 @@ export function RollingDigits({
     drawn.current = true;
   }, []);
   return (
-    <span className={`roll ${className ?? ""}`} aria-hidden>
+    <span className={`roll${quiet ? " roll--quiet" : ""} ${className ?? ""}`} aria-hidden>
       {chars.map((char, index) => {
         const place = from === "right" ? chars.length - index : index;
         const digit = char >= "0" && char <= "9";
-        return <Char key={`${digit ? "d" : "s"}${place}`} char={char} enter={drawn.current} />;
+        return <Char key={`${digit ? "d" : "s"}${place}`} char={char} enter={drawn.current && !quiet} />;
       })}
     </span>
   );

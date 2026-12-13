@@ -28,8 +28,78 @@
         document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
       })();
     </script>
+    <style>
+      /* The splash: OneSign's mark on the canvas, from the first paint until
+         the app has drawn itself (src/lib/reveal.ts takes it away). */
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: grid;
+        place-items: center;
+        background: #080b14;
+      }
+      [data-theme="light"] #splash {
+        background: #f3f5fb;
+      }
+      #splash svg {
+        width: 56px;
+        height: 56px;
+        animation: splash-in 420ms cubic-bezier(0.2, 0, 0, 1) both;
+      }
+      #splash.splash-out {
+        pointer-events: none;
+        animation: splash-out 340ms cubic-bezier(0.4, 0, 1, 1) both;
+      }
+      #splash.splash-out svg {
+        animation: splash-away 340ms cubic-bezier(0.4, 0, 1, 1) both;
+      }
+      @keyframes splash-in {
+        from {
+          opacity: 0;
+          transform: translateY(6px) scale(0.9);
+        }
+      }
+      @keyframes splash-out {
+        to {
+          opacity: 0;
+        }
+      }
+      @keyframes splash-away {
+        to {
+          transform: scale(1.08);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash svg,
+        #splash.splash-out,
+        #splash.splash-out svg {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <svg viewBox="0 0 32 32">
+        <defs>
+          <linearGradient id="splash-tile" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#0033AD" />
+            <stop offset="1" stop-color="#BE185D" />
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="8" fill="url(#splash-tile)" />
+        <circle cx="13.8" cy="16" r="6.4" fill="none" stroke="#fff" stroke-width="3.6" />
+        <path d="M13.8 7.8H26.4L24.5 11.4H13.8z" fill="#fff" />
+      </svg>
+    </div>
+    <script>
+      // Should the app never start, the splash still goes.
+      setTimeout(function () {
+        var splash = document.getElementById("splash");
+        if (splash !== null) splash.remove();
+      }, 8000);
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -5,7 +5,9 @@
 //
 //   node e2e/ui.mjs
 //
-// It checks that the sidebar opens with the keyboard's focus and closes with
+// It checks that the splash shows OneSign's mark from the first paint and
+// goes once the app has drawn itself, at once for whoever asks for less
+// motion; that the sidebar opens with the keyboard's focus and closes with
 // Escape, opens for a mouse that rests on it and closes once it leaves; that a
 // change of tab moves only the page that comes in, under the navigation, and
 // within the screen's width; that a phone has the floating pill, and an
@@ -51,11 +53,61 @@ async function open(path, { width = 1440, height = 900, mobile = false } = {}) {
   });
   await page.setViewport({ width, height, isMobile: mobile, hasTouch: mobile });
   await page.goto(`${base}${path}`, { waitUntil: "networkidle2", timeout: 60_000 });
+  // The splash of index.html covers the app until it has drawn itself.
+  await page.waitForFunction(() => document.getElementById("splash") === null, { timeout: 10_000 });
   return page;
+}
+
+/** When the splash left the page, in ms from its start, and how it looked at first. */
+async function splashOf({ reduced = false } = {}) {
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem("onesign.locale", "es");
+    localStorage.setItem("onesign.theme", "dark");
+    new MutationObserver((records, observer) => {
+      for (const { target } of records) {
+        // The moment it starts to leave: how it leaves.
+        if (target.id === "splash" && target.classList.contains("splash-out")) {
+          window.__splashLeaves = getComputedStyle(target).animationName;
+        }
+      }
+      if (document.body !== null && document.getElementById("splash") === null) {
+        window.__splashGone = performance.now();
+        observer.disconnect();
+      }
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  });
+  if (reduced) await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  await page.goto(`${base}/`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  const first = await page.evaluate(() => {
+    const splash = document.getElementById("splash");
+    return splash === null
+      ? null
+      : { mark: splash.querySelector("svg") !== null, opacity: getComputedStyle(splash).opacity };
+  });
+  await page.waitForFunction(() => window.__splashGone !== undefined, { timeout: 10_000 });
+  const gone = await page.evaluate(() => window.__splashGone);
+  const fades = await page.evaluate(() => window.__splashLeaves === "splash-out");
+  await page.close();
+  return { first, gone, fades };
 }
 
 try {
   console.log(`UI checks against ${base}`);
+
+  await check("the splash shows OneSign's mark from the first paint, and goes once the app is drawn", async () => {
+    const seen = await splashOf();
+    expect(seen.first?.mark === true && seen.first.opacity === "1", `at first: ${JSON.stringify(seen.first)}`);
+    expect(seen.fades, "it went without fading");
+    // Long enough for its mark to come in, never a flash.
+    expect(seen.gone >= 600, `it went after ${Math.round(seen.gone)} ms`);
+  });
+
+  await check("whoever asks for less motion gets the app with no fade", async () => {
+    const seen = await splashOf({ reduced: true });
+    expect(seen.first?.mark === true, "no splash at first");
+    expect(!seen.fades, "it faded");
+  });
   const desk = await open("/");
   const isOpen = () =>
     desk.evaluate(() => {

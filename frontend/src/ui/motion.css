@@ -29,6 +29,11 @@
   transition: transform 300ms cubic-bezier(0.2, 0, 0, 1);
 }
 
+/* A figure that counts up changes its digits at once: the count moves it. */
+.roll--quiet .roll-strip {
+  transition: none;
+}
+
 .roll-cell,
 .roll-ghost {
   display: block;

@@ -2,6 +2,7 @@ import { Activity, ArrowRight, Download, Link2, Store } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useDialogs } from "@/components/app/Dialogs";
+import { CountUpMoney } from "@/components/CountUpMoney";
 import { ActivitySheet } from "@/components/home/ActivitySheet";
 import { cardColorFor } from "@/components/home/walletColors";
 import { LeatherWallet, type WalletCard } from "@/components/home/LeatherWallet";
@@ -10,6 +11,7 @@ import { useFormat } from "@/hooks/useFormat";
 import { useHiddenBalance } from "@/hooks/useHiddenBalance";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { useNow } from "@/hooks/useNow";
+import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
 import { downloadBackup, useBackedUp } from "@/lib/backup";
 import { DOLLARS, TTEST_TOKEN } from "@/lib/onesign";
@@ -102,7 +104,7 @@ function SpendChart({ history }: { history: readonly HistoryEntry[] }) {
                 <div className="flex items-baseline justify-between gap-3 text-small">
                   <span className="truncate font-semibold text-ink">{format.merchant(row.puller)}</span>
                   <span className="shrink-0 tabular-nums text-ink-2">
-                    {format.money(row.total, TTEST_TOKEN)}
+                    <CountUpMoney id={`home.spend.${row.puller}`} quantity={row.total} token={TTEST_TOKEN} />
                     <span className="ml-2 text-ink-3">{t.home.chart.share(`${Math.round(share)}%`)}</span>
                   </span>
                 </div>
@@ -133,6 +135,9 @@ export function HomePage() {
   const now = useNow();
   const [hidden, toggleHidden] = useHiddenBalance();
   const { record, account, query, owned, isDemo, history } = useMyAccount();
+  // While the wallet of the last visit comes back, the page waits for it
+  // rather than greet a visitor for an instant.
+  const { restoring } = useWallet();
   const backedUp = useBackedUp(record?.address ?? null);
   const entries = history.status === "ready" ? history.history.entries : [];
 
@@ -152,8 +157,8 @@ export function HomePage() {
     .filter((x): x is { s: (typeof running)[number]; at: number } => x.at !== null)
     .sort((a, b) => a.at - b.at)[0];
   const paid = paidSince(entries, monthStart(now));
-  const showWelcome = !owned;
-  const loading = query.status === "loading" || (record !== null && query.status === "idle");
+  const showWelcome = !owned && !restoring;
+  const loading = restoring || query.status === "loading" || (record !== null && query.status === "idle");
 
   return (
     <div className="flex flex-col gap-6">
@@ -255,7 +260,7 @@ export function HomePage() {
             <div className="p-5">
               <p className="text-small text-ink-3">{t.home.summary.paidThisMonth}</p>
               <p className="mt-1 text-figure text-ink">
-                {hidden ? "••••" : format.money(paid, TTEST_TOKEN)}
+                {hidden ? "••••" : <CountUpMoney id="home.paid" quantity={paid} token={TTEST_TOKEN} />}
               </p>
             </div>
             <div className="p-5">

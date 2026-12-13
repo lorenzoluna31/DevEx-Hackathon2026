@@ -384,6 +384,11 @@ async function fill(page, label, value) {
 }
 
 /** Wait until the page shows `text` somewhere on screen. */
+/** The splash of index.html covers the app, and its clicks, until it has drawn itself. */
+async function splashGone(page) {
+  await page.waitForFunction(() => document.getElementById("splash") === null, { timeout: 10_000 });
+}
+
 async function seeText(page, text, timeout = 20_000) {
   await page.waitForFunction(
     (wanted) => document.body.innerText.includes(wanted),
@@ -654,6 +659,7 @@ async function main() {
     page.on("pageerror", (error) => log(`  [page error] ${error.message}`));
 
     await page.goto(base, { waitUntil: "networkidle2" });
+    await splashGone(page);
     await seeText(page, "Red de prueba · En línea", 60_000);
 
     /** Run a step, unless it is not asked for; keep what it did. */
@@ -761,6 +767,7 @@ async function main() {
         );
       }
       await page.goto(state.plan.url, { waitUntil: "networkidle2" });
+      await splashGone(page);
       await seeText(page, PLAN_NAME);
       const clicks = counter();
       const signedBefore = user.signed;

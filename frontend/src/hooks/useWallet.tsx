@@ -37,6 +37,8 @@ export type WalletContext = WalletState & {
   disconnect(): void;
   /** Whether the connected wallet is on another network than the app. */
   wrongNetwork: boolean;
+  /** Whether the wallet of the last visit is still being reconnected. */
+  restoring: boolean;
   /** The connected wallet, to sign with; null when none is connected. */
   session(): WalletSession | null;
   /** Read the wallet's address and balance again now. */
@@ -69,6 +71,7 @@ const Context = createContext<WalletContext>({
   connect: () => Promise.reject(new Error("No wallet provider")),
   disconnect: () => {},
   wrongNetwork: false,
+  restoring: false,
   session: () => null,
   refresh: () => Promise.resolve(),
 });
@@ -76,6 +79,7 @@ const Context = createContext<WalletContext>({
 export function WalletProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<WalletState>({ status: "disconnected" });
   const [installed, setInstalled] = useState<InstalledWallet[]>(installedWallets);
+  const [restoring, setRestoring] = useState(() => remembered() !== null);
   const session = useRef<WalletSession | null>(null);
 
   const rescan = useCallback(() => setInstalled(installedWallets()), []);
@@ -111,7 +115,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const reconnect = window.setTimeout(() => {
       const wallet = installedWallets().find((found) => found.id === last);
       if (!cancelled && wallet !== undefined && session.current === null) {
-        connect(wallet).catch(() => remember(null));
+        connect(wallet)
+          .catch(() => remember(null))
+          .finally(() => setRestoring(false));
+      } else {
+        setRestoring(false);
       }
     }, 400);
     return () => {
@@ -156,10 +164,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       connect,
       disconnect,
       wrongNetwork: state.status === "connected" && state.wallet.networkId !== NETWORK_ID,
+      restoring,
       session: currentSession,
       refresh,
     }),
-    [state, installed, rescan, connect, disconnect, currentSession, refresh],
+    [state, installed, rescan, connect, disconnect, restoring, currentSession, refresh],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

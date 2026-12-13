@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react";
 
+import { CountUpMoney } from "@/components/CountUpMoney";
 import { MerchantBadge } from "@/components/pages/SubscriptionsPage";
 import { useFormat } from "@/hooks/useFormat";
 import { useT } from "@/i18n";
@@ -46,7 +47,7 @@ export function MonthlyCard({ subscriptions, hidden }: MonthlyCardProps) {
       <span className="min-w-0 flex-1">
         <span className="block text-small font-medium text-ink-3">{t.home.monthly.title(format.per(cost.spanMs))}</span>
         <span className="mt-0.5 block text-figure tabular-nums text-ink">
-          {hidden ? "••••" : format.money(cost.total, TTEST_TOKEN)}
+          {hidden ? "••••" : <CountUpMoney id="home.monthly" quantity={cost.total} token={TTEST_TOKEN} />}
         </span>
       </span>
       <span aria-hidden className="flex shrink-0 items-center">

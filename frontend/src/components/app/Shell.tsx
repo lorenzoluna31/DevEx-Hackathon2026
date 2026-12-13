@@ -1,11 +1,11 @@
 import { Droplets, UserRound, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { CountUpMoney } from "@/components/CountUpMoney";
 import { LanguageToggle, NetworkStatus, ThemeToggle } from "@/components/ShellControls";
 import { WrongNetwork } from "@/components/WalletDialog";
 import { FAUCET_ENABLED } from "@/config/network";
 import { useChain } from "@/hooks/useChain";
-import { useFormat } from "@/hooks/useFormat";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { useTx } from "@/hooks/useTx";
 import { useWallet } from "@/hooks/useWallet";
@@ -15,6 +15,7 @@ import { TTEST_TOKEN } from "@/lib/onesign";
 import { go } from "@/lib/router";
 import type { Route } from "@/types";
 import { Button, IconButton } from "@/ui/Button";
+import { Bone } from "@/ui/Card";
 import { Logo } from "@/ui/Logo";
 import { Notice } from "@/ui/Notice";
 import { FOCUS } from "@/ui/tokens";
@@ -74,9 +75,10 @@ function TestnetBand() {
 
 function WalletButton() {
   const t = useT();
-  const format = useFormat();
   const wallet = useWallet();
   const dialogs = useDialogs();
+  // The wallet of the last visit coming back: its place, not a button.
+  if (wallet.restoring && wallet.status !== "connected") return <Bone className="h-9 w-36 rounded-full" />;
   if (wallet.status !== "connected") {
     return (
       <Button variant="primary" size="sm" icon={<Wallet />} onClick={() => dialogs.open("wallet")}>
@@ -99,7 +101,7 @@ function WalletButton() {
       />
       <span className="max-w-24 truncate">{wallet.wallet.name}</span>
       <span className="hidden tabular-nums text-ink-3 sm:inline">
-        {format.money(dollars, TTEST_TOKEN)}
+        <CountUpMoney id="top.balance" quantity={dollars} token={TTEST_TOKEN} />
       </span>
     </button>
   );

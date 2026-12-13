@@ -2,6 +2,7 @@ import { ArrowUpRight, Eye, EyeOff, Plus } from "lucide-react";
 import { type CSSProperties, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import { RollingDigits, splitDollars } from "@/ui/RollingDigits";
+import { useCountUp } from "@/ui/useCountUp";
 
 import { stackColors } from "./walletColors";
 import "./leather.css";
@@ -99,7 +100,6 @@ export function LeatherWallet(props: LeatherWalletProps) {
   const pocket = useBoxSize(pocketRef);
   const back = useBoxSize(backRef);
 
-  const amount = splitDollars(balance, locale);
   const visible = cards.slice(0, MAX_VISIBLE);
   const hiddenCount = cards.length - visible.length;
   const colors = stackColors(visible.map((card) => card.seed ?? card.id));
@@ -226,11 +226,7 @@ export function LeatherWallet(props: LeatherWalletProps) {
                 ) : (
                   <span className="lw-amount">
                     {/* The whole dollars large, the cents small and grey. */}
-                    <span aria-hidden>
-                      <span className="lw-currency">$</span>
-                      <RollingDigits text={amount.whole} />
-                      <RollingDigits text={amount.cents} className="lw-cents" />
-                    </span>
+                    <Balance balance={balance} locale={locale} />
                     <span className="sr-only">{formatBalance(balance)}</span>
                   </span>
                 )}
@@ -258,6 +254,23 @@ export function LeatherWallet(props: LeatherWalletProps) {
  * Where a card sits: `index` 0 is the frontmost and lowest. The cards above
  * it step up by one strip each, shrink a little and tilt by a degree or two.
  */
+/**
+ * The balance, the whole dollars large and the cents small: it counts up from
+ * zero the first time it shows, then its digits roll when it changes.
+ */
+function Balance({ balance, locale }: { balance: number; locale: string }) {
+  const shown = useCountUp("wallet.balance", balance);
+  const counting = shown !== balance;
+  const amount = splitDollars(shown, locale);
+  return (
+    <span aria-hidden>
+      <span className="lw-currency">$</span>
+      <RollingDigits text={amount.whole} quiet={counting} />
+      <RollingDigits text={amount.cents} className="lw-cents" quiet={counting} />
+    </span>
+  );
+}
+
 function slotStyle(index: number, count: number): CSSProperties {
   const tilt = [-0.6, 1.3, -1.7][index] ?? 0;
   return {
