@@ -10,6 +10,7 @@ import {
 
 import { useToasts } from "@/components/Toasts";
 import { useI18n } from "@/i18n";
+import { beginOperation, endOperation } from "@/lib/consent";
 import { type ErrorAction, errorActionOf, type HumanError, humanizeError } from "@/lib/errors";
 import { instanceOf } from "@/lib/onesign";
 import { scriptsOf } from "@/lib/refusal";
@@ -170,6 +171,9 @@ export function TxProvider({ children }: { children: ReactNode }) {
       setActivity({ key, phase: at.phase, txHash: at.txHash, title });
 
       const stop = new AbortController();
+      // What a wallet without a window of its own (the test wallet) signs
+      // for: this operation, once the person confirmed it (lib/consent.ts).
+      const operation = beginOperation(title);
       try {
         const tx = await openTxSession({
           chain,
@@ -231,6 +235,7 @@ export function TxProvider({ children }: { children: ReactNode }) {
         });
         return { ok: false, error };
       } finally {
+        endOperation(operation);
         stop.abort(new TxAbortedError());
         running.current = false;
         setActivity(null);

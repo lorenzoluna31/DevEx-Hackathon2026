@@ -1,4 +1,4 @@
-import { BrowserWallet, deserializeAddress } from "@meshsdk/core";
+import { type Asset, BrowserWallet, deserializeAddress, type Signer } from "@meshsdk/core";
 
 import { TTEST, TUSDM } from "@/config/network";
 import type { ConnectedWallet, InstalledWallet } from "@/types";
@@ -31,11 +31,33 @@ export function paymentKeyHashOf(address: string): string | null {
   }
 }
 
+/**
+ * What the app asks of a wallet, and nothing more: its addresses, balance and
+ * network, and a signature for each transaction. An extension answers it
+ * (MeshJS `BrowserWallet`), or the test wallet of this browser
+ * (`lib/testWallet.ts`). The app asks no wallet for its UTxOs or collateral:
+ * the payer's UTxOs are read on the chain, by address (`lib/tx.ts`).
+ */
+export type WalletApi = {
+  getChangeAddress(): Promise<string>;
+  getUsedAddresses(): Promise<string[]>;
+  getUnusedAddresses(): Promise<string[]>;
+  getBalance(): Promise<Asset[]>;
+  getNetworkId(): Promise<number>;
+  /**
+   * What the transaction builder asks for signatures: an extension's CIP-30
+   * api, asked `signTx(cbor, true)`, or the test wallet's signer.
+   */
+  walletInstance: Signer;
+};
+
 /** A wallet the person let this page use. */
 export type WalletSession = {
   id: string;
   name: string;
-  api: BrowserWallet;
+  /** An extension, or the test wallet kept in this browser. */
+  kind: "extension" | "test";
+  api: WalletApi;
 };
 
 /**
@@ -45,7 +67,7 @@ export type WalletSession = {
  * @throws whatever the wallet answers when the person declines
  */
 export async function enableWallet(wallet: InstalledWallet): Promise<WalletSession> {
-  return { ...wallet, api: await BrowserWallet.enable(wallet.id) };
+  return { ...wallet, kind: "extension", api: await BrowserWallet.enable(wallet.id) };
 }
 
 /** What the wallet says about itself now: address, balance and network. */

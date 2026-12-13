@@ -26,7 +26,9 @@ import { payingAddresses, paymentKeyHashOf, type WalletSession } from "./wallet"
 // the off-chain library, which return unsigned transactions, and the chain.
 //
 //   1. the payer is the connected wallet: its addresses, read on the chain;
-//   2. the wallet signs, through CIP-30: `signTx(cbor, true)`;
+//   2. the wallet signs, through CIP-30: `signTx(cbor, true)`; or the test
+//      wallet of the page does, once the person slid to confirm
+//      (lib/testWallet.ts, lib/consent.ts);
 //   3. the provider submits, so that a refusal is in the node's own words;
 //   4. the transaction is looked for until it is in a block and the provider
 //      lists its outputs. Only then is anything on screen read again: no

@@ -2,6 +2,7 @@ import { ArrowRight, LoaderCircle } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 
 import { useT } from "@/i18n";
+import { noteSlide } from "@/lib/consent";
 import { release, slideKey, slideShare } from "@/lib/slide";
 
 import { FOCUS } from "./tokens";
@@ -61,6 +62,8 @@ export function SlideToConfirm({ action, onConfirm, busy = false, status, tone =
     if (disabled || held) return;
     setShare(1);
     setConfirmed(true);
+    // The person's gesture: what lets the test wallet sign the operation it starts.
+    noteSlide();
     onConfirm(point);
   };
 

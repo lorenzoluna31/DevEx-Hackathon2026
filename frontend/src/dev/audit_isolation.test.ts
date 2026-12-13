@@ -108,8 +108,10 @@ describe("audit: what the app's own code never does", () => {
     expect(using(/location\.hash|document\.referrer|document\.cookie|window\.name/)).toEqual([]);
   });
 
-  it("keeps things in localStorage alone, from seven modules, under eight keys", () => {
+  it("keeps things in localStorage alone, from eight modules, under nine keys", () => {
     expect(using(/sessionStorage|indexedDB|caches\.open/)).toEqual([]);
+    // lib/testWallet.ts keeps the 24 words of the test wallet of this browser,
+    // on a test network only (OS-25 in docs/audit.md).
     expect(using(/localStorage/)).toEqual([
       "../hooks/useHiddenBalance.ts",
       "../hooks/useTheme.ts",
@@ -118,6 +120,7 @@ describe("audit: what the app's own code never does", () => {
       "../lib/accounts.ts",
       "../lib/backup.ts",
       "../lib/business.ts",
+      "../lib/testWallet.ts",
     ]);
     const keys = shipped
       .flatMap(([, source]) => [...source.matchAll(/["'](onesign\.[A-Za-z0-9.]+)["']/g)])
@@ -129,6 +132,7 @@ describe("audit: what the app's own code never does", () => {
       "onesign.business.v1",
       "onesign.creating.v1",
       "onesign.locale",
+      "onesign.testWallet.v1",
       "onesign.theme",
       "onesign.wallet",
     ]);
@@ -145,5 +149,9 @@ describe("audit: what the app's own code never does", () => {
     expect(using(/\.signData\s*\(|\.submitTx\s*\(|getCollateral\s*\(/)).toEqual([]);
     expect(using(/\.signTx\s*\(/)).toEqual([]);
     expect(using(/\.sign\(\{\s*signers:/)).toEqual(["../lib/tx.ts"]);
+    // The test wallet of the page is a wallet: it gives the builder the
+    // witnesses it asks for, in one module, behind "Slide to confirm".
+    expect(using(/\.signTxWitnesses\s*\(/)).toEqual(["../lib/testWallet.ts"]);
+    expect(using(/consentToSign/)).toEqual(["../lib/consent.ts", "../lib/testWallet.ts"]);
   });
 });

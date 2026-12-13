@@ -163,12 +163,12 @@ describe("confirmTx", () => {
       getNetworkId: async () => 0,
       walletInstance: {},
     };
-    const connected = await readWallet({ id: "fake", name: "Fake", api: fakeApi as never });
+    const connected = await readWallet({ id: "fake", name: "Fake", kind: "extension", api: fakeApi as never });
     expect(connected.keyHashes).toHaveLength(2);
 
     const session = await openTxSession({
       chain: { reader: {} as never, builder: {} as never },
-      wallet: { id: "fake", name: "Fake", api: fakeApi as never },
+      wallet: { id: "fake", name: "Fake", kind: "extension", api: fakeApi as never },
       onProgress: () => {},
       signal: new AbortController().signal,
     });
