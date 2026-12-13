@@ -4,6 +4,7 @@
 // address of its own and a balance this script sets, and signs nothing.
 //
 //   node e2e/own-wallet.mjs
+//   ONESIGN_URL=https://onesign.pages.dev node e2e/own-wallet.mjs   # the published app
 //
 // It checks that with no wallet the app shows the sample account, marked as
 // such; that a wallet with no account here starts at zero, with nothing of the
@@ -81,9 +82,12 @@ function inject({ address, balance }) {
   localStorage.setItem("onesign.wallet", "test");
 }
 
-const server = await createServer({ root: resolve(here, ".."), logLevel: "error", server: { port: 0, strictPort: false } });
-await server.listen();
-const base = server.resolvedUrls.local[0].replace(/\/+$/, "");
+// Against the app published at ONESIGN_URL, or a development server of its own.
+const server = process.env.ONESIGN_URL
+  ? null
+  : await createServer({ root: resolve(here, ".."), logLevel: "error", server: { port: 0, strictPort: false } });
+await server?.listen();
+const base = (process.env.ONESIGN_URL ?? server?.resolvedUrls.local[0] ?? "").replace(/\/+$/, "");
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true });
 
 async function open(path, wallet, { width = 1440, height = 900 } = {}) {
@@ -208,7 +212,7 @@ try {
   await page.close();
 } finally {
   await browser.close();
-  await server.close();
+  await server?.close();
 }
 
 const failed = results.filter((each) => !each.ok);
