@@ -50,11 +50,15 @@ just frontend                            # http://localhost:5173
 
 - **The key** goes in `frontend/.env` as `VITE_PROVIDER_API_KEY`; for a Blockfrost project id, also set `VITE_PROVIDER=blockfrost` (Demeter is the default). [`frontend/.env.example`](frontend/.env.example) says where each provider shows its key. It has to be a key of a test network: Vite puts it in the page.
 - **`just frontend`** installs the dependencies, builds the validators and starts the app. It opens on the [demo account](#deployed-on-preprod), read live from preprod: looking needs no wallet.
-- **The app speaks to someone who has never used crypto**, in Spanish by default and in English: four tabs (Inicio, Suscripciones, Actividad, Mi negocio), a three-step onboarding (connect a wallet, create the account, add money), and no protocol word outside a "Technical details" disclosure.
+- **The app speaks to someone who has never used crypto**, in Spanish by default and in English: four places (Inicio, Suscripciones, Actividad, Mi negocio) in a sidebar of glass on a desktop and a floating pill on a phone, a three-step onboarding (connect a wallet, create the account, add money), and no protocol word outside a "Technical details" disclosure.
 - **With a CIP-30 wallet on preprod** (Lace, Eternl and others) every button sends a real transaction, signed in the wallet: create an account, add money, subscribe from a plan's link, cancel, send to someone.
 - **Test money** is one button away on preprod: "Conseguir saldo de prueba" mints 100 tTEST, a test token under a native policy with no conditions, to the connected wallet. No validator was redeployed for it.
 - **Any wallet can be a merchant.** In Mi negocio it creates a plan (name, price, how often), shares its link or QR code, and charges its customers with "Cobrar ahora". A charge is refused before anything is signed when the customer's subscription is not one of the merchant's plans, at that price, that frequency and that destination.
 - **The three attacks** that the earlier Security view sent are now a command of the off-chain CLI, against the demo account on preprod: `just -f off-chain/Justfile attack <double|over|elsewhere>`. To play every role yourself, run the same flow on a local devnet: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).
+
+![On a phone: the activity sheet opens over the screen, a card of the wallet flies to its subscription, and Enviar takes the amount from its own keypad before the slide to confirm](docs/screenshots/motion-375.gif)
+
+*The app on a phone, with the demo account read live from preprod (`node frontend/e2e/screenshots.mjs --motion`). The slider is let go before its end, so nothing is sent.*
 
 More about the app, with screenshots of every view: [frontend/README.md](frontend/README.md).
 

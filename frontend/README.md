@@ -39,7 +39,8 @@ the validators are missing.
 | `npm run build` | Type-check, then a production build in `dist/`, with its Content Security Policy |
 | `just build-public` | A production build for serving to the public: it refuses to build while a provider key is set, since Vite would write it into the page (OS-05) |
 | `just e2e-preprod` | The whole flow in a headless Chrome, with real transactions on preprod (see [Tests](#tests)) |
-| `node e2e/screenshots.mjs` | The screenshots of `docs/screenshots`, from a running development server; it signs nothing |
+| `just e2e-ui` | The sidebar, the phone's pill, the activity sheet and the slide to confirm in a headless Chrome, against a development server it starts itself; no wallet and no transaction |
+| `node e2e/screenshots.mjs` | The screenshots of `docs/screenshots`, from a running development server; it signs nothing. `--only <name>` takes some of them; `--motion` records instead the GIF of the home's motion on a phone (it needs ffmpeg) |
 | `node scripts/icons.mjs` | The app's icons and its social preview image, drawn from the logo |
 
 ### Configuration
@@ -144,10 +145,15 @@ desktop width in [`../docs/screenshots`](../docs/screenshots).
 
 | | | |
 |---|---|---|
-| ![Inicio: the balance in a leather wallet, a subscription peeking out](../docs/screenshots/home-dark-375.webp) Inicio | ![Suscripciones: a card with the bar to the next charge](../docs/screenshots/subscriptions-dark-375.webp) Suscripciones | ![The link of a plan: the price, the promise, one button](../docs/screenshots/subscribe-dark-375.webp) The link of a plan |
+| ![Inicio: the balance in a leather wallet, a subscription peeking out, what the subscriptions cost](../docs/screenshots/home-dark-375.webp) Inicio | ![Suscripciones: a card with the bar to the next charge](../docs/screenshots/subscriptions-dark-375.webp) Suscripciones | ![The link of a plan: the price, the promise, the slide to confirm](../docs/screenshots/subscribe-dark-375.webp) The link of a plan |
 | ![Mi negocio: plans and customers](../docs/screenshots/business-dark-375.webp) Mi negocio | ![The onboarding: three steps](../docs/screenshots/onboarding-dark-375.webp) The onboarding | ![Inicio in the light theme](../docs/screenshots/home-light-375.webp) The light theme |
+| ![The activity, opened over the screen as a light sheet](../docs/screenshots/activity-sheet-dark-375.webp) The activity sheet | ![Enviar: the amount set large, with its keypad, and the slide to confirm](../docs/screenshots/send-dark-375.webp) Enviar | ![The home's motion: the activity sheet, a card flying to its subscription, Enviar with its keypad](../docs/screenshots/motion-375.gif) In motion |
 
-![Inicio on a desktop](../docs/screenshots/home-dark-desktop.webp)
+On a desktop, the sidebar of glass, at rest and open:
+
+![Inicio on a desktop, the sidebar at rest](../docs/screenshots/sidebar-closed-dark.webp)
+
+![Inicio on a desktop, the sidebar open over the content](../docs/screenshots/sidebar-open-dark.webp)
 
 ## How it is put together
 
@@ -214,6 +220,15 @@ public/        the font, the icons, the manifest
   in-memory chain, with the compiled scripts evaluated on every transaction,
   and a flow cut short goes on from where it was. A charge whose terms are not
   the plan's is refused before anything is built.
+- **The browser checks of the interface** (`just e2e-ui`, not part of
+  `test`, which needs no browser): in a headless Chrome, against a development
+  server the script starts itself, with no wallet and no transaction. The
+  sidebar opens with the keyboard's focus and closes with Escape, and opens
+  for a mouse that rests on it; a phone has the floating pill, and its
+  activity sheet opens over the whole screen and closes with Escape; on the
+  playground, the slider confirms with Enter, does not confirm when let go
+  early, comes back after a failure, and offers a visible "Confirmar" to the
+  keyboard.
 - **The browser test on preprod** (`just e2e-preprod`, not part of `test`):
   the app in a headless Chrome, with real transactions. A CIP-30 provider
   injected by the test stands in for a wallet extension; it signs with the
@@ -226,7 +241,10 @@ public/        the font, the icons, the manifest
 Dark by default, one gradient from Cardano blue (`#0033AD`) to pink
 (`#BE185D`), numbers set large in tabular figures, and the account as a
 leather wallet drawn in CSS. Green, amber and red say how something stands and
-nothing else. Motion lasts 150 to 250 ms and stops for whoever asks for less.
+nothing else. Motion follows the hand (a sheet under the finger, a card that
+flies to its subscription, digits that roll, a slide to confirm and a circle
+that grows from where it was let go), moves only `transform`, `opacity` and
+`clip-path`, and stops for whoever asks for less.
 The tokens are theme variables in `src/index.css`, the recipes built from them
 are in `src/ui/tokens.ts`, and `src/ui/contrast.test.ts` computes the WCAG
 contrast of both palettes. The whole of it is described in
