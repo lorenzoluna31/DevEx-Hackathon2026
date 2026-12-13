@@ -217,8 +217,8 @@ export const en: Messages = {
     hello: "Hello",
     helloSub: "This is what is happening with your money.",
     demoNote: "You're looking at the sample account",
-    /** On the sample account: its merchant charges it by itself, as a real one would. */
-    demoAutoCharge: (name: string, per: string) => `${name} charges automatically ${per}`,
+    /** On the sample account: the OneSign collector charges its merchant's plan, never more than once a period. */
+    demoAutoCharge: (name: string, per: string) => `${name}: charged by the OneSign collector, at most once ${per}`,
     backToMine: "Back to my account",
     startsAtZero: "Your account starts at zero. Follow these steps to create it.",
     walletLabel: (balance: string, count: number) =>
@@ -278,8 +278,8 @@ export const en: Messages = {
     emptyAction: "Paste a merchant's link",
     nextCharge: "Next charge",
     paidTotal: "Paid in total",
-    /** On the sample account, the merchant that charges it by itself. */
-    autoCharge: (per: string) => `Charges automatically ${per}`,
+    /** On the sample account, the merchant whose plan the OneSign collector charges. */
+    autoCharge: (per: string) => `Charged by the OneSign collector, at most once ${per}`,
     lastCharge: (ago: string) => `last charge ${ago}`,
     since: "Since",
     untilNext: "Until the next charge",
