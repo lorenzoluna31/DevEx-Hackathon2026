@@ -7,8 +7,9 @@
 //
 // It checks that the sidebar opens with the keyboard's focus and closes with
 // Escape, opens for a mouse that rests on it and closes once it leaves; that
-// a phone has the floating pill; and that the slider confirms with Enter, does
-// not confirm when let go early, and shows the success screen.
+// a phone has the floating pill, and an activity sheet that opens over the
+// whole screen, top bar included; and that the slider confirms with Enter,
+// does not confirm when let go early, and shows the success screen.
 
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,6 +111,21 @@ try {
       links: document.querySelectorAll("nav.mnav a[aria-label]").length,
     }));
     expect(shown.pill && !shown.sidebar && shown.links === 4, JSON.stringify(shown));
+  });
+
+  await check("the activity sheet opens over the whole screen, above the top bar, and Escape closes it", async () => {
+    await phone.waitForSelector(".sheet-handle", { timeout: 20_000 });
+    await phone.evaluate(() => document.querySelector(".sheet-handle").click());
+    await phone.waitForSelector(".sheet[data-expanded]", { timeout: 3_000 });
+    await wait(700);
+    const covered = await phone.evaluate(() => {
+      const head = document.querySelector(".sheet-head").getBoundingClientRect();
+      const hit = document.elementFromPoint(head.left + head.width / 2, head.top + head.height / 2);
+      return hit?.closest(".sheet") === null ? (hit?.tagName ?? "nothing") : null;
+    });
+    expect(covered === null, `its head is under ${covered}`);
+    await phone.keyboard.press("Escape");
+    await phone.waitForFunction(() => document.querySelector(".sheet[data-expanded]") === null, { timeout: 3_000 });
   });
   await phone.close();
 

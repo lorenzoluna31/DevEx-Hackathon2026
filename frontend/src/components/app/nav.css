@@ -394,7 +394,10 @@
    from the right and an earlier one from the left, in 250 ms; a wallet card
    that was pressed flies to its place among the subscriptions in 400 ms while
    the rest fades. Only transform and opacity move. */
-.page {
+/* Named only while a change of page runs: a name makes the page a stacking
+   context of its own, and the activity sheet, opened over the screen from
+   inside it, would then go under the top bar. */
+html[data-nav-way] .page {
   view-transition-name: page;
 }
 
