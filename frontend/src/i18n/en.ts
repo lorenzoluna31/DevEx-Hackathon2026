@@ -72,6 +72,7 @@ export const en: Messages = {
     activity: "Activity",
     business: "My business",
     playground: "Playground",
+    menu: "Menu",
   },
 
   header: {
@@ -209,6 +210,21 @@ export const en: Messages = {
       button: "Get started",
     },
     lowAda: "Your account is low on ADA for fees. Add money and it is topped up.",
+    monthly: {
+      title: (per: string) => `You pay ${per}`,
+      open: "See my subscriptions",
+      more: (count: number) => `and ${count} more`,
+    },
+    sheet: {
+      expand: "See all activity",
+      collapse: "Back to home",
+      filter: "Filter movements",
+      search: "Find a merchant",
+      searchLabel: "Search by merchant",
+      searchPlaceholder: "Merchant name",
+      kinds: { all: "All", in: "Money in", out: "Money out" },
+      noMatch: "No movement matches.",
+    },
   },
 
   subscriptions: {
@@ -342,6 +358,24 @@ export const en: Messages = {
     },
     openTx: "View in the explorer",
     detail: "Details",
+    status: { done: "Confirmed", pending: "Confirming", failed: "Did not go through" },
+  },
+
+  confirm: {
+    slide: "Slide to confirm",
+    slideLabel: (action: string) => `${action}: slide to confirm`,
+    button: "Confirm",
+  },
+
+  success: {
+    sent: (amount: string) => `${amount} sent`,
+    sentTo: (to: string) => `To ${to}`,
+    loaded: (amount: string) => `${amount} added`,
+    loadedBody: "It is in your account now.",
+    subscribed: (name: string) => `You subscribed to ${name}`,
+    cancelled: "Subscription cancelled",
+    cancelledBody: (name: string) => `${name} can no longer charge you.`,
+    close: "Tap to close",
   },
 
   business: {

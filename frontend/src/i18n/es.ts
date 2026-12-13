@@ -78,6 +78,8 @@ export const es = {
     activity: "Actividad",
     business: "Mi negocio",
     playground: "Playground",
+    /** The button that opens the sidebar where there is no mouse to hover it. */
+    menu: "Menú",
   },
 
   header: {
@@ -215,6 +217,23 @@ export const es = {
       button: "Empezar",
     },
     lowAda: "A tu cuenta le queda poco ADA para comisiones. Cargá saldo y se suma solo.",
+    /** "Pagás por mes": what the running subscriptions cost, with their merchants. */
+    monthly: {
+      title: (per: string) => `Pagás ${per}`,
+      open: "Ver mis suscripciones",
+      more: (count: number) => `y ${count} más`,
+    },
+    /** The sheet of the latest movements, on a phone's home. */
+    sheet: {
+      expand: "Ver toda la actividad",
+      collapse: "Volver al inicio",
+      filter: "Filtrar movimientos",
+      search: "Buscar un comercio",
+      searchLabel: "Buscar por comercio",
+      searchPlaceholder: "Nombre del comercio",
+      kinds: { all: "Todo", in: "Entradas", out: "Salidas" },
+      noMatch: "Ningún movimiento coincide.",
+    },
   },
 
   subscriptions: {
@@ -349,6 +368,27 @@ export const es = {
     },
     openTx: "Ver en el explorador",
     detail: "Detalle",
+    /** The dot on a movement's badge: how it stands. */
+    status: { done: "Confirmado", pending: "Confirmando", failed: "No se hizo" },
+  },
+
+  /** "Deslizá para confirmar": the step before the wallet is asked to sign. */
+  confirm: {
+    slide: "Deslizá para confirmar",
+    slideLabel: (action: string) => `${action}: deslizá para confirmar`,
+    button: "Confirmar",
+  },
+
+  /** The screen that says it is done, once the movement is confirmed. */
+  success: {
+    sent: (amount: string) => `${amount} enviados`,
+    sentTo: (to: string) => `A ${to}`,
+    loaded: (amount: string) => `${amount} cargados`,
+    loadedBody: "Ya está en tu cuenta.",
+    subscribed: (name: string) => `Te suscribiste a ${name}`,
+    cancelled: "Suscripción cancelada",
+    cancelledBody: (name: string) => `${name} ya no te puede cobrar.`,
+    close: "Tocá para cerrar",
   },
 
   business: {
