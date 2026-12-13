@@ -41,37 +41,49 @@
   visibility: hidden;
 }
 
-/* --- Digits typed into an amount (AmountInput.tsx). --- */
+/* --- An amount being typed (Field.tsx): the input's own text is unseen and
+   the same text is drawn over it, where each digit typed rises into place.
+   The caret and the selection are still the input's, and fall where its text
+   is: both use the same font, size and digits of one width. --- */
 
-.typed-char {
-  display: inline-block;
-  animation: typed-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
+.typed-input {
+  font-kerning: none;
 }
 
-@keyframes typed-in {
+.typed-input[data-typed] {
+  -webkit-text-fill-color: transparent;
+}
+
+.typed-over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  /* The input's padding (px-3.5) and its border. */
+  padding: 0 calc(0.875rem + 1px);
+  overflow: hidden;
+  pointer-events: none;
+  font-kerning: none;
+}
+
+.typed-over .roll {
+  white-space: pre;
+}
+
+/* --- A character that appears in a figure: a digit typed into an amount. --- */
+
+.roll-sep.roll-in {
+  display: inline-block;
+}
+
+.roll-in {
+  animation: roll-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes roll-in {
   from {
     opacity: 0;
     transform: translateY(0.35em);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.typed-out {
-  display: inline-block;
-  animation: typed-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
-}
-
-@keyframes typed-out {
-  from {
-    opacity: 1;
-    transform: none;
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-0.35em);
   }
 }
 
@@ -79,8 +91,7 @@
   .roll-strip {
     transition: none;
   }
-  .typed-char,
-  .typed-out {
+  .roll-in {
     animation: none;
   }
 }

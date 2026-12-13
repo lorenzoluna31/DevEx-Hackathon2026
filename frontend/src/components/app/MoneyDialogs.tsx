@@ -15,6 +15,7 @@ import type { TokenInfo } from "@/types";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Notice, Reason } from "@/ui/Notice";
+import { RollingDigits } from "@/ui/RollingDigits";
 import { type ConfirmPoint, SlideToConfirm } from "@/ui/SlideToConfirm";
 import { type Success, SuccessOverlay } from "@/ui/SuccessOverlay";
 import { CAPTION, FOCUS, PROSE } from "@/ui/tokens";
@@ -285,7 +286,8 @@ export function SendDialog({ open, onClose }: { open: boolean; onClose(): void }
                   sending ? "text-ok" : "text-ink"
                 }`}
               >
-                {shown}
+                <span className="sr-only">{shown}</span>
+                <RollingDigits text={shown} />
               </p>
               <SlideToConfirm
                 key={attempt}
