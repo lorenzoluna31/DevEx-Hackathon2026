@@ -49,14 +49,39 @@ the validators are missing.
 
 | Variable | Value |
 |---|---|
-| `VITE_PROVIDER` | `demeter` (default) or `blockfrost` |
-| `VITE_PROVIDER_API_KEY` | A Demeter API key for preprod, or a Blockfrost project id that starts with `preprod` |
+| `VITE_PROVIDER` | `demeter` (default), `blockfrost`, or `proxy` (the hosted app: no key, see below) |
+| `VITE_PROVIDER_API_KEY` | A Demeter API key for preprod, or a Blockfrost project id that starts with `preprod`; none with `proxy` |
 
 Vite inlines both into the bundle, where anyone who opens the page can read
 them: use a key of a test network, never a mainnet key, and use
-`just build-public` for anything served to others. For a production
-deployment, put a backend proxy in front of the provider so the API key stays
-on the server instead of entering the client bundle.
+`just build-public` for anything served to others. The hosted app keeps the key
+on the server instead (next section).
+
+### Publishing
+
+The app is published on Cloudflare Pages at <https://onesign.pages.dev>, from
+the root of the repository:
+
+```bash
+just deploy-web            # the project `onesign`; `just deploy-web other` for another
+```
+
+It builds the validators (the blueprint is not in git), builds the app with
+`VITE_PROVIDER=proxy` and a blank key, stops if `dist/` holds a Demeter key or
+the key of `.env.local`, or if its policy lets the page reach another host,
+and deploys `dist/` with the Pages Function of `functions/api/chain/`. The page
+reads `/api/chain/<path>` on its own origin; the function
+(`server/chainProxy.ts`) forwards only the paths the app uses to Demeter, with
+the key the project holds as the secret `DEMETER_API_KEY`, and answers 404 to
+anything else (deviation D9 of `docs/design.md`). The build also writes
+`dist/_headers`: the Content Security Policy as an HTTP header, with
+`frame-ancestors 'none'`.
+
+The project's owner does three things once, in their own terminal, with
+`npx wrangler@4.173.1`: `login`, `pages project create onesign
+--production-branch master`, and `pages secret put DEMETER_API_KEY
+--project-name onesign`, which asks for the key, so that it is in no file and
+in no shell history. A secret applies to the deployments made after it is set.
 
 ### The wallet
 

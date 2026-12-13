@@ -62,7 +62,7 @@ State on 13 December 2026: 27 Fixed, 14 Acknowledged, 0 Open. The five Medium fi
 | OS-02 | Medium | CONFIRMED | Fixed in f462d57, 6650dc0 | A merchant's charge is built for whatever permission names its key: payee, asset and amount are never compared with what it sold |
 | OS-03 | Medium | CONFIRMED | Fixed in 6650dc0 | A pasted record's `tusdm` field decides which asset the app calls "tUSDM" |
 | OS-04 | Medium | CONFIRMED | Fixed in 6650dc0 | The only copy of an account's parameters is one entry of the browser's storage |
-| OS-05 | Medium | CONFIRMED | Fixed in 6650dc0 | The provider's API key is part of the JavaScript the browser downloads |
+| OS-05 | Medium | CONFIRMED | Fixed in 6650dc0; resolved for the hosted app in a1bbc24 | The provider's API key is part of the JavaScript the browser downloads |
 | OS-06 | Low | CONFIRMED | Fixed in 6650dc0 | A puller that is not a member can charge as soon as any member co-signs |
 | OS-07 | Low | CONFIRMED | Fixed in 5c5192b | An account cannot be left with the app or the CLI |
 | OS-08 | Low | CONFIRMED | Fixed in efc3210 and 5c5192b | The protection of limitation L1 was never run against the compiled wallet |
@@ -237,7 +237,7 @@ While an account is being created the app keeps a pending record that has no wal
 
 ### OS-05 — The provider's API key is part of the JavaScript the browser downloads
 
-- **Severity:** Medium · **Status:** CONFIRMED · **State:** Fixed in 6650dc0: `just -f frontend/Justfile build-public` refuses to build while a provider key is set where Vite would read it, and deletes `dist/` if a key turns up in it, so a bundle meant to be published carries none; `just frontend` and the development server still read the key of `frontend/.env.local` for local use, and the docs say that a key in a bundle is public.
+- **Severity:** Medium · **Status:** CONFIRMED · **State:** Fixed in 6650dc0: `just -f frontend/Justfile build-public` refuses to build while a provider key is set where Vite would read it, and deletes `dist/` if a key turns up in it, so a bundle meant to be published carries none; `just frontend` and the development server still read the key of `frontend/.env.local` for local use, and the docs say that a key in a bundle is public. **Resolved for the hosted app** in a1bbc24 (phase 6i): the version published at <https://onesign.pages.dev> is built with `VITE_PROVIDER=proxy` and no key, reads preprod through a Cloudflare Pages Function on its own origin that holds the key as a secret and lets through only the paths the app uses (deviation D9 of design.md), and `just deploy-web` refuses to publish a `dist/` that holds a Demeter key or the key of `frontend/.env.local`.
 - **Location:** `frontend/src/hooks/useChain.tsx:44`; `frontend/src/lib/provider.ts:41-65`; `off-chain/src/network.ts:12-13`; `frontend/.env.example:5-9`, `23`
 
 **Description.** `VITE_PROVIDER_API_KEY` is read through `import.meta.env`, which Vite writes into the bundle. A build made with a dummy key holds that key once, in `frontend/dist/assets/index-*.js`, next to `VITE_PROVIDER`. It is in no other file of the build, and the build holds no source map, no `.env` content and no mnemonic. At run time the key is also in every request: the first label of the host name for Demeter, a header for Blockfrost.

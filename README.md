@@ -6,6 +6,8 @@
 
 Recurring crypto payments with no prepayment: your funds stay in your wallet until the day you're charged.
 
+**Live app (preprod): [onesign.pages.dev](https://onesign.pages.dev)**. It opens on the demo account, read live from the chain; connect a Lace or Eternl wallet set to Preprod to use your own.
+
 ![The web app on preprod: the home screen, with the account's balance in a wallet and its subscriptions peeking out of it](docs/screenshots/home-dark-desktop.webp)
 
 ## The problem

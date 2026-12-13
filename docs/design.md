@@ -365,7 +365,8 @@ references are explained in
 [section 11](#11-library-verification-contractslibrary-v020). D6 to D8 are of
 another kind: they are where the demo and the app as built differ from
 section 5 and from the references of a phase, and the library has no part in
-them.
+them. D9 is where the hosted app departs from section 13's provider: it reads
+the chain through a proxy of its own.
 
 ### D1. Deposits gated by the owner's signature
 
@@ -599,6 +600,44 @@ them.
 - **Why.** The goal of the phase: the app follows the hand, and what moves
   money is a gesture that does not happen by accident and that a keyboard and
   a screen reader can make too.
+
+### D9. The hosted app reads preprod through a proxy of its own
+
+- **Status.** As built on 13 December 2026 (phase 6i). The app is published on
+  Cloudflare Pages at <https://onesign.pages.dev> with `just deploy-web`. No
+  transaction and no validator changed (`just verify-deployment`).
+- **The rule as written.** Section 13: the page reads the chain and submits
+  through the provider of `frontend/.env`, with its key, which Vite writes into
+  the bundle. Served to the public, that gives the key away (OS-05 in
+  [audit.md](audit.md)).
+- **What was built.** A third provider, `VITE_PROVIDER=proxy`, takes no key:
+  the page reads `/api/chain/<path>` on its own origin with MeshJS's
+  `BlockfrostProvider`. A Cloudflare Pages Function
+  (`frontend/functions/api/chain/[[path]].ts`, logic in
+  `frontend/server/chainProxy.ts`) forwards each request to Demeter's
+  Blockfrost-compatible API for preprod, with the key the project holds as the
+  secret `DEMETER_API_KEY`, set by its owner with `wrangler pages secret put`.
+  The published bundle carries no key, and its policy's `connect-src` is
+  `'self'` alone; the same policy goes out as an HTTP header (`dist/_headers`)
+  with `frame-ancestors 'none'`.
+- **What it lets through.** Only what the app asks Blockfrost for, read from the
+  code: `GET` of `blocks/latest`, `epochs/latest/parameters`,
+  `addresses/<addr>/utxos[/<unit>]`, `txs/<hash>/utxos`,
+  `assets/<unit>/transactions`, `accounts/<stake address>`,
+  `scripts/<hash>[/cbor|/json]` (MeshJS reads a UTxO's reference script with
+  it), with the query parameters `page`, `count` and `order`, and `POST
+  tx/submit` with a body of 32 KiB at most. Addresses must be preprod ones.
+  Script evaluation runs in the page (MeshJS's offline evaluator), so no
+  evaluation endpoint is served. Anything else is answered 404 without reaching
+  Demeter. The provider's answers, errors included, go back with their status
+  and body, so the app's messages read them as before; the key is never part
+  of an answer and nothing is logged.
+- **What it does not do.** It limits what can be asked, not how often: anyone
+  can read preprod through it and use up the quota of the key behind it, as
+  with any public app that reads a chain for its visitors. Nothing is cached.
+  Local development still reads the key of `frontend/.env.local`.
+- **Why.** So that anyone can open the app from a link and use it with their
+  own wallet, without the project's key in their browser.
 
 ## 10. Known limitations
 
