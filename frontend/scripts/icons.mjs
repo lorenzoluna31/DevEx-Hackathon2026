@@ -52,8 +52,8 @@ p { font-size: 34px; margin: 0; color: #c3c9da; font-weight: 500; }
 <div class="glow"></div>
 <div class="wrap">
   <div class="brand"><div class="tile"><svg viewBox="0 0 32 32" width="60" height="60">${MARK}</svg></div>OneSign</div>
-  <h1>Suscripciones que nunca te cobran de más.</h1>
-  <p>Cancelás cuando quieras. · Subscriptions that never overcharge you.</p>
+  <h1>Subscriptions that never overcharge you.</h1>
+  <p>Cancel whenever you want.</p>
 </div></body></html>`;
 
 const shots = [

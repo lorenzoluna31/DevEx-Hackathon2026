@@ -11,12 +11,12 @@ import {
 import { en } from "./en";
 import { es, type Messages } from "./es";
 
-// The language of the interface. Spanish is the default; English holds the
+// The language of the interface. English is the default; Spanish holds the
 // same keys, and the choice is kept in the browser.
 
 export type Locale = "es" | "en";
 export const LOCALES: readonly Locale[] = ["es", "en"];
-export const DEFAULT_LOCALE: Locale = "es";
+export const DEFAULT_LOCALE: Locale = "en";
 
 export const MESSAGES: Record<Locale, Messages> = { es, en };
 

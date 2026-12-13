@@ -157,7 +157,7 @@ policy with no conditions). The **Playground** (`/playground`, development
 builds only, linked from nowhere) shows the pieces in every state, the wallet
 with 0, 2 and 5 cards among them.
 
-The interface is in Spanish by default and in English (`src/i18n`), with no
+The interface is in English by default and in Spanish (`src/i18n`), with no
 protocol word outside "Más detalles" and the developer's setup screen
 (`src/i18n/copy.test.ts` fails on any). Dark is the default theme; the light
 one is a switch away.

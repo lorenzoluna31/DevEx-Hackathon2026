@@ -33,7 +33,7 @@ describe("the dictionaries", () => {
   });
 
   it("speak Spanish by default, with the labels the interface was specified with", () => {
-    expect(DEFAULT_LOCALE).toBe("es");
+    expect(DEFAULT_LOCALE).toBe("en");
     const t = MESSAGES.es;
     expect([t.nav.home, t.nav.subscriptions, t.nav.activity, t.nav.business]).toEqual([
       "Inicio",

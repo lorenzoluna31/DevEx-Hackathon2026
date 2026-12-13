@@ -23,6 +23,9 @@ frontend/.env*
 # The account the development CLI created, on whatever chain it was run on
 off-chain/account*.json
 
+# What wrangler (Cloudflare) writes where it runs
+.wrangler/
+
 # IDE
 .idea/
 .vscode/

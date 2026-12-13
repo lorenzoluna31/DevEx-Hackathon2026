@@ -1327,7 +1327,7 @@ configuration), so the app and the CLI cannot disagree about a transaction.
   zero: it is lost to the merchant (rule 1 of [section 1](#1-security-rationale)),
   and the chart says so.
 
-The interface is in Spanish by default, and in English.
+The interface is in English by default, and in Spanish (Spanish was the default until 13 December 2026).
 
 ### 13.2 Sending a transaction from a browser
 

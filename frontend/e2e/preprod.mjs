@@ -619,6 +619,10 @@ async function main() {
       injectWallets,
       wallets.map(({ id, name }) => ({ id, name })),
     );
+    // The steps find buttons by their Spanish words; the app's default is English.
+    await page.evaluateOnNewDocument(() => {
+      if (window.localStorage.getItem("onesign.locale") === null) window.localStorage.setItem("onesign.locale", "es");
+    });
     // An account made by an earlier run is loaded as a person would paste it.
     if (state.account !== null) {
       await page.evaluateOnNewDocument((account) => {

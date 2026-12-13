@@ -1,8 +1,8 @@
 {
   "name": "OneSign",
   "short_name": "OneSign",
-  "description": "Suscripciones que nunca te cobran de más. Cancelás cuando quieras.",
-  "lang": "es",
+  "description": "Subscriptions that never overcharge you. Cancel whenever you want.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
