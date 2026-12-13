@@ -119,6 +119,33 @@ export const en: Messages = {
     balance: (amount: string) => `${amount} in your wallet`,
   },
 
+  testWallet: {
+    name: "Test wallet",
+    use: "Use a test wallet in this browser",
+    useHelp: "Nothing to install, on a phone too: OneSign makes a wallet for the test network and keeps it in this browser.",
+    another: "Or use a test wallet in this browser",
+    banner: "Test wallet kept in this browser. Test network only: never use real money with it.",
+    privateWindow: "To try it as a merchant too, open this page in a private window: it gets a test wallet of its own.",
+    showWords: "Show the 24 words",
+    wordsWarning:
+      "These 24 words open this test wallet anywhere. They work on the test network only, and anyone who sees them can use it.",
+    wordsReveal: "Show them",
+    wordsHide: "Hide the words",
+    wordsHelp: "With them you can open this same wallet in Lace or Eternl (choose Preprod).",
+    delete: "Delete this test wallet",
+    deleteTitle: "Delete this test wallet?",
+    deleteBody:
+      "If your OneSign account has money in it, close the account first or keep the 24 words: without this wallet you cannot sign for the account.",
+    deleteConfirm: "Delete it",
+    keep: "Keep it",
+    deleted: "Test wallet deleted",
+    browserData: "Clearing this browser's data deletes the test wallet too.",
+    signTitle: "Confirm with your test wallet",
+    signBody: "Your test wallet signs this right here, in the page. Slide to confirm, or cancel.",
+    signAction: "Sign",
+    cancel: "Cancel",
+  },
+
   welcome: {
     title: "Subscriptions that never overcharge you.",
     subtitle: "Cancel whenever you want.",

@@ -1,4 +1,4 @@
-import { ChevronRight, ExternalLink, LoaderCircle, LogOut, RefreshCw, Wallet } from "lucide-react";
+import { ChevronRight, ExternalLink, FlaskConical, LoaderCircle, LogOut, RefreshCw, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { explorerAddressUrl } from "@/config/network";
@@ -8,6 +8,7 @@ import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
 import { humanizeError } from "@/lib/errors";
 import { TADA, TTEST_TOKEN, tusdmToken } from "@/lib/onesign";
+import { TEST_WALLET_ID } from "@/lib/testWallet";
 import type { ConnectedWallet, InstalledWallet } from "@/types";
 import { Button } from "@/ui/Button";
 import { CopyButton } from "@/ui/CopyButton";
@@ -16,6 +17,7 @@ import { Status } from "@/ui/Status";
 import { CAPTION, FOCUS, LINK, MONO, PROSE, WELL } from "@/ui/tokens";
 
 import { Modal } from "./Modal";
+import { TestWalletManage } from "./TestWallet";
 import { useToasts } from "./Toasts";
 
 const INSTALL = [
@@ -23,9 +25,13 @@ const INSTALL = [
   { name: "Eternl", href: "https://eternl.io/", label: "eternl" },
 ] as const;
 
+const ROW = `flex h-14 w-full items-center gap-3 rounded-control border border-line-strong bg-surface px-4 text-left text-body font-semibold text-ink transition-colors duration-150 enabled:cursor-pointer enabled:hover:border-brand-ink enabled:hover:bg-brand-soft disabled:cursor-not-allowed disabled:text-off-ink ${FOCUS}`;
+
 /**
  * The wallets found in this browser, to connect one; or, when there is none,
- * where to get one. Used by the dialog and by the first step of onboarding.
+ * where to get one. On a test network, the test wallet of this browser too:
+ * the main button when there is no extension, the last option when there is.
+ * Used by the dialog and by the first step of onboarding.
  */
 export function WalletChooser({ onConnected }: { onConnected?(wallet: ConnectedWallet): void }) {
   const t = useT();
@@ -52,6 +58,8 @@ export function WalletChooser({ onConnected }: { onConnected?(wallet: ConnectedW
   };
 
   const connecting = wallet.status === "connecting" ? wallet.name : null;
+  const testWallet = wallet.testWalletEnabled ? { id: TEST_WALLET_ID, name: t.testWallet.name } : null;
+  const testConnecting = connecting !== null && connecting === t.testWallet.name;
   return (
     <div className="flex flex-col gap-4">
       {wallet.installed.length === 0 ? (
@@ -59,6 +67,22 @@ export function WalletChooser({ onConnected }: { onConnected?(wallet: ConnectedW
           <Notice kind="info" title={t.wallet.none}>
             {t.wallet.noneHelp}
           </Notice>
+          {testWallet !== null && (
+            <div className="flex flex-col gap-2">
+              <Button
+                variant="primary"
+                size="lg"
+                block
+                icon={<FlaskConical />}
+                loading={testConnecting}
+                disabled={connecting !== null}
+                onClick={() => connect(testWallet)}
+              >
+                {t.testWallet.use}
+              </Button>
+              <p className="text-small text-ink-2">{t.testWallet.useHelp}</p>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             {INSTALL.map((option) => (
               <a
@@ -83,7 +107,7 @@ export function WalletChooser({ onConnected }: { onConnected?(wallet: ConnectedW
                 disabled={connecting !== null}
                 aria-busy={connecting === found.name || undefined}
                 onClick={() => connect(found)}
-                className={`flex h-14 w-full items-center gap-3 rounded-control border border-line-strong bg-surface px-4 text-left text-body font-semibold text-ink transition-colors duration-150 enabled:cursor-pointer enabled:hover:border-brand-ink enabled:hover:bg-brand-soft disabled:cursor-not-allowed disabled:text-off-ink ${FOCUS}`}
+                className={ROW}
               >
                 {connecting === found.name ? (
                   <LoaderCircle
@@ -98,10 +122,33 @@ export function WalletChooser({ onConnected }: { onConnected?(wallet: ConnectedW
               </button>
             </li>
           ))}
+          {testWallet !== null && (
+            <li className="mt-2 flex flex-col gap-2 border-t border-line pt-3">
+              <p className="text-small font-medium text-ink-2">{t.testWallet.another}</p>
+              <button
+                type="button"
+                disabled={connecting !== null}
+                aria-busy={testConnecting || undefined}
+                onClick={() => connect(testWallet)}
+                className={ROW}
+              >
+                {testConnecting ? (
+                  <LoaderCircle
+                    aria-hidden
+                    className="size-5 shrink-0 animate-spin text-brand-ink motion-reduce:animate-none"
+                  />
+                ) : (
+                  <FlaskConical aria-hidden className="size-5 shrink-0 text-ink-3" />
+                )}
+                <span className="min-w-0 flex-1 truncate">{t.testWallet.use}</span>
+                <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3" />
+              </button>
+            </li>
+          )}
         </ul>
       )}
 
-      {connecting !== null && (
+      {connecting !== null && !testConnecting && (
         <p role="status" className="text-small font-medium text-ink-2">
           {t.wallet.connecting(connecting)}
         </p>
@@ -168,6 +215,7 @@ export function WalletDialog({ open, onClose }: { open: boolean; onClose(): void
             {name}
           </Status>
           {wallet.wrongNetwork && <WrongNetwork />}
+          {wallet.testWalletConnected && <p className="-mt-2 text-small text-ink-2">{t.testWallet.privateWindow}</p>}
           <dl className={`grid grid-cols-1 divide-y divide-line ${WELL}`}>
             {rows.map((row) => (
               <div key={row.label} className="flex items-baseline justify-between gap-3 px-4 py-2.5">
@@ -187,6 +235,14 @@ export function WalletDialog({ open, onClose }: { open: boolean; onClose(): void
             </a>
             <CopyButton text={address} label={t.wallet.copyAddress} />
           </div>
+          {wallet.testWalletConnected && (
+            <TestWalletManage
+              onDeleted={() => {
+                toasts.push({ kind: "info", title: t.testWallet.deleted });
+                onClose();
+              }}
+            />
+          )}
         </div>
       </Modal>
     );

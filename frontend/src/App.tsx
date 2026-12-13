@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 
 import { DialogsProvider } from "@/components/app/Dialogs";
+import { TestWalletConsent } from "@/components/TestWallet";
 import { Shell } from "@/components/app/Shell";
 import { ActivityPage } from "@/components/pages/ActivityPage";
 import { BusinessPage } from "@/components/pages/BusinessPage";
@@ -61,6 +62,7 @@ export function App() {
               <MyAccountProvider>
                 <DialogsProvider>
                   <Pages />
+                  <TestWalletConsent />
                 </DialogsProvider>
               </MyAccountProvider>
             </TxProvider>

@@ -10,13 +10,27 @@ import {
 } from "react";
 
 import { NETWORK_ID, REFRESH_MS } from "@/config/network";
+import { useT } from "@/i18n";
+import {
+  deleteTestWallet,
+  hasTestWallet,
+  openTestWallet,
+  TEST_WALLET_ENABLED,
+  TEST_WALLET_ID,
+} from "@/lib/testWallet";
 import { enableWallet, installedWallets, readWallet, type WalletSession } from "@/lib/wallet";
 import type { ConnectedWallet, InstalledWallet } from "@/types";
+
+import { useChain } from "./useChain";
 
 // The person's CIP-30 wallet: which extensions the browser has, which one is
 // connected, and its address and balance, read again every 20 seconds and
 // after each transaction of this page. What signs is the session, which
 // `useTx` asks for when a transaction is sent.
+//
+// On a test network, the wallet can also be the test wallet kept in this
+// browser (lib/testWallet.ts), for whoever has no extension: it is connected
+// as `{ id: TEST_WALLET_ID }`, through the same calls.
 
 export type WalletState =
   | { status: "disconnected" }
@@ -35,6 +49,14 @@ export type WalletContext = WalletState & {
    */
   connect(wallet: InstalledWallet): Promise<ConnectedWallet>;
   disconnect(): void;
+  /** Whether this build offers the test wallet: on a test network only. */
+  testWalletEnabled: boolean;
+  /** Whether this browser keeps a test wallet. */
+  testWalletKept: boolean;
+  /** Whether the connected wallet is the test wallet of this browser. */
+  testWalletConnected: boolean;
+  /** Forget the test wallet of this browser, and disconnect it when it is the one connected. */
+  deleteTestWallet(): void;
   /** Whether the connected wallet is on another network than the app. */
   wrongNetwork: boolean;
   /** Whether the wallet of the last visit is still being reconnected. */
@@ -70,6 +92,10 @@ const Context = createContext<WalletContext>({
   rescan: () => {},
   connect: () => Promise.reject(new Error("No wallet provider")),
   disconnect: () => {},
+  testWalletEnabled: false,
+  testWalletKept: false,
+  testWalletConnected: false,
+  deleteTestWallet: () => {},
   wrongNetwork: false,
   restoring: false,
   session: () => null,
@@ -77,17 +103,33 @@ const Context = createContext<WalletContext>({
 });
 
 export function WalletProvider({ children }: { children: ReactNode }) {
+  const t = useT();
+  const { chain } = useChain();
   const [state, setState] = useState<WalletState>({ status: "disconnected" });
   const [installed, setInstalled] = useState<InstalledWallet[]>(installedWallets);
   const [restoring, setRestoring] = useState(() => remembered() !== null);
+  const [testWalletKept, setTestWalletKept] = useState(() => hasTestWallet());
   const session = useRef<WalletSession | null>(null);
 
   const rescan = useCallback(() => setInstalled(installedWallets()), []);
 
+  // The test wallet reads the chain through the app's own provider.
+  const reader = chain?.reader ?? null;
+  const open = useCallback(
+    async (wallet: InstalledWallet): Promise<WalletSession> => {
+      if (wallet.id !== TEST_WALLET_ID) return enableWallet(wallet);
+      if (reader === null) throw new Error("The app has no provider to read the test wallet with");
+      const api = await openTestWallet(reader, { create: true });
+      setTestWalletKept(hasTestWallet());
+      return { id: TEST_WALLET_ID, name: wallet.name, kind: "test", api };
+    },
+    [reader],
+  );
+
   const connect = useCallback(async (wallet: InstalledWallet) => {
     setState({ status: "connecting", name: wallet.name });
     try {
-      const opened = await enableWallet(wallet);
+      const opened = await open(wallet);
       const read = await readWallet(opened);
       session.current = opened;
       remember(wallet.id);
@@ -98,13 +140,19 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setState({ status: "disconnected" });
       throw error;
     }
-  }, []);
+  }, [open]);
 
   const disconnect = useCallback(() => {
     session.current = null;
     remember(null);
     setState({ status: "disconnected" });
   }, []);
+
+  const forgetTestWallet = useCallback(() => {
+    deleteTestWallet();
+    setTestWalletKept(false);
+    if (session.current?.kind === "test" || remembered() === TEST_WALLET_ID) disconnect();
+  }, [disconnect]);
 
   // Extensions inject `window.cardano` on their own schedule: look again
   // shortly after the page loads, and reconnect the wallet of the last visit.
@@ -113,7 +161,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const timers = [300, 1500].map((delay) => window.setTimeout(rescan, delay));
     const last = remembered();
     const reconnect = window.setTimeout(() => {
-      const wallet = installedWallets().find((found) => found.id === last);
+      const wallet =
+        last === TEST_WALLET_ID && hasTestWallet()
+          ? { id: TEST_WALLET_ID, name: TEST_WALLET_ID }
+          : installedWallets().find((found) => found.id === last);
       if (!cancelled && wallet !== undefined && session.current === null) {
         connect(wallet)
           .catch(() => remember(null))
@@ -156,19 +207,35 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     };
   }, [connected, refresh]);
 
+  // The test wallet's name is the app's, in the language on screen.
+  const testWalletConnected = state.status === "connected" && state.wallet.id === TEST_WALLET_ID;
+  const testWalletName = t.testWallet.name;
+  const shown: WalletState = useMemo(
+    () =>
+      state.status === "connected" && state.wallet.id === TEST_WALLET_ID
+        ? { ...state, wallet: { ...state.wallet, name: testWalletName } }
+        : state.status === "connecting" && state.name === TEST_WALLET_ID
+          ? { ...state, name: testWalletName }
+          : state,
+    [state, testWalletName],
+  );
   const value = useMemo(
     () => ({
-      ...state,
+      ...shown,
       installed,
       rescan,
       connect,
       disconnect,
+      testWalletEnabled: TEST_WALLET_ENABLED,
+      testWalletKept,
+      testWalletConnected,
+      deleteTestWallet: forgetTestWallet,
       wrongNetwork: state.status === "connected" && state.wallet.networkId !== NETWORK_ID,
       restoring,
       session: currentSession,
       refresh,
     }),
-    [state, installed, rescan, connect, disconnect, restoring, currentSession, refresh],
+    [shown, state, installed, rescan, connect, disconnect, testWalletKept, testWalletConnected, forgetTestWallet, restoring, currentSession, refresh],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

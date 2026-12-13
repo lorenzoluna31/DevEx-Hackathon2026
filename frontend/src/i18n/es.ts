@@ -126,6 +126,33 @@ export const es = {
     balance: (amount: string) => `${amount} en tu wallet`,
   },
 
+  testWallet: {
+    name: "Wallet de prueba",
+    use: "Usar una wallet de prueba en este navegador",
+    useHelp: "Sin instalar nada, también en el celular: OneSign crea una wallet de la red de prueba y la guarda en este navegador.",
+    another: "O usá una wallet de prueba en este navegador",
+    banner: "Wallet de prueba guardada en este navegador. Solo para la red de prueba: nunca la uses con dinero real.",
+    privateWindow: "Para probar también como comercio, abrí esta página en una ventana privada: ahí tenés otra wallet de prueba.",
+    showWords: "Ver las 24 palabras",
+    wordsWarning:
+      "Estas 24 palabras abren esta wallet de prueba en cualquier lado. Sirven solo para la red de prueba, y quien las vea puede usarla.",
+    wordsReveal: "Mostrarlas",
+    wordsHide: "Ocultar las palabras",
+    wordsHelp: "Con ellas podés abrir esta misma wallet en Lace o Eternl (elegí Preprod).",
+    delete: "Borrar esta wallet de prueba",
+    deleteTitle: "¿Borrar esta wallet de prueba?",
+    deleteBody:
+      "Si tu cuenta OneSign tiene saldo, cerrala antes o guardá las 24 palabras: sin esta wallet no vas a poder firmar por la cuenta.",
+    deleteConfirm: "Borrarla",
+    keep: "Conservarla",
+    deleted: "Wallet de prueba borrada",
+    browserData: "Si borrás los datos de este navegador, también se borra la wallet de prueba.",
+    signTitle: "Confirmá con tu wallet de prueba",
+    signBody: "Tu wallet de prueba firma esto acá mismo, en la página. Deslizá para confirmar, o cancelá.",
+    signAction: "Firmar",
+    cancel: "Cancelar",
+  },
+
   welcome: {
     title: "Suscripciones que nunca te cobran de más.",
     subtitle: "Cancelás cuando quieras.",
