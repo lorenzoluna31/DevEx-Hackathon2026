@@ -17,6 +17,7 @@ import {
   isIgnoredByGit,
   mnemonicsIn,
   ROLES,
+  sendAdaAddress,
   testWallets,
 } from "./wallets.js";
 
@@ -172,5 +173,34 @@ describe("balancesOf", () => {
         ["user", 6_500_000n, 20_000_000n, 2],
         ["team", 0n, 0n, 0],
       ]);
+  });
+});
+
+describe("sendAdaAddress", () => {
+  // A key address and a script address of preprod: public chain data (deployments/preprod.json).
+  const KEY_ADDRESS =
+    "addr_test1qpaun8k5q70m6kj8caem2g5l25pxg3epgkdqkgr65elq0anpl638lfwc45ckjlwtmw8a5ak3m3pmmtv0krr5rlqr3xdsy99sld";
+  const SCRIPT_ADDRESS = "addr_test1wrk9tdq5zv2ykfyhpdekmfv8z5h2szug8crmmhxke8xyr0sprkl55";
+
+  it("is null for a role, which send-ada reads as before", () => {
+    expect(sendAdaAddress("team", "user", 0)).toBeNull();
+    expect(sendAdaAddress("user", "merchantB", 0)).toBeNull();
+  });
+
+  it("sends from team to a key address of the test network", () => {
+    expect(sendAdaAddress("team", KEY_ADDRESS, 0)).toBe(KEY_ADDRESS);
+  });
+
+  it("refuses an address from any other wallet than team", () => {
+    for (const from of ["user", "merchantB", "merchantC"] as const) {
+      expect(() => sendAdaAddress(from, KEY_ADDRESS, 0)).toThrow(/Only team/);
+    }
+  });
+
+  it("refuses mainnet, a script address and what does not parse", () => {
+    expect(() => sendAdaAddress("team", KEY_ADDRESS, 1)).toThrow(/test network/);
+    expect(() => sendAdaAddress("team", "addr1qx2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3n0d3vllmyqwsx5wktcd8cc3sq835lu7drv2xwl2wywfgse35a3x", 0)).toThrow(/test network/);
+    expect(() => sendAdaAddress("team", SCRIPT_ADDRESS, 0)).toThrow(/script/);
+    expect(() => sendAdaAddress("team", "addr_test1notanaddress", 0)).toThrow(/not an address/);
   });
 });

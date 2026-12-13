@@ -151,6 +151,8 @@ balances: _install _bundle
 # Send <ada> ADA from one test wallet to another (user, merchantB, merchantC
 # or team): a plain payment, signed with the mnemonic of <from>. The preprod
 # faucet funds one address a day, so the wallet it funded funds the others.
+# From team only, <to> can be an address of the test network (addr_test1…):
+# a test wallet made in the web app.
 send-ada from to ada: _install _bundle
     @npx --no-install tsx src/cli.ts send-ada {{from}} {{to}} {{ada}}
 

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
 import { parse as parseDotenv } from "dotenv";
-import { type IFetcher, MeshWallet } from "@meshsdk/core";
+import { deserializeAddress, type IFetcher, MeshWallet } from "@meshsdk/core";
 
 import { MNEMONIC_VARIABLES, type Role } from "./node.js";
 import { paymentKeyHash } from "./tx/common.js";
@@ -20,6 +20,32 @@ import { tusdm } from "./tx/tusdm.js";
 
 /** The roles, in the order the CLI lists them. */
 export const ROLES = Object.keys(MNEMONIC_VARIABLES) as Role[];
+
+/**
+ * The address `send-ada` sends to when it is given one in place of a role:
+ * the team wallet funds a test wallet made somewhere else (the web app's test
+ * wallet), as the faucet would. Null when `to` is not an address, which then
+ * names a role.
+ *
+ * @throws when the sender is not the team wallet, or the address is not a key
+ *   address of a test network (`addr_test1…`) that parses
+ */
+export function sendAdaAddress(from: Role, to: string | undefined, networkId: number): string | null {
+  const text = (to ?? "").trim();
+  if (!text.startsWith("addr")) return null;
+  if (from !== "team") throw new Error("Only team sends ADA to an address: the other wallets send between roles");
+  if (networkId !== 0 || !text.startsWith("addr_test1")) {
+    throw new Error("send-ada sends to a test network address only (addr_test1…)");
+  }
+  let keyHash = "";
+  try {
+    keyHash = deserializeAddress(text).pubKeyHash;
+  } catch {
+    throw new Error("That is not an address of the test network");
+  }
+  if (keyHash === "") throw new Error("send-ada sends to a wallet's address, not a script's");
+  return text;
+}
 
 /**
  * The text of a dotenv file with `values` set. A variable that already has a

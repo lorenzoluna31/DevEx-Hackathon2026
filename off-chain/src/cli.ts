@@ -96,7 +96,7 @@ import { explorerTxUrl } from "./deployment.js";
 import { NETWORK_IDS } from "./network.js";
 import type { PullTerms } from "./tx/pull.js";
 import type { WaitAddress } from "./wait.js";
-import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
+import { balancesOf, ensureMnemonics, ROLES, sendAdaAddress, testWallets } from "./wallets.js";
 
 // The development CLI: one command per operation of an account, signed with
 // the mnemonics of off-chain/.env. It is a thin layer: every command reads the
@@ -116,7 +116,7 @@ import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
 //   npx tsx src/cli.ts pay <address> <tusdm>
 //   npx tsx src/cli.ts wallets                  # make the test wallets, show their addresses
 //   npx tsx src/cli.ts balances                 # what they hold on preprod
-//   npx tsx src/cli.ts send-ada <from> <to> <ada>   # between the test wallets
+//   npx tsx src/cli.ts send-ada <from> <to> <ada>   # between the test wallets, or team → addr_test1…
 //   npx tsx src/cli.ts record-deployment [<step>=<txHash> ...]
 //   npx tsx src/cli.ts verify-deployment [file]     # no network
 
@@ -1095,16 +1095,21 @@ async function balances(): Promise<void> {
 async function sendAda(args: string[]): Promise<void> {
   const [fromName, toName, ada] = args;
   if (ada === undefined) throw new Error("usage: send-ada <from> <to> <ada>");
-  const [from, to] = [roleOf(fromName), roleOf(toName)];
+  const from = roleOf(fromName);
+  const session = await open(false);
+  // An address in place of a role: team funds a test wallet made elsewhere.
+  const address = sendAdaAddress(from, toName, session.env.networkId);
+  const to = address === null ? roleOf(toName) : address;
   if (from === to) throw new Error(`${from} cannot send ADA to itself`);
   const lovelace = parseAda(ada);
   if (lovelace === 0n) throw new Error("There is nothing to send");
 
-  const session = await open(false);
   const sender = await walletOf(session, from);
-  const recipient = await (
-    await createWallet(session.provider, session.env.networkId, mnemonicOf(session.env, to))
-  ).getChangeAddress();
+  const recipient =
+    address ??
+    (await (
+      await createWallet(session.provider, session.env.networkId, mnemonicOf(session.env, to as Role))
+    ).getChangeAddress());
   const tx = await buildUnsigned(
     session.builder,
     [output({ address: recipient, value: { lovelace } })],
