@@ -58,6 +58,7 @@ import {
   permissionToData,
   plutusJsonToData,
   pullParts,
+  type PullTerms,
   pullRedeemer,
   type PullWindow,
   pullWindow,
@@ -130,6 +131,8 @@ const APPLY_DELAY_MS = 0;
 const MAX_PERMISSIONS = 3;
 /** How long a proposal stays valid: the apply has to wait for this window. */
 const PROPOSE_TTL_MS = 8_000;
+/** About how long a transaction takes to land and be seen by the indexer. */
+const LAND_MS = 4_000;
 const B_AMOUNT = 20n * ONE_TUSDM;
 const C_AMOUNT = 10n * ONE_TUSDM;
 /** C's plan ends when this many periods have passed. */
@@ -305,6 +308,27 @@ function chargeParts(charge: Charge): PartEntry[] {
   const references = new Map<string, BuiltOutput>();
 
   const payerOf = (address: string): Promise<Payer> => builder.readPayer(address);
+  /** What each merchant sold: the plans of the subscriptions below. */
+  const sold = {
+    B: (): PullTerms => ({
+      payee: treasuryB,
+      asset: token,
+      amount: B_AMOUNT,
+      periodMs: PERIOD_MS,
+    }),
+    C: (): PullTerms => ({
+      payee: merchantC.address,
+      asset: token,
+      amount: C_AMOUNT,
+      periodMs: PERIOD_MS,
+    }),
+    D: (): PullTerms => ({
+      payee: strangerD.address,
+      asset: token,
+      amount: 5n * ONE_TUSDM,
+      periodMs: PERIOD_MS,
+    }),
+  };
   const read = (instance: AccountInstance): Promise<AccountState> =>
     fetchAccountState(provider, instance, builder);
   const tusdmOf = (state: AccountState): bigint => state.tokens[token.unit] ?? 0n;
@@ -745,9 +769,11 @@ function chargeParts(charge: Charge): PartEntry[] {
   // ---------------------------------------------------------- subscriptions
 
   it("subscribes A to merchants B and C, and A2 to B", async () => {
-    // Period 0 of every plan starts when the merchants have become members.
+    // Period 0 of every plan starts when the merchants have become members:
+    // after A's two permissions have landed, one after the other, and the
+    // proposal's window has run out.
     const { now } = await read(A);
-    planStart = slotStart(builder, now + PROPOSE_TTL_MS + 8_000);
+    planStart = slotStart(builder, now + 2 * LAND_MS + PROPOSE_TTL_MS + 8_000);
     const planB: NewPermission = {
       puller: merchantB.key,
       payee: treasuryB,
@@ -766,14 +792,23 @@ function chargeParts(charge: Charge): PartEntry[] {
       end: planStart + C_PERIODS * PERIOD_MS,
     };
 
-    // The proposal goes first, and the permissions are added while its window
-    // runs out: the order does not matter (`docs/design.md`, D2).
+    // The permissions go first, then the proposal (`docs/design.md`, section
+    // 4): `buildProposeMembers` names no one but the owner, a member, or the
+    // puller of a permission the wallet holds.
     const subscribe = async (
       owner: Actor,
       instance: AccountInstance,
       plans: NewPermission[],
     ): Promise<void> => {
-      let state = await read(instance);
+      for (const permission of plans) {
+        const added = await buildAddPermission(builder, {
+          state: await read(instance),
+          payer: await payerOf(owner.address),
+          permission,
+        });
+        await land(added, [owner.wallet], [instance.wallet.address, owner.address]);
+      }
+      const state = await read(instance);
       const proposed = await buildProposeMembers(builder, {
         state,
         payer: await payerOf(owner.address),
@@ -781,15 +816,6 @@ function chargeParts(charge: Charge): PartEntry[] {
         ttlMs: PROPOSE_TTL_MS,
       });
       await land(proposed, [owner.wallet], [instance.settings.address, owner.address]);
-      for (const permission of plans) {
-        state = await read(instance);
-        const added = await buildAddPermission(builder, {
-          state,
-          payer: await payerOf(owner.address),
-          permission,
-        });
-        await land(added, [owner.wallet], [instance.wallet.address, owner.address]);
-      }
       await waitUntil(provider, proposed.applyAfter);
       const applied = await buildApplyMembers(builder, {
         state: await read(instance),
@@ -1117,6 +1143,7 @@ function chargeParts(charge: Charge): PartEntry[] {
     const pullB = await buildPull(builder, {
       state,
       payer: await payerOf(merchantB.address),
+      expected: sold.B(),
     });
     expect(pullB.period).toBe(firstCharge.period);
     expect(pullB.requiredSigners).toEqual([merchantB.key]);
@@ -1140,6 +1167,7 @@ function chargeParts(charge: Charge): PartEntry[] {
     const pullC = await buildPull(builder, {
       state,
       payer: await payerOf(merchantC.address),
+      expected: sold.C(),
     });
     expect(pullC.period).toBe(pullB.period);
     const afterC = await accepted(
@@ -1170,7 +1198,7 @@ function chargeParts(charge: Charge): PartEntry[] {
     expect(periodAt(permission, state.now)).toBe(period);
     expect(state.now + 3_000).toBeLessThan(periodEnd(permission, period));
     await expect(
-      buildPull(builder, { state, payer: await payerOf(merchantB.address) }),
+      buildPull(builder, { state, payer: await payerOf(merchantB.address), expected: sold.B() }),
     ).rejects.toMatchObject({ code: "PERIOD_ALREADY_CHARGED" });
 
     await refused({
@@ -1282,7 +1310,9 @@ function chargeParts(charge: Charge): PartEntry[] {
       ],
       by: ownerA,
       against: [state],
-      expected: { by: "scripts", scripts: ["wallet"] },
+      // The Smart Wallet, by the name the scene gives its hash: without the
+      // certificate `pull_permissions` does not run at all.
+      expected: { by: "scripts", scripts: ["smart wallet"] },
     });
   }, 120_000);
 
@@ -1311,7 +1341,7 @@ function chargeParts(charge: Charge): PartEntry[] {
     expect(window.period).toBeGreaterThan(revoked.lastPeriod);
     state = await read(A);
     await expect(
-      buildPull(builder, { state, payer: await payerOf(merchantB.address) }),
+      buildPull(builder, { state, payer: await payerOf(merchantB.address), expected: sold.B() }),
     ).rejects.toMatchObject({ code: "NO_PERMISSION" });
     const charge = { index: revoked.index, ...window };
 
@@ -1364,7 +1394,7 @@ function chargeParts(charge: Charge): PartEntry[] {
     state = s;
     expect(permission.pullerIsMember).toBe(false);
     await expect(
-      buildPull(builder, { state, payer: await payerOf(strangerD.address) }),
+      buildPull(builder, { state, payer: await payerOf(strangerD.address), expected: sold.D() }),
     ).rejects.toMatchObject({ code: "NOT_A_MEMBER" });
     // The charge is the honest one, and `pull_permissions` accepts it. The
     // wallet's floor alone refuses the signature.
@@ -1391,7 +1421,7 @@ function chargeParts(charge: Charge): PartEntry[] {
     const state = await read(A);
     const permission = permissionOf(state, merchantC.key);
     await expect(
-      buildPull(builder, { state, payer: await payerOf(merchantC.address) }),
+      buildPull(builder, { state, payer: await payerOf(merchantC.address), expected: sold.C() }),
     ).rejects.toMatchObject({ code: "PERMISSION_ENDED" });
     await refused({
       id: "15b",

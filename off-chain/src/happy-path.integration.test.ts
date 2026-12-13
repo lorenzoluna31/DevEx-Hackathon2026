@@ -23,6 +23,7 @@ import {
   paymentKeyHash,
   periodStart,
   pullParts,
+  type PullTerms,
   signAndSubmit,
   type Tusdm,
   tusdm,
@@ -102,6 +103,13 @@ type Measure = {
   /** The payer of a build: an address and its UTxOs, read past any cache. */
   const payerOf = (address: string): Promise<Payer> => builder.readPayer(address);
 
+  /** What B sold: the plan the permission is added with. */
+  const sold = (): PullTerms => ({
+    payee: merchantAddress,
+    asset: token,
+    amount: PLAN_AMOUNT,
+    periodMs: PERIOD_MS,
+  });
   const readState = (): Promise<AccountState> =>
     fetchAccountState(provider, instance, builder);
 
@@ -282,7 +290,7 @@ type Measure = {
     });
     expect(tusdmOf(state)).toBe(100n * ONE_TUSDM);
     await expect(
-      buildPull(builder, { state, payer: await payerOf(merchantAddress) }),
+      buildPull(builder, { state, payer: await payerOf(merchantAddress), expected: sold() }),
     ).rejects.toMatchObject({ code: "NOT_A_MEMBER" });
 
     // 2. The proposal that makes B a member.
@@ -330,7 +338,7 @@ type Measure = {
     let state = await readState();
     if (state.now < planStart) {
       await expect(
-        buildPull(builder, { state, payer: await payerOf(merchantAddress) }),
+        buildPull(builder, { state, payer: await payerOf(merchantAddress), expected: sold() }),
       ).rejects.toMatchObject({
         code: "PERMISSION_NOT_STARTED",
         details: { nextPeriod: 0, chargeableFrom: planStart },
@@ -343,6 +351,7 @@ type Measure = {
     const pull = await buildPull(builder, {
       state,
       payer: await payerOf(merchantAddress),
+      expected: sold(),
     });
     expect(pull.period).toBe(0);
     expect(pull.requiredSigners).toEqual([paymentKeyHash(merchantAddress)]);
@@ -380,7 +389,7 @@ type Measure = {
 
     // The builder says so before it builds anything.
     await expect(
-      buildPull(builder, { state, payer: await payerOf(merchantAddress) }),
+      buildPull(builder, { state, payer: await payerOf(merchantAddress), expected: sold() }),
     ).rejects.toMatchObject({
       code: "PERIOD_ALREADY_CHARGED",
       details: { nextPeriod: 1, chargeableFrom: periodOneStarts },
@@ -407,6 +416,7 @@ type Measure = {
     const pull = await buildPull(builder, {
       state,
       payer: await payerOf(merchantAddress),
+      expected: sold(),
     });
     expect(pull.period).toBe(1);
     await submit("pull (period 1)", pull, [merchant], [
@@ -453,7 +463,7 @@ type Measure = {
     state = await readState();
     expect(state.members).toContain(puller);
     await expect(
-      buildPull(builder, { state, payer: await payerOf(merchantAddress) }),
+      buildPull(builder, { state, payer: await payerOf(merchantAddress), expected: sold() }),
     ).rejects.toMatchObject({ code: "NO_PERMISSION" });
 
     // B insists, as if it still had the permission it used to have: it

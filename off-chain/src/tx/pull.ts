@@ -6,6 +6,7 @@ import {
 } from "@meshsdk/core";
 
 import {
+  type AssetId,
   outputReferenceToData,
   plutusJsonToData,
   pullRedeemer,
@@ -122,8 +123,66 @@ export function pullParts(state: AccountState, pull: PullParts): PartEntry[] {
   return assemblePull(state, pull).parts;
 }
 
+/**
+ * What the merchant sold: the terms a permission must have for the merchant
+ * to charge it. The owner writes every field of a permission, so a merchant
+ * that charges whatever names its key can pay the fee of a charge whose
+ * payment goes to someone else (`docs/audit.md`, OS-02).
+ */
+export type PullTerms = {
+  /** Where the money must go: a bech32 address, as the datum decodes it. */
+  payee: string;
+  /** Which token. */
+  asset: AssetId;
+  /** How much per period, in base units of `asset`. */
+  amount: bigint;
+  /** Length of a period, in ms. */
+  periodMs: number;
+};
+
+/** The terms of a plan or a permission: its payee, asset, amount and period. */
+export function pullTermsOf(terms: PullTerms): PullTerms {
+  return {
+    payee: terms.payee,
+    asset: { policyId: terms.asset.policyId, assetName: terms.asset.assetName },
+    amount: terms.amount,
+    periodMs: terms.periodMs,
+  };
+}
+
+/** The first field in which `permission` differs from `expected`, or null. */
+export function termsMismatch(
+  permission: PullTerms,
+  expected: PullTerms,
+): { field: keyof PullTerms; expected: unknown; actual: unknown } | null {
+  // The payee is compared as the datum decodes it: bech32, with the network
+  // of the builder (`permissionFromJson`).
+  if (permission.payee !== expected.payee) {
+    return { field: "payee", expected: expected.payee, actual: permission.payee };
+  }
+  if (unitOf(permission.asset) !== unitOf(expected.asset)) {
+    return {
+      field: "asset",
+      expected: pullTermsOf(expected).asset,
+      actual: pullTermsOf(permission).asset,
+    };
+  }
+  if (permission.amount !== expected.amount) {
+    return { field: "amount", expected: expected.amount, actual: permission.amount };
+  }
+  if (permission.periodMs !== expected.periodMs) {
+    return { field: "periodMs", expected: expected.periodMs, actual: permission.periodMs };
+  }
+  return null;
+}
+
 export type PullInput = {
   state: AccountState;
+  /**
+   * The terms the merchant sold. The permission found for the puller must
+   * have exactly this payee, asset, amount and period, or nothing is built.
+   */
+  expected: PullTerms;
   /**
    * The merchant: pays the fee and the ADA of the payee's output, and puts up
    * the collateral.
@@ -153,6 +212,15 @@ export type PullTx = UnsignedTx &
     permission: PermissionState;
   };
 
+function describeTerm(field: keyof PullTerms, value: unknown): string {
+  if (field === "asset") {
+    const asset = value as AssetId;
+    return `${asset.policyId}.${asset.assetName}`;
+  }
+  if (field === "periodMs") return `${String(value)} ms`;
+  return String(value);
+}
+
 /**
  * Build the transaction that charges the current period of the merchant's
  * permission.
@@ -162,6 +230,8 @@ export type PullTx = UnsignedTx &
  * (`details.chargeableFrom`).
  *
  * @throws OneSignError NO_PERMISSION when the puller has none;
+ *   TERMS_MISMATCH (`details.field`, `details.expected`, `details.actual`)
+ *   when its payee, asset, amount or period is not what `expected` says;
  *   NOT_A_MEMBER while the proposal that adds it to `members` is not applied;
  *   PERIOD_ALREADY_CHARGED, PERMISSION_NOT_STARTED, PERMISSION_ENDED or
  *   PERIOD_ENDING when no charge can be made at `state.now`;
@@ -171,6 +241,16 @@ export async function buildPull(builder: TxBuilder, input: PullInput): Promise<P
   const { state } = input;
   const puller = input.puller ?? paymentKeyHash(input.payer.changeAddress);
   const permission = permissionOf(state, puller);
+  const mismatch = termsMismatch(permission, input.expected);
+  if (mismatch !== null) {
+    throw new OneSignError(
+      "TERMS_MISMATCH",
+      `The permission's ${mismatch.field} is ${describeTerm(mismatch.field, mismatch.actual)}, ` +
+        `not the ${describeTerm(mismatch.field, mismatch.expected)} that was sold: ` +
+        "nothing was built",
+      { ...mismatch, puller },
+    );
+  }
   if (!permission.pullerIsMember) {
     throw new OneSignError(
       "NOT_A_MEMBER",

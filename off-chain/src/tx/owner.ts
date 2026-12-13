@@ -263,6 +263,7 @@ function checkNewPermission(
   if (deserializeAddress(permission.payee).scriptHash === instance.wallet.scriptHash) {
     reject("The wallet itself cannot be the payee");
   }
+  requireKeyCredential(permission.payee, "The payee");
   if (state.permissions.some((other) => other.puller === permission.puller)) {
     reject("This puller already has a permission: revoke it first");
   }
@@ -279,7 +280,9 @@ function checkNewPermission(
  * `buildProposeMembers` and `buildApplyMembers`.
  *
  * @throws OneSignError INVALID_PERMISSION for a permission the script would
- *   reject; INSUFFICIENT_WALLET_ADA when the larger datum needs ADA the wallet
+ *   reject; RECIPIENT_IS_SCRIPT for a payee whose payment credential is a
+ *   script, which the script accepts but where a charge could be lost;
+ *   INSUFFICIENT_WALLET_ADA when the larger datum needs ADA the wallet
  *   does not hold
  */
 export async function buildAddPermission(
@@ -399,6 +402,35 @@ export async function buildRevoke(
 
 // --------------------------------------------------------------- owner pay
 
+/**
+ * Refuse an address whose payment credential is a script. What is sent there
+ * as a plain output is spent only as that script allows: a Smart Wallet
+ * spends nothing that lacks its NFT, so a transfer to one is lost for good
+ * (`docs/audit.md`, OS-01). Key addresses pass, with or without a stake part.
+ *
+ * @throws OneSignError RECIPIENT_IS_SCRIPT
+ */
+export function requireKeyCredential(address: string, what: string): void {
+  // A reward address has no payment credential: no output can go there, and
+  // the build says so.
+  if (address.startsWith("stake")) return;
+  let scriptHash: string | undefined;
+  try {
+    scriptHash = deserializeAddress(address).scriptHash;
+  } catch {
+    // Not an address this check can read: the build refuses it.
+    return;
+  }
+  if (scriptHash) {
+    throw new OneSignError(
+      "RECIPIENT_IS_SCRIPT",
+      `${what} is a script address: a plain transfer to it can be lost for good, ` +
+        "as one to a Smart Wallet is. Funds enter a OneSign wallet through a deposit only",
+      { address, scriptHash },
+    );
+  }
+}
+
 export type OwnerPayInput = {
   state: AccountState;
   /** The owner: pays the fee. */
@@ -417,6 +449,9 @@ export type OwnerPayInput = {
  *
  * When the payment holds no ADA, the ADA its output needs comes from the
  * payer, not from the wallet.
+ *
+ * @throws OneSignError RECIPIENT_IS_SCRIPT for a recipient whose payment
+ *   credential is a script (`requireKeyCredential`)
  */
 export async function buildOwnerPay(
   builder: TxBuilder,
@@ -427,6 +462,7 @@ export async function buildOwnerPay(
   if (instance.wallet.unit in input.amount) {
     throw new OneSignError("INVALID_ARGUMENT", "The wallet's own NFT cannot be paid out");
   }
+  requireKeyCredential(input.recipient, "The recipient");
   const remaining = subtractValue(state.value, input.amount);
   const worstCaseDatum = walletDatumOf(
     state,

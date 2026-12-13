@@ -17,7 +17,7 @@
 #   just mint-tusdm 500
 #   just deposit 100
 #   just subscribe b 20 300000
-#   just pull b
+#   just pull b 20 300000
 #   just revoke b
 #   just status
 
@@ -82,9 +82,13 @@ deposit tusdm ada="": _install _bundle
 subscribe merchant tusdm period start="0": _install _bundle
     npx --no-install tsx src/cli.ts subscribe {{merchant}} {{tusdm}} {{period}} {{start}}
 
-# <merchant> (b or c) charges the current period of its permission.
-pull merchant: _install _bundle
-    npx --no-install tsx src/cli.ts pull {{merchant}}
+# <merchant> (b or c) charges the current period of its permission, if it
+# holds the terms the merchant sold: <tusdm> every <period> ms, paid to
+# <payee> (by default the merchant's own address, as `subscribe` writes it).
+# A permission that differs in any of them is refused before anything is
+# built (TERMS_MISMATCH): the owner writes every field of a permission.
+pull merchant tusdm period payee="": _install _bundle
+    npx --no-install tsx src/cli.ts pull {{merchant}} {{tusdm}} {{period}} {{payee}}
 
 # The user revokes <merchant> (b or c): its permission is removed at once,
 # then it is proposed and applied out of the members.
@@ -94,6 +98,21 @@ revoke merchant: _install _bundle
 # The user pays <tusdm> (and optional <ada>) from the wallet to <address>.
 pay address tusdm ada="": _install _bundle
     npx --no-install tsx src/cli.ts pay {{address}} {{tusdm}} {{ada}}
+
+# A merchant tries to cheat, for real, and the node refuses it: <kind> is
+#   double     charge the current period a second time (charge it first);
+#   over       charge a quarter more than the permission's amount;
+#   elsewhere  pay the charge to another address than the permission's payee.
+# The transaction is built without running its scripts and submitted, so
+# that the node has to judge it. Prints what was tried (amount, payee,
+# period), the node's refusal in a sentence, the scripts that refused it, and
+# the wallet's balance before and after, read again from the chain. A refused
+# transaction reaches no block and costs nothing. [account] is a deployment
+# record or an account.json (default: the demo account of
+# ../deployments/preprod.json); it signs with merchant B's wallet unless
+# --merchant c is given, e.g.  just attack over --merchant c
+attack kind *args: _install _bundle
+    npx --no-install tsx src/cli.ts attack {{kind}} {{args}}
 
 # Close the account: remove any remaining members, close the Smart Wallet
 # (recovering funds and stake deposits), then close Settings.

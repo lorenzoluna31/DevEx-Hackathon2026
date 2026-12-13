@@ -21,6 +21,7 @@ import {
   type Permission,
   pullParts,
   type PullParts,
+  type PullTerms,
   pullWindow,
   type SlotClock,
   type Tusdm,
@@ -258,6 +259,14 @@ describe.runIf(hasBundledBlueprint())("audit · the compiled scripts at the edge
   const stateAt = (now: number): AccountState =>
     decodeAccountState(instance, { walletUtxo, settingsUtxo, now }, builder);
 
+  /** The terms the merchant sold: the permission added below. */
+  const sold = (): PullTerms => ({
+    payee: merchant.address,
+    asset: token,
+    amount: 20n * ONE_TUSDM,
+    periodMs: PERIOD_MS,
+  });
+
   /** The charge `parts` describe, built with the scripts run. */
   const forced = (now: number, parts: Omit<PullParts, "index">) =>
     buildUnsigned(builder, pullParts(stateAt(now), { index: 0, ...parts }), payerOf(merchant));
@@ -339,13 +348,13 @@ describe.runIf(hasBundledBlueprint())("audit · the compiled scripts at the edge
 
   it("refuse the slot before start, and accept the slot that begins on it", async () => {
     await expect(
-      buildPull(builder, { state: stateAt(START - 1), payer: payerOf(merchant) }),
+      buildPull(builder, { state: stateAt(START - 1), payer: payerOf(merchant), expected: sold() }),
     ).rejects.toMatchObject({ code: "PERMISSION_NOT_STARTED" });
     await expect(
       forced(START - 1_000, { period: 0, validFrom: START - 1_000, validUntil: START + 10_000 }),
     ).rejects.toMatchObject(refusedByPullPermissions());
 
-    const pull = await buildPull(builder, { state: stateAt(START), payer: payerOf(merchant) });
+    const pull = await buildPull(builder, { state: stateAt(START), payer: payerOf(merchant), expected: sold() });
     expect(pull).toMatchObject({ period: 0, validFrom: START });
     expect(pull.built.validity).toMatchObject({ from: START, until: pull.validUntil });
   });
@@ -355,6 +364,7 @@ describe.runIf(hasBundledBlueprint())("audit · the compiled scripts at the edge
     const pull = await buildPull(builder, {
       state: stateAt(lastSlot + 500),
       payer: payerOf(merchant),
+      expected: sold(),
     });
     expect(pull).toMatchObject({
       period: 0,
@@ -394,13 +404,14 @@ describe.runIf(hasBundledBlueprint())("audit · the compiled scripts at the edge
     const pull = await buildPull(builder, {
       state: stateAt(END - 1),
       payer: payerOf(merchant),
+      expected: sold(),
     });
     expect(pull).toMatchObject({ period: 2, validFrom: END - 1_000, validUntil: END });
     await expect(
       forced(END - 1_000, { period: 2, validFrom: END - 1_000, validUntil: END + 1_000 }),
     ).rejects.toMatchObject(refusedByPullPermissions());
     await expect(
-      buildPull(builder, { state: stateAt(END), payer: payerOf(merchant) }),
+      buildPull(builder, { state: stateAt(END), payer: payerOf(merchant), expected: sold() }),
     ).rejects.toMatchObject({ code: "PERMISSION_ENDED" });
     // Period 2 would run on for half a minute, were it not for `end`.
     await expect(

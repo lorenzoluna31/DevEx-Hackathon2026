@@ -393,7 +393,7 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
   it("is not charged by a merchant that is not a member yet", async () => {
     const s = state();
     await expect(
-      buildPull(builder, { state: s, payer: payerOf(merchant) }),
+      buildPull(builder, { state: s, payer: payerOf(merchant), expected: planOf(merchant) }),
     ).rejects.toMatchObject({ code: "NOT_A_MEMBER" });
 
     // Built anyway, it is the wallet itself that refuses: its M-of-N floor
@@ -472,7 +472,11 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
     const period = before.permissions[0]!.charge;
     expect(period).toMatchObject({ chargeable: true });
 
-    const pull = await buildPull(builder, { state: before, payer: payerOf(merchant) });
+    const pull = await buildPull(builder, {
+      state: before,
+      payer: payerOf(merchant),
+      expected: planOf(merchant),
+    });
     // Only the merchant signs: the user is not asked for anything.
     expect(pull.requiredSigners).toEqual([paymentKeyHash(merchant.address)]);
     expect(pull.period).toBe(Math.floor((now - before.permissions[0]!.start) / PERIOD_MS));
@@ -501,7 +505,7 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
     const s = state();
     const { lastPeriod } = s.permissions[0]!;
     await expect(
-      buildPull(builder, { state: s, payer: payerOf(merchant) }),
+      buildPull(builder, { state: s, payer: payerOf(merchant), expected: planOf(merchant) }),
     ).rejects.toMatchObject({
       code: "PERIOD_ALREADY_CHARGED",
       details: {
@@ -529,7 +533,11 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
   it("is charged again in the next period, for one amount", async () => {
     const before = state();
     now = periodStart(before.permissions[0]!, before.permissions[0]!.lastPeriod + 1);
-    const pull = await buildPull(builder, { state: state(), payer: payerOf(merchant) });
+    const pull = await buildPull(builder, {
+      state: state(),
+      payer: payerOf(merchant),
+      expected: planOf(merchant),
+    });
     expect(pull.period).toBe(before.permissions[0]!.lastPeriod + 1);
     settle(pull, merchant);
     walletUtxo = madeUtxo(pull, "wallet");
@@ -553,7 +561,11 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
     s.permissions[1]!.pullerIsMember = true;
     expect(s.permissions[1]!.puller).toBe(paymentKeyHash(otherMerchant.address));
     await expect(
-      buildPull(builder, { state: s, payer: payerOf(otherMerchant) }),
+      buildPull(builder, {
+        state: s,
+        payer: payerOf(otherMerchant),
+        expected: { ...planOf(otherMerchant), amount: 1_000n * ONE_TUSDM },
+      }),
     ).rejects.toMatchObject({
       code: "INSUFFICIENT_WALLET_FUNDS",
       details: { held: 60n * ONE_TUSDM, needed: 1_000n * ONE_TUSDM },
@@ -590,7 +602,7 @@ describe.runIf(hasBundledBlueprint())("an account, from creation to revocation",
     now = periodStart(before.permissions[0]!, before.permissions[0]!.lastPeriod + 1);
     const later = state();
     await expect(
-      buildPull(builder, { state: later, payer: payerOf(merchant) }),
+      buildPull(builder, { state: later, payer: payerOf(merchant), expected: planOf(merchant) }),
     ).rejects.toMatchObject({ code: "NO_PERMISSION" });
 
     // The merchant insists, writing back the permission it used to have.

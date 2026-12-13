@@ -43,8 +43,11 @@ import {
   paymentKeyHash,
   periodEnd,
   periodStart,
+  permissionOf,
   plutusJsonToData,
   pullRedeemer,
+  type PullTerms,
+  pullTermsOf,
   revokeRedeemer,
   slotStart,
   toCbor,
@@ -193,6 +196,10 @@ async function newScene(
   };
 }
 
+/** The terms `merchant` sold: those of the permission that names its key. */
+const soldIn = (s: AccountState, merchant: Actor): PullTerms =>
+  pullTermsOf(permissionOf(s, paymentKeyHash(merchant.address)));
+
 const outRef = (utxo: Utxo): string => `${utxo.txHash}#${utxo.outputIndex}`;
 const refOf = (utxo: UTxO): string => `${utxo.input.txHash}#${utxo.input.outputIndex}`;
 /** The data of the redeemer with `tag`, in CBOR hex. */
@@ -222,7 +229,11 @@ describe.runIf(hasBundledBlueprint())("audit · a charge, as it is built", () =>
     const before = state();
     const permission = before.permissions[0]!;
     const puller = paymentKeyHash(merchant.address);
-    const pull = await buildPull(builder, { state: before, payer: payerOf(merchant) });
+    const pull = await buildPull(builder, {
+      state: before,
+      payer: payerOf(merchant),
+      expected: soldIn(before, merchant),
+    });
     const { body } = pull.built.prototype;
 
     // Inputs: the wallet UTxO, and UTxOs of the merchant.
@@ -314,7 +325,11 @@ describe.runIf(hasBundledBlueprint())("audit · a charge, as it is built", () =>
     const before = state();
     expect(before.tokens[other.unit]).toBe(777n);
 
-    const pull = await buildPull(builder, { state: before, payer: payerOf(merchant) });
+    const pull = await buildPull(builder, {
+      state: before,
+      payer: payerOf(merchant),
+      expected: soldIn(before, merchant),
+    });
     const [continuation, payment] = pull.built.outputs;
     expect(continuation!.value[other.unit]).toBe(777n);
     expect(continuation!.value[token.unit]).toBe(before.value[token.unit]! - PLAN_AMOUNT);
@@ -327,7 +342,11 @@ describe.runIf(hasBundledBlueprint())("audit · a charge, as it is built", () =>
     // charge cannot add ADA to the wallet: the builder says so, instead of
     // building a transaction with an output below its minimum.
     const { builder, merchant, third, state, chain } = scene;
-    const first = await buildPull(builder, { state: state(), payer: payerOf(merchant) });
+    const first = await buildPull(builder, {
+      state: state(),
+      payer: payerOf(merchant),
+      expected: soldIn(state(), merchant),
+    });
     scene.landWallet(first, merchant, third);
     expect(first.period).toBeLessThan(24);
 
@@ -353,13 +372,21 @@ describe.runIf(hasBundledBlueprint())("audit · a charge, as it is built", () =>
 
     // Any period up to 23 is recorded in the byte the datum already has.
     chain.now = periodStart(held.permissions[0]!, 23);
-    const within = await buildPull(builder, { state: state(), payer: payerOf(merchant) });
+    const within = await buildPull(builder, {
+      state: state(),
+      payer: payerOf(merchant),
+      expected: soldIn(state(), merchant),
+    });
     expect(within.period).toBe(23);
     expect(within.built.outputs[0]!.value.lovelace).toBe(least);
 
     chain.now = periodStart(held.permissions[0]!, 24);
     await expect(
-      buildPull(builder, { state: state(), payer: payerOf(merchant) }),
+      buildPull(builder, {
+        state: state(),
+        payer: payerOf(merchant),
+        expected: soldIn(state(), merchant),
+      }),
     ).rejects.toMatchObject({
       code: "INSUFFICIENT_WALLET_ADA",
       details: { held: least, missing: BigInt(params.coinsPerUtxoSize) },
@@ -400,12 +427,20 @@ describe.runIf(hasBundledBlueprint())("audit · a charge finds its permission by
     expect(after.permissionsJson).toEqual([before.permissionsJson[0], before.permissionsJson[2]]);
 
     // The third merchant's charge, from the state as it is now: place 1.
-    const fresh = await buildPull(builder, { state: after, payer: payerOf(third) });
+    const fresh = await buildPull(builder, {
+      state: after,
+      payer: payerOf(third),
+      expected: soldIn(after, third),
+    });
     expect(redeemerOf(fresh, "REWARD")).toBe(toCbor(pullRedeemer(1)));
     // From the state read before the revocation: place 2, on the wallet UTxO
     // of that time, which the revocation spent. No node takes it, so the
     // stale place can never fall on another merchant's permission.
-    const stale = await buildPull(builder, { state: before, payer: payerOf(third) });
+    const stale = await buildPull(builder, {
+      state: before,
+      payer: payerOf(third),
+      expected: soldIn(before, third),
+    });
     expect(redeemerOf(stale, "REWARD")).toBe(toCbor(pullRedeemer(2)));
     expect(stale.built.inputs.map(outRef)).toContain(refOf(before.walletUtxo));
     expect(stale.built.inputs.map(outRef)).not.toContain(refOf(after.walletUtxo));
@@ -614,9 +649,9 @@ describe.runIf(hasBundledBlueprint())("audit · what the owner signs", () => {
       details: { held: 1_000_000n },
     });
     // An output at the wallet's own script without its NFT would be lost: it
-    // is refused here, or by the wallet's script when the builder runs it.
+    // is refused before anything is built, as any script recipient is (OS-01).
     await expect(refuse(instance.wallet.address, { [token.unit]: 1n })).rejects.toMatchObject({
-      code: expect.stringMatching(/^(INVALID_ARGUMENT|EVALUATION_FAILED)$/),
+      code: "RECIPIENT_IS_SCRIPT",
     });
     // A stake address, and an address of mainnet, are no place to pay to.
     await expect(
@@ -1020,7 +1055,11 @@ describe.runIf(hasBundledBlueprint())("audit · Phase 2 builder hardening (OS-09
       costModels: [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST],
     });
     await expect(
-      buildPull(highFeeBuilder, { state: state(), payer: payerOf(merchant) }),
+      buildPull(highFeeBuilder, {
+        state: state(),
+        payer: payerOf(merchant),
+        expected: soldIn(state(), merchant),
+      }),
     ).rejects.toMatchObject({ code: "EXCESSIVE_FEE" });
 
     const highCollateralBuilder = new TxBuilder({
@@ -1029,7 +1068,11 @@ describe.runIf(hasBundledBlueprint())("audit · Phase 2 builder hardening (OS-09
       costModels: [DEFAULT_V1_COST_MODEL_LIST, DEFAULT_V2_COST_MODEL_LIST, DEFAULT_V3_COST_MODEL_LIST],
     });
     await expect(
-      buildPull(highCollateralBuilder, { state: state(), payer: payerOf(merchant) }),
+      buildPull(highCollateralBuilder, {
+        state: state(),
+        payer: payerOf(merchant),
+        expected: soldIn(state(), merchant),
+      }),
     ).rejects.toMatchObject({ code: "EXCESSIVE_FEE" });
 
     // Owner still works in normal scene
@@ -1090,7 +1133,11 @@ describe.runIf(hasBundledBlueprint())("audit · Phase 2 builder hardening (OS-09
     await scene.subscribe(merchant, { amount: 10n });
     for (const p of [1, 23, 24, 256]) {
       chain.now = periodStart(state().permissions[0]!, p);
-      const pull = await buildPull(builder, { state: state(), payer: payerOf(merchant) });
+      const pull = await buildPull(builder, {
+        state: state(),
+        payer: payerOf(merchant),
+        expected: soldIn(state(), merchant),
+      });
       scene.landWallet(pull, merchant, third);
       expect(pull.period).toBe(p);
     }

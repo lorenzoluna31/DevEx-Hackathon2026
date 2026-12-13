@@ -18,6 +18,11 @@ export type OneSignErrorCode =
   | "INSUFFICIENT_WALLET_FUNDS"
   /** There is no such permission. */
   | "NO_PERMISSION"
+  /**
+   * The permission of the puller is not the one the merchant sold: its payee,
+   * asset, amount or period differs from what the charge expects (OS-02).
+   */
+  | "TERMS_MISMATCH"
   /** A charge that cannot be made now. */
   | "PERMISSION_NOT_STARTED"
   | "PERMISSION_ENDED"
@@ -28,6 +33,11 @@ export type OneSignErrorCode =
   | "MEMBERS_UNCHANGED"
   | "NO_PENDING_CHANGE"
   | "TOO_EARLY_TO_APPLY"
+  /**
+   * A payment to an address whose payment credential is a script: a plain
+   * transfer to a Smart Wallet address can never be spent (OS-01).
+   */
+  | "RECIPIENT_IS_SCRIPT"
   /** The fee or collateral computed from provider parameters exceeds the safety cap. */
   | "EXCESSIVE_FEE"
   /** An argument that makes no sense, whatever the chain says. */

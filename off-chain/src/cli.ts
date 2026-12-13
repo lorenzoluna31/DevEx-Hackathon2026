@@ -1,11 +1,22 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { BlockfrostProvider, type MeshWallet, output, type TxBuilder } from "@meshsdk/core";
+import {
+  BlockfrostProvider,
+  type MeshWallet,
+  output,
+  TxBuilder,
+  TxError,
+} from "@meshsdk/core";
 
 import {
   type AccountInstance,
+  type AccountParams,
   type AccountState,
+  ATTACK_IDS,
+  AttackNotReadyError,
+  attackParts,
+  attackWindow,
   buildAddPermission,
   buildApplyMembers,
   buildCloseSettings,
@@ -20,26 +31,37 @@ import {
   buildUnsigned,
   bundledBlueprint,
   checkDeployment,
+  clip,
   compilerOf,
   DEFAULT_MAX_PERMISSIONS,
   type Deployment,
+  describeAttempt,
   describeDeployment,
+  errorText,
   fetchAccountState,
   getBundledValidators,
   hasBundledBlueprint,
   instantiate,
+  isAttackId,
+  keyAddress,
   buildMintWallet,
   lovelaceToDeposit,
   MAX_APPLY_DELAY_MS,
   membersWith,
   membersWithout,
   mintRefusedAsRegistered,
+  nodeRefusal,
   ONE_TUSDM,
   paymentKeyHash,
+  permissionOf,
+  refusalSentence,
+  scriptNamesOf,
   signAndSubmit,
   type Tusdm,
   tusdm,
+  TUSDM_ASSET_NAME,
   TUSDM_DECIMALS,
+  unitOf,
   type UnsignedTx,
   type Value,
 } from "./index.js";
@@ -76,7 +98,8 @@ import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
 //   npx tsx src/cli.ts mint-tusdm <amount> [user|merchantB|merchantC|team]
 //   npx tsx src/cli.ts deposit <tusdm> [ada]
 //   npx tsx src/cli.ts subscribe <b|c> <tusdm per period> <periodMs> [start]
-//   npx tsx src/cli.ts pull <b|c>
+//   npx tsx src/cli.ts pull <b|c> <tusdm per period> <periodMs> [payee]
+//   npx tsx src/cli.ts attack <double|over|elsewhere> [account file] [--merchant b|c]
 //   npx tsx src/cli.ts revoke <b|c>
 //   npx tsx src/cli.ts pay <address> <tusdm>
 //   npx tsx src/cli.ts wallets                  # make the test wallets, show their addresses
@@ -579,13 +602,28 @@ async function subscribe(args: string[]): Promise<void> {
 }
 
 async function pull(args: string[]): Promise<void> {
+  const [merchantName, amount, periodMs, payeeText = ""] = args;
+  if (amount === undefined || periodMs === undefined) {
+    throw new Error("usage: pull <b|c> <tusdm per period> <periodMs> [payee]");
+  }
+  if (!/^\d+$/.test(periodMs)) throw new Error(`"${periodMs}" is not a period in ms`);
   const session = await open();
   const instance = requireAccount(session);
-  const merchant = await walletOf(session, merchantRole(args[0]));
+  const merchant = await walletOf(session, merchantRole(merchantName));
   const address = await merchant.getChangeAddress();
+  // The terms of the plan the merchant sold, as `subscribe` writes them: paid
+  // in tUSDM to the merchant's own address, unless another payee is given.
+  // A permission that differs in any of them is not charged (TERMS_MISMATCH).
+  const token = await tusdmOf(session);
   const tx = await buildPull(session.builder, {
     state: await readState(session, instance),
     payer: await payerOf(session.builder, merchant),
+    expected: {
+      payee: payeeText === "" ? address : payeeText,
+      asset: token,
+      amount: parseTusdm(amount),
+      periodMs: Number(periodMs),
+    },
     minWindowMs: minPullWindowMs(session),
   });
   await send(
@@ -657,6 +695,137 @@ async function pay(args: string[]): Promise<void> {
     { address: instance.wallet.address, asset: instance.wallet.unit },
     recipient,
   ]);
+}
+
+// ------------------------------------------------------------- the attacks
+
+/** The account a team tool acts on: the demo deployment unless told otherwise. */
+const DEMO_RECORD = "../deployments/preprod.json";
+
+/**
+ * The account in `file`: a deployment record (`deployments/<network>.json`)
+ * or the parameters of an account (`account.json`).
+ */
+function accountFromFile(session: Session, file: string): AccountInstance {
+  if (!existsSync(file)) throw new Error(`No account at ${file}.`);
+  const json = JSON.parse(readFileSync(file, "utf-8")) as Partial<Deployment> &
+    Partial<AccountParams>;
+  if (json.parameters === undefined) {
+    return instantiate(json as AccountParams, session.env.networkId);
+  }
+  if (session.env.provider.kind === "yaci") {
+    throw new Error(
+      `${file} records an account on ${json.network}, and a local devnet is up ` +
+        "(INDEXER_URL in ../.env). For an account on the devnet, pass account.json.",
+    );
+  }
+  if (json.network !== session.env.network) {
+    throw new Error(
+      `${file} records an account on ${json.network}, and the CLI is on ${session.env.network} ` +
+        "(CARDANO_NETWORK in ../.env).",
+    );
+  }
+  return instantiate(json.parameters, session.env.networkId);
+}
+
+/**
+ * One of three cheating charges by a merchant (`src/attack.ts`), built without
+ * running its scripts and submitted for real, so that the node has to refuse
+ * it. Prints what was tried, the node's answer and the scripts that refused,
+ * and the wallet's balance before and after, read again from the chain.
+ */
+async function attack(args: string[]): Promise<void> {
+  const positional: string[] = [];
+  let merchantName = "b";
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--merchant") merchantName = args[++i] ?? "";
+    else if (arg.startsWith("--merchant=")) merchantName = arg.slice("--merchant=".length);
+    else positional.push(arg);
+  }
+  const [kind, file = DEMO_RECORD] = positional;
+  if (!isAttackId(kind)) {
+    throw new Error(
+      `usage: attack <${ATTACK_IDS.join("|")}> [account file] [--merchant b|c]`,
+    );
+  }
+  const session = await open();
+  const instance = accountFromFile(session, file);
+  const merchantRoleName = merchantRole(merchantName);
+  const merchant = await walletOf(session, merchantRoleName);
+  const address = await merchant.getChangeAddress();
+  const key = paymentKeyHash(address);
+
+  const before = await readState(session, instance);
+  const permission = permissionOf(before, key);
+  const unit = unitOf(permission.asset);
+  const format = (quantity: bigint): string =>
+    permission.asset.assetName === TUSDM_ASSET_NAME
+      ? `${formatTusdm(quantity)} tUSDM`
+      : `${quantity} of ${unit}`;
+  const window = attackWindow(permission, before.now, session.builder);
+  let built;
+  try {
+    built = attackParts(before, permission, window, kind, [
+      address,
+      keyAddress(key, session.env.networkId),
+      keyAddress(instance.params.owner, session.env.networkId),
+    ]);
+  } catch (err) {
+    if (err instanceof AttackNotReadyError) {
+      throw new Error(`Nothing was sent. ${err.message}.`);
+    }
+    throw err;
+  }
+  console.log(`Attack "${kind}" by ${merchantRoleName} against ${instance.wallet.address}`);
+  for (const line of describeAttempt(built.tried, format)) console.log(line);
+  console.log(`Wallet before: ${format(before.tokens[unit] ?? 0n)}, ${formatAda(before.lovelace)}`);
+
+  // A builder that runs no script: what it builds is the node's to judge.
+  const blind = new TxBuilder({
+    network: session.builder.network,
+    provider: session.provider,
+    evaluator: null,
+  });
+  const tx = await buildUnsigned(blind, built.parts, await payerOf(session.builder, merchant));
+  let accepted = false;
+  try {
+    await signAndSubmit(tx, [merchant]);
+    accepted = true;
+  } catch (err) {
+    if (!TxError.is(err, "REJECTED")) throw err;
+    const text = errorText(err);
+    const refusal = nodeRefusal(text, scriptNamesOf(instance));
+    console.log("");
+    if (refusal === null) {
+      console.log("The node refused the transaction, in words this tool does not read:");
+    } else {
+      console.log(refusalSentence(refusal));
+      if (refusal.by === "scripts") {
+        const names = [...refusal.scripts, ...refusal.unknown];
+        console.log(`Refused by: ${names.length === 0 ? "a script the node did not name" : names.join(", ")}`);
+      } else {
+        console.log(`Refused by: the ledger${refusal.rule === null ? "" : ` (${refusal.rule})`}`);
+      }
+    }
+    console.log(`  node: ${clip(text, 400)}`);
+  }
+  if (accepted) {
+    console.log("");
+    console.log(`The node ACCEPTED the transaction ${tx.txHash}.`);
+    console.log("This must never happen: it is a hole in the contract. Keep the hash.");
+    await waitForTx(session.provider, tx.txHash);
+  }
+
+  const after = await readState(session, instance);
+  const untouched =
+    after.walletUtxo.input.txHash === before.walletUtxo.input.txHash &&
+    after.walletUtxo.input.outputIndex === before.walletUtxo.input.outputIndex;
+  console.log(
+    `Wallet after:  ${format(after.tokens[unit] ?? 0n)}, ${formatAda(after.lovelace)}` +
+      (untouched ? " (the same wallet UTxO)" : " (the wallet UTxO changed)"),
+  );
+  if (accepted) process.exitCode = 1;
 }
 
 async function closeAccount(): Promise<void> {
@@ -939,6 +1108,8 @@ async function main(): Promise<void> {
       return revoke(args);
     case "pay":
       return pay(args);
+    case "attack":
+      return attack(args);
     case "close-account":
       return closeAccount();
     case "wallets":
@@ -954,7 +1125,7 @@ async function main(): Promise<void> {
     default:
       throw new Error(
         `Unknown command "${command}". Use: status | account-create | mint-tusdm | ` +
-          "deposit | subscribe | pull | revoke | pay | close-account | wallets | balances | " +
+          "deposit | subscribe | pull | revoke | pay | attack | close-account | wallets | balances | " +
           "send-ada | record-deployment | verify-deployment",
       );
   }
