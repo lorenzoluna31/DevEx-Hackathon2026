@@ -147,7 +147,11 @@ export function LeatherWallet(props: LeatherWalletProps) {
                     className={`lw-card ${front ? "lw-card--front" : ""}`}
                     style={style}
                     aria-label={cardLabel(card)}
-                    onClick={() => onCardClick(card.id)}
+                    onClick={(event) => {
+                      // The card goes on to its place among the subscriptions.
+                      event.currentTarget.style.viewTransitionName = "subscription";
+                      onCardClick(card.id);
+                    }}
                   >
                     <span className="lw-card-row">
                       <span className="lw-card-name">{card.name}</span>

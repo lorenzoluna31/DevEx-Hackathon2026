@@ -156,6 +156,15 @@ function SubscriptionCard({
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [focused]);
+  // Arrived from the wallet, the card carries the name of the view transition
+  // that brought it, and lets it go once it landed: the next change of page
+  // takes it along with the rest.
+  const [landing, setLanding] = useState(focused);
+  useEffect(() => {
+    if (!landing) return;
+    const id = window.setTimeout(() => setLanding(false), 700);
+    return () => window.clearTimeout(id);
+  }, [landing]);
 
   const activate = () => {
     if (record === null) return;
@@ -190,6 +199,8 @@ function SubscriptionCard({
     <article
       ref={ref}
       aria-labelledby={`sub-${permission.puller}`}
+      // The wallet card that was pressed becomes this one (`navigate`'s `shared`).
+      style={landing ? { viewTransitionName: "subscription" } : undefined}
       className={`flex flex-col gap-4 p-5 transition-shadow duration-200 ${SURFACE} ${focused ? "ring-2 ring-brand-ink" : ""}`}
     >
       <header className="flex items-center gap-3">

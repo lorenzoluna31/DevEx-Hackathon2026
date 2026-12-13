@@ -386,3 +386,105 @@
     animation: none;
   }
 }
+
+/* ------------------------------------------------- changes of page */
+
+/* A change of page is a view transition (`navigate` in lib/router.ts): the
+   sidebar, the header and the pill stay; the page itself slides, the next tab
+   from the right and an earlier one from the left, in 250 ms; a wallet card
+   that was pressed flies to its place among the subscriptions in 400 ms while
+   the rest fades. Only transform and opacity move. */
+.page {
+  view-transition-name: page;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(page) {
+  animation-duration: 250ms;
+}
+
+::view-transition-old(page),
+::view-transition-new(page) {
+  animation-duration: 250ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  animation-fill-mode: both;
+}
+
+html[data-nav-way="forward"]::view-transition-old(page) {
+  animation-name: page-out-left;
+}
+
+html[data-nav-way="forward"]::view-transition-new(page) {
+  animation-name: page-in-right;
+}
+
+html[data-nav-way="back"]::view-transition-old(page) {
+  animation-name: page-out-right;
+}
+
+html[data-nav-way="back"]::view-transition-new(page) {
+  animation-name: page-in-left;
+}
+
+html[data-nav-way="shared"]::view-transition-group(subscription) {
+  animation-duration: 400ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+html[data-nav-way="shared"]::view-transition-old(page),
+html[data-nav-way="shared"]::view-transition-new(page) {
+  animation-duration: 300ms;
+}
+
+@keyframes page-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-40px);
+  }
+}
+
+@keyframes page-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(40px);
+  }
+}
+
+@keyframes page-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(40px);
+  }
+}
+
+@keyframes page-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-40px);
+  }
+}
+
+/* Where there are no view transitions, the new page fades in. */
+@supports not (view-transition-name: page) {
+  .page-enter {
+    animation: page-fade 180ms ease-out both;
+  }
+}
+
+@keyframes page-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

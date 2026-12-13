@@ -14,7 +14,7 @@ import { planById, planOfMerchant, PLANS } from "@/config/plans";
 import { demeterUrl } from "@off-chain/network.js";
 
 import { readProviderSettings } from "./provider";
-import { pathOf, routeOf } from "./router";
+import { pathOf, routeOf, wayOf } from "./router";
 import { paymentKeyHashOf } from "./wallet";
 
 describe("the demo's plans", () => {
@@ -136,6 +136,14 @@ describe("routes", () => {
   it("has a playground in development only", () => {
     expect(routeOf("/playground", true)).toBe("playground");
     expect(routeOf("/playground", false)).toBe("home");
+  });
+
+  it("slides the next tab in from the right and an earlier one from the left", () => {
+    expect(wayOf("home", "activity", false)).toBe("forward");
+    expect(wayOf("business", "subscriptions", false)).toBe("back");
+    // A page that is not a tab fades; a wallet card that flies, too.
+    expect(wayOf("home", "subscribe", false)).toBe("fade");
+    expect(wayOf("home", "subscriptions", true)).toBe("shared");
   });
 
   it("gives each page a path that leads back to it", () => {

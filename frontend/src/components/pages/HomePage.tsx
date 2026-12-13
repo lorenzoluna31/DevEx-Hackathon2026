@@ -197,7 +197,7 @@ export function HomePage() {
               sendLabel={t.home.send}
               onSend={() => dialogs.open("send")}
               cards={cards}
-              onCardClick={(id) => navigate("subscriptions", { focus: id })}
+              onCardClick={(id) => navigate("subscriptions", { focus: id }, { shared: true })}
               emptyCardLabel={t.home.emptyCard}
               onEmptyCardClick={() => dialogs.open("paste")}
               moreLabel={t.home.more}

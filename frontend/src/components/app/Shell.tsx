@@ -171,10 +171,14 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         <TopBar />
         <main
           id="main"
-          className="mx-auto w-full max-w-[1100px] px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:pb-16 lg:pt-2"
+          className="page mx-auto w-full max-w-[1100px] px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:pb-16 lg:pt-2"
         >
           <Problems />
-          {children}
+          {/* A page of its own for each route: where view transitions are
+              missing, it fades in (nav.css). */}
+          <div key={route} className="page-enter">
+            {children}
+          </div>
         </main>
       </div>
       <MobileNav route={route} />

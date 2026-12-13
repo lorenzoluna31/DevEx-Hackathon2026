@@ -1,4 +1,5 @@
 import { type MouseEvent, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import type { Route } from "@/types";
 
@@ -58,14 +59,57 @@ function notify(): void {
   for (const listener of listeners) listener();
 }
 
-/** Go to a page, as a link would, with a query when one is given. */
-export function navigate(route: Route, query: Record<string, string> = {}): void {
+/** The order of the tabs: a page further on slides in from the right. */
+const TAB_ORDER: Partial<Record<Route, number>> = { home: 0, subscriptions: 1, activity: 2, business: 3 };
+
+/**
+ * How a change of page moves, for `motion.css`'s view transitions: the next
+ * tab slides in from the right and an earlier one from the left; anything
+ * else fades; `shared` is an element that goes from one page to the other
+ * (a wallet card that becomes its subscription), with the rest fading.
+ */
+export function wayOf(from: Route, to: Route, shared: boolean): "forward" | "back" | "fade" | "shared" {
+  if (shared) return "shared";
+  const a = TAB_ORDER[from];
+  const b = TAB_ORDER[to];
+  if (a === undefined || b === undefined || a === b) return "fade";
+  return b > a ? "forward" : "back";
+}
+
+type ViewTransitionDocument = Document & {
+  startViewTransition?(update: () => void): { finished: Promise<void> };
+};
+
+/** Run a change of page inside a view transition, where there are and motion is welcome. */
+function moving(update: () => void, way: ReturnType<typeof wayOf>): void {
+  const doc = document as ViewTransitionDocument;
+  if (doc.startViewTransition === undefined || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    update();
+    return;
+  }
+  const root = document.documentElement;
+  root.dataset.navWay = way;
+  const transition = doc.startViewTransition(() => flushSync(update));
+  void transition.finished.finally(() => {
+    if (root.dataset.navWay === way) delete root.dataset.navWay;
+  });
+}
+
+/**
+ * Go to a page, as a link would, with a query when one is given. `shared`
+ * when an element of this page carries `view-transition-name: subscription`
+ * to its place on the next one.
+ */
+export function navigate(route: Route, query: Record<string, string> = {}, options: { shared?: boolean } = {}): void {
   const search = new URLSearchParams(query).toString();
   const target = pathOf(route) + (search.length > 0 ? `?${search}` : "");
   if (window.location.pathname + window.location.search === target) return;
-  window.history.pushState(null, "", target);
-  window.scrollTo(0, 0);
-  notify();
+  const from = routeOf(window.location.pathname, import.meta.env.DEV);
+  moving(() => {
+    window.history.pushState(null, "", target);
+    window.scrollTo(0, 0);
+    notify();
+  }, wayOf(from, route, options.shared === true));
 }
 
 /** Take a key out of the query, leaving the page where it is. */
