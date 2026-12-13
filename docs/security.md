@@ -144,6 +144,36 @@ are in `on-chain/validators/pull_permissions.test.ak` unless another file of
 every test of every invariant. The off-chain builders refuse the same attempts
 before building anything, each with a reason (`off-chain/src/flow.test.ts`).
 
+## The collector
+
+The demo's collector, `just -f off-chain/Justfile collect`, is run every 5
+minutes by `.github/workflows/collector.yml`
+([design.md, section 6](design.md#6-business-for-the-pitch)). It holds
+merchant B's key, as the repository's secret `MNEMONIC_MERCHANT_B`.
+
+**What that key allows.** Whoever holds it can charge what B's permission
+allows, and nothing more: 20 tUSDM once per period, to the permission's payee.
+The cap, the period and the payee are held by `pull_permissions`, not by the
+collector. So a stolen key cannot charge a period twice (attack 1), take more
+than the amount (2), send the charge anywhere else (3), or collect a period
+that is over (6a–6c). It is also the key of B's own wallet: it can spend the
+test ADA and tUSDM that B holds, which are B's and not the user's.
+
+**For production.** The collector gets a key of its own, named as the
+permission's `puller`, and the merchant's address stays fixed as the `payee`.
+The collector can then charge, and pays the fee, but the contract sends every
+charge to the merchant, so the collector can never send the money to itself.
+The merchant's own key never leaves the merchant.
+
+**Its logs are public.** The repository is public, and so is the log of every
+run. Every line the CLI prints, errors included, goes through `maskSecrets`,
+which takes out the provider key (whole, or in a Demeter hostname) and every
+mnemonic, before any text is cut short. GitHub also masks both secrets. The
+logs of its first runs on GitHub, on 13 December 2026, were checked for both
+secrets, whole and in fragments of six characters or more, and for any two
+consecutive words of the mnemonic. The only masks in them are GitHub's own, in
+each step's header.
+
 ## Known limitations
 
 Both are described in full in [design.md, section 10](design.md#10-known-limitations).

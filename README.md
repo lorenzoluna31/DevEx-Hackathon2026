@@ -80,7 +80,9 @@ More about the app, with screenshots of every view: [frontend/README.md](fronten
 
 ## Deployed on preprod
 
-A demo account is live on Cardano's preprod testnet: a user's Smart Wallet, subscribed to merchant B's plan of 20 tUSDM every 5 minutes. Merchant B charged its first period on 11 December 2026, on its own. The account stays in use for the demo, so what it holds now is on the explorer. tUSDM is our test token and has no value.
+A demo account is live on Cardano's preprod testnet: a user's Smart Wallet, subscribed to merchant B's plan of 20 tUSDM every 5 minutes. Merchant B charged its first period on 11 December 2026. The account stays in use for the demo, so what it holds now is on the explorer. tUSDM is our test token and has no value.
+
+**The demo's collector.** A collector runs on GitHub Actions every 5 minutes: [`collector.yml`](.github/workflows/collector.yml) runs `just -f off-chain/Justfile collect`, which charges the demo account's current period when it is open and was not charged yet, and otherwise says when the next charge is due. GitHub sometimes delays or skips scheduled runs, so some periods go uncharged: a period that is over can never be collected, which is the contract protecting the user. The collector signs with merchant B's key, a secret of the repository, which lets it charge what the permission allows and nothing more ([docs/security.md](docs/security.md#the-collector)). A charge it made from GitHub Actions, on 13 December 2026 in a run started by hand: [`9fed0253…`](https://preprod.cexplorer.io/tx/9fed02535711b3cc5c85147d1e311d7987b51fcfb032b9a30415e6b2f75eb987), period 659. Its runs are [on the repository's Actions page](https://github.com/lorenzoluna31/DevEx-Hackathon2026/actions/workflows/collector.yml), and [onesign.pages.dev](https://onesign.pages.dev) shows the account's latest charges with no wallet connected.
 
 **There is no single protocol address.** Each user has their own Smart Wallet, and our two validators are instantiated for that wallet alone, with the wallet's identity and its owner's key as parameters, the same way ContractsLibrary instantiates the Smart Wallet itself. So every account has its own script hashes and its own address. These are the demo account's:
 
@@ -111,9 +113,9 @@ A battery of 16 attacks runs as an end-to-end test: a merchant that charges twic
 | Layer | Tests | What they cover |
 |---|---|---|
 | On-chain (Aiken) | 232 | `pull_permissions` and `owner_deposit`: every rule and every invariant, one case per test. 21 are property tests, which brings it to 2,311 checks |
-| Off-chain, no network (Vitest) | 223 | The encoders against Aiken's bytes, the periods, and every transaction of an account built in memory, with the compiled scripts run on each |
-| End to end, on a local devnet (Yaci DevKit) | 36 | The happy path, the battery of attacks and the known limitations, as real transactions on a real node |
-| Frontend (Vitest) | 302 | The app's operations on the same in-memory chain, the plan links, the steps of a subscription, the reading of a node's refusal, errors in plain words, and a check that no protocol word reaches the screen |
+| Off-chain, no network (Vitest) | 240 | The encoders against Aiken's bytes, the periods, every transaction of an account built in memory, with the compiled scripts run on each, and what the collector decides |
+| End to end, on a local devnet (Yaci DevKit) | 38 | The happy path, the battery of attacks, the known limitations and the collector, as real transactions on a real node |
+| Frontend (Vitest) | 373 | The app's operations on the same in-memory chain, the plan links, the steps of a subscription, the reading of a node's refusal, errors in plain words, and a check that no protocol word reaches the screen |
 
 ```bash
 just build               # build the validators, the off-chain library and the web app
@@ -131,6 +133,8 @@ The contract is open and free to use: there is no on-chain fee. The same model a
 
 Our business is the hosted collector for merchants, a monthly subscription for what a merchant would otherwise run itself: charging when each period opens, retrying, the accounting, webhooks, and cutting access when a user revokes. More in [docs/design.md, section 6](docs/design.md#6-business-for-the-pitch).
 
+The demo's collector is its first version: one merchant's plan on one account, named in a record, run by GitHub on a schedule. For any merchant it is the product we sell, and what comes next: a key of the collector's own as the permission's `puller`, with the merchant's address as the fixed `payee`, the merchant's customers found from its plan links, the accounting, webhooks, and telling the merchant when a user revokes.
+
 ## Built with, and third-party code
 
 Not ours:
@@ -138,6 +142,7 @@ Not ours:
 - **IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library)** v0.2.0: the Smart Wallet and Settings validators, the Aiken withdrawal helpers our two validators are built on, and the MeshJS transaction parts. Used as published, not forked: `contracts-library-aiken` in `on-chain/aiken.toml` and `@contracts-library/meshjs` in the `package.json` files.
 - **[cardano-init](https://github.com/input-output-hk/cardano-init)** generated the project scaffold, which is the first commit: the Justfiles, the `devnet/` component, `AGENTS.md` and `CLAUDE.md`, and in `off-chain/` the blueprint bundling and the environment and provider set-up of `src/node.ts`. Its example contract was removed.
 - **[MeshJS](https://meshjs.dev)** (`@meshsdk/core` 2.0.1) builds, evaluates and signs the transactions. The **[Aiken standard library](https://github.com/aiken-lang/stdlib)** v4.0.0 is under the validators, and **[aiken-lang/fuzz](https://github.com/aiken-lang/fuzz)** v3.0.0 drives the property tests. **[Yaci DevKit](https://devkit.yaci.xyz)** runs the devnet.
+- The workflows, [`ci.yml`](.github/workflows/ci.yml) and [`collector.yml`](.github/workflows/collector.yml), run on GitHub Actions with `actions/checkout`, `actions/setup-node`, `aiken-lang/setup-aiken` and `taiki-e/install-action`.
 - The web app is built with **[Vite](https://vite.dev)**, **[React](https://react.dev)**, **[Tailwind CSS](https://tailwindcss.com)**, **[Lucide](https://lucide.dev)** (icons) and **[uqr](https://github.com/unjs/uqr)** (the QR codes, MIT), and set in **[Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans)** (SIL Open Font License 1.1, served from the app itself). [frontend/README.md](frontend/README.md#third-party-code) lists every dependency with its licence.
 
 Ours, written during the hackathon: the `pull_permissions` and `owner_deposit` validators (`on-chain/`), the OneSign off-chain library and its CLI (`off-chain/src/`), the tests of every layer, and the web app (`frontend/`).

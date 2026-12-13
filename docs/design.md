@@ -26,7 +26,8 @@ devnet, next to the compiled Smart Wallet and Settings (section 12). So does
 the battery of attacks, each one submitted to the node and refused:
 [security.md](security.md) lists them. One account is deployed on preprod,
 recorded in `deployments/preprod.json` and checked against the source by
-`just verify-deployment` (section 12.7). The web frontend reads an account
+`just verify-deployment` (section 12.7); since 13 December 2026 a collector
+runs on GitHub Actions every 5 minutes to charge it (section 6). The web frontend reads an account
 from preprod and sends every transaction of it from a browser, signed by the
 person's CIP-30 wallet; its whole flow ran in a browser against preprod, with
 real transactions, on 11 December 2026 (section 13).
@@ -324,6 +325,35 @@ is test 16 of that battery.
 - **Pilot to pursue: Demeter (TxPipe), Pro I plan in USDM.** There is no signal
   today. Getting a message before 15 December is the only thing that
   strengthens the business case and does not depend on the code.
+
+As built, the collector has a first version, for the demo alone, since
+13 December 2026. `just -f off-chain/Justfile collect`
+(`off-chain/src/collect.ts`, [section 12.6](#126-development-cli)) charges
+merchant B's plan on the demo account of `deployments/preprod.json`, and
+`.github/workflows/collector.yml` runs it every 5 minutes on GitHub Actions,
+with merchant B's key as a secret of the repository
+([security.md](security.md#the-collector)). What it does:
+
+- each run charges the current period when it is open, was not charged and the
+  wallet holds the amount, and otherwise says when the next charge is due, or
+  that the balance is too low;
+- it never charges a period that is over: GitHub delays and skips some
+  scheduled runs, and a period that no run reaches in time is lost, which is
+  what protects the user;
+- a second run in the same period does nothing, a charge that another
+  transaction made first is detected, and a network error is retried once.
+
+Its first charge from GitHub Actions, in a run started by hand on 13 December
+2026, is
+[`9fed0253…`](https://preprod.cexplorer.io/tx/9fed02535711b3cc5c85147d1e311d7987b51fcfb032b9a30415e6b2f75eb987),
+period 659.
+
+What it does not do, and what the product adds on top: charge more than one
+permission of one account, named in a record; find a merchant's customers by
+itself; start from My business for any merchant; keep the accounting; send
+webhooks; and tell the merchant that a user revoked (a run then ends with
+"nothing can be collected" and a failed exit). A balance that is too low is
+not tried again within a run: the next run tries again.
 
 ## 7. Out of scope
 
@@ -1157,7 +1187,7 @@ every transaction. They are out of scope (section 7).
 
 `off-chain/Justfile` has one recipe per operation, each a thin layer over the
 builders: `account-create`, `mint-tusdm`, `deposit`, `subscribe`, `pull`,
-`revoke`, `pay` and `status`. They sign with the mnemonics of `off-chain/.env`
+`collect`, `revoke`, `pay` and `status`. They sign with the mnemonics of `off-chain/.env`
 (`MNEMONIC_USER`, `MNEMONIC_MERCHANT_B`, `MNEMONIC_MERCHANT_C` and
 `MNEMONIC_TEAM`, the key of the tUSDM policy), which is not committed, and
 keep the account's parameters in `off-chain/account.json`.
@@ -1181,6 +1211,27 @@ funds the others.
 
 `record-deployment` and `verify-deployment` write and check the record of an
 account on a public network ([section 12.7](#127-deployment-on-preprod)).
+
+`collect` is the collector of [section 6](#6-business-for-the-pitch). One run
+reads the account of a deployment record (by default the demo account of
+`deployments/preprod.json`, with merchant B) and charges the current period of
+the merchant's permission, with the terms the record keeps for that merchant's
+key, or says why not: "nothing due until" a time, "balance too low", or, when
+the permission was revoked or is not the one sold, "nothing can be collected".
+It decides on the later of two clocks, the chain's latest block and the local
+clock, as the web app does ([section 13.3](#133-the-operations)): a block can
+be a minute old and its period over, and a charge built for a period that is
+over would only be refused. It leaves alone a period with less than a minute
+left. When the node refuses a charge because its wallet UTxO was already
+spent, it reads the account again: if the period is charged, another
+transaction charged it first and the run ends with exit code 0; if the wallet
+moved for another reason, a deposit for instance, the charge is built once
+more. A network error is retried once, 20 seconds later, and a second one ends
+the run with exit code 1. `pull` and `collect` send a charge with the same
+function, `chargePeriod`. The collector needs only the merchant's mnemonic and
+`DEMETER_API_KEY`, and every line the CLI prints, errors included, is masked
+for both (`maskSecrets`). `.github/workflows/collector.yml` runs it every 5
+minutes, with those two as secrets of the repository.
 
 Every recipe that submits waits until its transaction is in a block and
 indexed, for five minutes at most (`wait.ts`, which the frontend waits with
@@ -1242,6 +1293,17 @@ from the chain. It holds public chain data only.
 The charge of period 36, from the web app, is
 [`8b70f9d3…`](https://preprod.cexplorer.io/tx/8b70f9d3be28d2fa628ded8c663f0b6b4e16d278fd61793d5d7617b3ff634878);
 it came after the record was written and is not in it.
+
+**For the collector,** on 13 December 2026, the account was topped up so that
+the collector of [section 6](#6-business-for-the-pitch) can charge it every 5
+minutes for days: team minted 50,000 tUSDM for the user
+([`9c4d0097…`](https://preprod.cexplorer.io/tx/9c4d00973523bb7ab93fd148d55da5d81080daaeee25ce3922b93451a7063078)),
+the user deposited them
+([`a4e08b0b…`](https://preprod.cexplorer.io/tx/a4e08b0bab2711bf9d0133055724cdb493bb2e2a1eb7f2abdb906feca5ac6740)),
+and team sent merchant B 300 test ADA for the fees
+([`7fc14a00…`](https://preprod.cexplorer.io/tx/7fc14a00e9ca5cafd0c171ebdcfc0285612949d5a71d8044668163970f8ded03)).
+50,000 tUSDM are 2,500 charges, a little under 9 days of 5-minute periods;
+merchant B pays about 0.78 ADA for each.
 
 **The check.** `just verify-deployment` builds the validators, applies the
 recorded parameters to the blueprint, and compares every script hash, policy
@@ -1329,6 +1391,12 @@ configuration), so the app and the CLI cannot disagree about a transaction.
   last period that was charged. A period that went by uncharged stays at
   zero: it is lost to the merchant (rule 1 of [section 1](#1-security-rationale)),
   and the chart says so.
+- **On the demo account,** the home page and the card of merchant B's plan say
+  that it charges automatically every 5 minutes, with the last charge, how
+  long ago it was and its page on the explorer: the collector of
+  [section 6](#6-business-for-the-pitch) charges it. The merchants it charges
+  are the ones of the record (`DEMO_COLLECTED`); on any other account the
+  same merchant charges only when it chooses to, and the line is not there.
 
 The interface is in English by default, and in Spanish (Spanish was the default until 13 December 2026).
 
