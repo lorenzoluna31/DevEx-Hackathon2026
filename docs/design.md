@@ -362,9 +362,10 @@ written. Each entry gives the original rule, what the library does, and the
 change that was proposed. D1 to D5 were approved on 10 December 2026 and are
 implemented: each proposal is the rule, and sections 1–8 state it. Source
 references are explained in
-[section 11](#11-library-verification-contractslibrary-v020). D6 is of
-another kind: it is where the demo as built differs from section 5, and the
-library has no part in it.
+[section 11](#11-library-verification-contractslibrary-v020). D6 to D8 are of
+another kind: they are where the demo and the app as built differ from
+section 5 and from the references of a phase, and the library has no part in
+them.
 
 ### D1. Deposits gated by the owner's signature
 
@@ -543,6 +544,54 @@ library has no part in it.
 - **Why.** The goal of the phase: someone who never used crypto understands
   what OneSign is in five seconds and subscribes, charges or cancels without
   reading a technical word, with no server of ours in between.
+
+### D8. The app moves with the hand, and confirms with a slide
+
+- **Status.** As built on 13 December 2026 (phase 6h). No transaction and no
+  validator changed: the app builds what it built before, and the validators
+  deployed on preprod are the same (`just verify-deployment`). How it looks
+  and moves is in [design-system.md](design-system.md).
+- **References.** A video of a banking app (a balance with two pills, a sheet
+  of transactions, cards that grow into a screen of their own, a modal sheet
+  with a large amount and a keypad, a slide to confirm, a circle that fills the
+  screen) and a sidebar of glass.
+- **Navigation.** On a desktop the four places are a sidebar of glass on the
+  left instead of the tabs at the top of phase 6g, as the phase asked. At rest
+  it shows only its icons; it opens over the content, without moving it, when
+  a mouse rests on it (after 120 ms; it closes 300 ms after the mouse leaves),
+  when the keyboard's focus enters it, or at a tap of its logo on a touch
+  screen, and Escape closes it. It has no pin to keep it open. On a phone and
+  a tablet the bottom bar of 6g is a floating pill.
+- **The success comes after the chain.** In the video the circle fills the
+  screen as soon as the finger lets go. In OneSign the slide sends the
+  transaction to be signed, the dialog stays open and says how it stands, and
+  the circle grows from where the slider was let go only once the chain has
+  confirmed: a payment that says "enviados" before it is on chain could be
+  false. A failure brings the slider back, with no circle.
+- **"Pagás por mes".** The video's card of spending is the cost of the running
+  subscriptions. It is for a month only when every running plan charges once
+  a day or less often: the demo's plan charges 20 dollars every 5 minutes, and
+  its month would read as 172,800 dollars, a figure nobody pays. Then the span
+  is the longest period among the plans ("Pagás cada 5 minutos $20,00").
+- **Enviar.** The keypad of its own is on a phone only, where it keeps the
+  phone's keyboard away; on a desktop the keyboard types. It has no + − × ÷,
+  which the phase made optional. The people offered first are those the
+  account paid lately, read from its history: there is no address book, and
+  anyone else is an address typed or pasted.
+- **The wallet stays.** The subscriptions peek out of the leather wallet of
+  6g on every width, instead of as cards at the right edge of a phone's
+  screen; tapping one flies it to its place in Suscripciones. Where a browser
+  has no View Transitions, the new page fades in (180 ms) instead.
+- **Not run.** The browser test on preprod (`e2e-preprod`) presses
+  "Continuar" between the two steps of Enviar now, and has not been run since:
+  the demo account is only charged by B and topped up by the user. The slider
+  and the success screens are checked by `just -f frontend/Justfile e2e-ui`
+  on the development page; Enviar's two steps and its keypad were tried in a
+  headless Chrome on the demo account read from preprod, without signing. A
+  browser without View Transitions and a real touch screen were not tried.
+- **Why.** The goal of the phase: the app follows the hand, and what moves
+  money is a gesture that does not happen by accident and that a keyboard and
+  a screen reader can make too.
 
 ## 10. Known limitations
 
@@ -1195,10 +1244,13 @@ user signs.
 ## 13. Web frontend
 
 `frontend/` is the browser side of OneSign: a Vite and React app with four
-tabs, "Inicio", "Suscripciones", "Actividad" and "Mi negocio", the page of a
+places, "Inicio", "Suscripciones", "Actividad" and "Mi negocio", the page of a
 plan's link and an onboarding (until phase 6g it had three views, "My
 wallet", "Merchant" and "Security"; see
-[D7](#d7-merchants-make-their-own-plans-and-the-app-speaks-plainly)). It adds no rule of its own. It
+[D7](#d7-merchants-make-their-own-plans-and-the-app-speaks-plainly)). Since
+phase 6h they are a sidebar of glass on a desktop and a floating pill on a
+phone, and what moves money is confirmed with a slide
+([D8](#d8-the-app-moves-with-the-hand-and-confirms-with-a-slide)). It adds no rule of its own. It
 reads an account with `fetchAccountState`, asks `pullWindow` what can be
 charged, builds every transaction with the builders of
 [section 12.1](#121-shape-of-the-api), has the person's CIP-30 wallet sign it,
@@ -1363,7 +1415,10 @@ A provider's key is left out of every technical detail.
   each state; the reading of a node's refusal and the sentence for each error
   of the wallet, the node and the library; the wait for a confirmation, with
   a clock that is moved by hand; the check of every read against what the
-  page saw confirmed; the chart's periods; and both dictionaries.
+  page saw confirmed; the chart's periods; both dictionaries; and, for the
+  interface, the slider's and the sidebar's rules, the keypad, the people
+  paid lately, the activity's filters and the contrast of the success
+  screens.
 - **The operations on a chain in memory**
   (`frontend/src/lib/actions.test.ts`, among the unit tests): creating an
   account, depositing, subscribing, charging, revoking and paying run over
@@ -1373,6 +1428,13 @@ A provider's key is left out of every technical detail.
   transaction. A subscription and a revocation that are cut short go on from
   where they were. Each of the three attacks is refused there by
   `pull_permissions`, next to a charge of the same state that passes.
+- **In a browser, without a wallet** (`just -f frontend/Justfile e2e-ui`, not
+  part of `just test`: it needs Chrome). Against a development server the
+  script starts itself, it checks that the sidebar opens with the keyboard's
+  focus and for a mouse that rests on it and closes with Escape, that a phone
+  has the floating pill and an activity sheet that opens above the top bar,
+  and, on the development page, that the slider confirms with Enter, does not
+  confirm when let go early and comes back after a failure. It signs nothing.
 - **In a browser, on preprod** (`just -f frontend/Justfile e2e-preprod`, not
   part of `just test`: it needs funded test wallets). The app runs in a
   headless Chrome, untouched. A CIP-30 provider injected by the test stands
