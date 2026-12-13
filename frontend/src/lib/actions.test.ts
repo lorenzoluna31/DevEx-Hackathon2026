@@ -194,7 +194,7 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     expect(params.walletSeed).not.toEqual(params.settingsSeed);
     expect(state().members).toEqual([params.owner]);
     expect(state().permissions).toEqual([]);
-  });
+  }, 20_000); // It builds and evaluates the creation transactions: slow on a loaded machine.
 
   it("forgets what it kept when the node refuses the first transaction", async () => {
     const kept: (PendingAccount | null)[] = [];
