@@ -121,13 +121,14 @@ dev: _install
 # it builds the validators (../on-chain, which needs Aiken); when that cannot
 # be done the app starts and says that they are missing.
 start: _install
-    @if [ ! -f .env ]; then \
+    @if [ ! -f .env ] && [ ! -f .env.local ]; then \
         echo ''; \
         echo '{{BOLD + YELLOW}}! frontend/.env is missing: the app cannot read preprod without a provider key.{{NORMAL}}'; \
         echo '  Create it from the example and set VITE_PROVIDER_API_KEY in it:'; \
         echo ''; \
         echo '      cp frontend/.env.example frontend/.env'; \
         echo ''; \
+        echo '  (frontend/.env.local works the same, and both are ignored by git.)'; \
         echo '  The key is a Demeter API key for preprod (https://demeter.run) or a Blockfrost'; \
         echo '  project id for preprod (https://blockfrost.io). Then run this again.'; \
         echo '  Starting without it: the app asks for the key too.'; \
@@ -154,6 +155,21 @@ start: _install
 # attacks on it.
 e2e-preprod *args: _install
     @node e2e/preprod.mjs {{args}}
+
+# The test wallet of the page against PREPROD, with real transactions: a
+# customer and a merchant, each a test wallet in its own private window of a
+# headless Chrome. The team wallet of ../off-chain/.env sends them test ADA
+# with `send-ada`, as the faucet would; the customer creates an account, gets
+# test money and adds it, and subscribes to the merchant's plan; the merchant
+# charges it from My business; the customer cancels. Every signature is the
+# test wallet's, after a "Slide to confirm".
+#
+# It is not part of `test`: it needs ../off-chain/.env with a funded team
+# wallet (85 test ADA a run), ./.env or ./.env.local with the provider key, a
+# blueprint, Google Chrome and about fifteen minutes. Arguments go to
+# e2e/test-wallet-preprod.mjs: `--headed`, `--shots folder`.
+e2e-test-wallet *args: _install
+    @node e2e/test-wallet-preprod.mjs {{args}}
 
 # The sidebar, the phone's pill and the slide to confirm in a headless Chrome,
 # against a development server it starts itself, then a pretend wallet of
