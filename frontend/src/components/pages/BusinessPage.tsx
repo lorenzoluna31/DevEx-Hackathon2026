@@ -339,7 +339,7 @@ function CustomerCard({
           asset: assetOfUnit(plan.unit),
           amount: plan.amount,
           periodMs: plan.periodMs,
-        }),
+        }, permission.puller),
     );
   };
 

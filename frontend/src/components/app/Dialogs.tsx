@@ -156,16 +156,19 @@ function AccountDialog({ open, onClose, onImport }: { open: boolean; onClose(): 
   const t = useT();
   const tx = useTx();
   const toasts = useToasts();
-  const { record, account, owned, isDemo } = useMyAccount();
+  const { record, account, owned, isDemo, query } = useMyAccount();
   const [confirm, setConfirm] = useState<"remove" | "close" | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
+  // An account the chain no longer has may have been closed halfway: its
+  // Settings, and the ADA it holds, can still be closed.
   const canClose =
-    account !== null &&
-    account.permissions.length === 0 &&
-    account.members.length === 1 &&
-    account.members[0] === account.owner &&
-    account.pendingMembers === null;
+    query.status === "missing" ||
+    (account !== null &&
+      account.permissions.length === 0 &&
+      account.members.length === 1 &&
+      account.members[0] === account.owner &&
+      account.pendingMembers === null);
   const closeReason =
     record === null || !owned
       ? t.tx.gate.notOwner

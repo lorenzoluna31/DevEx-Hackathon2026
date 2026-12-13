@@ -98,10 +98,13 @@ export function assertPaymentAddress(
   }
   try {
     const parsed = deserializeAddress(address);
+    // The stake part may be a key or a script whatever the payment part is.
+    const stake = parsed.stakeCredentialHash || parsed.stakeScriptCredentialHash || undefined;
+    const stakeIsScript = parsed.stakeScriptCredentialHash !== "";
     const obj = parsed.pubKeyHash
-      ? pubKeyAddress(parsed.pubKeyHash, parsed.stakeCredentialHash || undefined)
+      ? pubKeyAddress(parsed.pubKeyHash, stake, stakeIsScript)
       : parsed.scriptHash
-        ? scriptAddress(parsed.scriptHash, parsed.stakeScriptCredentialHash || undefined)
+        ? scriptAddress(parsed.scriptHash, stake, stakeIsScript)
         : null;
     if (obj === null) {
       throw new OneSignError(code, message);

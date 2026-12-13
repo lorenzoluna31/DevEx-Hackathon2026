@@ -6,7 +6,12 @@ import {
 } from "@off-chain/account.js";
 import { type AssetId, type Permission, unitOf } from "@off-chain/codec.js";
 import { isOneSignError, OneSignError } from "@off-chain/errors.js";
-import { type AccountState, findSettingsUtxo, type PermissionState } from "@off-chain/state.js";
+import {
+  type AccountState,
+  findSettingsUtxo,
+  findWalletUtxo,
+  type PermissionState,
+} from "@off-chain/state.js";
 import { periodStart, type PullWindow, requirePullWindow } from "@off-chain/time.js";
 import {
   buildLaunchSettings,
@@ -36,7 +41,7 @@ import { NETWORK_ID, TUSDM } from "@/config/network";
 import type { AccountRecord, PendingAccount } from "@/types";
 
 import { planStart, type RevokeStage, revokeStage, type SubscribeStage, subscribeStage } from "./flows";
-import { toAccountView } from "./onesign";
+import { instanceOf, toAccountView } from "./onesign";
 import { confirmTx, type TxSession } from "./tx";
 
 // Every transaction the app sends, each as a function over a session
@@ -114,14 +119,19 @@ async function inPresentPeriod(
     asIf?(permission: PermissionState): Permission;
     /** What the merchant sold: a permission with other terms is refused first (OS-02). */
     expected?: PullTerms;
+    /** Whose permission: the one the person chose. Default: the first of the wallet's keys. */
+    puller?: string;
   } = {},
 ): Promise<{ state: AccountState; permission: PermissionState; window: PullWindow }> {
   const asIf = options.asIf ?? ((permission) => permission);
   for (let round = 1; ; round++) {
     tx.progress({ phase: "preparing", txHash: null });
     const state = await tx.state(record);
-    const matching = state.permissions.find((p) => tx.keyHashes.includes(p.puller));
-    const permission = matching ?? permissionOf(state, tx.keyHash);
+    const permission =
+      options.puller !== undefined
+        ? permissionOf(state, options.puller)
+        : (state.permissions.find((p) => tx.keyHashes.includes(p.puller)) ??
+          permissionOf(state, tx.keyHash));
     const mismatch = options.expected === undefined ? null : termsMismatch(permission, options.expected);
     if (mismatch !== null) {
       throw new OneSignError("TERMS_MISMATCH", `The permission's ${mismatch.field} is not the one sold`, {
@@ -171,14 +181,16 @@ async function inPresentPeriod(
  * (TERMS_MISMATCH, OS-02).
  *
  * @param now The present as the screen shows it, POSIX ms.
+ * @param puller The key of the permission to charge, when the wallet holds more than one.
  */
 export async function charge(
   tx: TxSession,
   record: AccountRecord,
   now: () => number,
   expected: PullTerms,
+  puller?: string,
 ): Promise<ChargeResult> {
-  const { state, permission } = await inPresentPeriod(tx, record, now, { expected });
+  const { state, permission } = await inPresentPeriod(tx, record, now, { expected, puller });
   const built = await buildPull(tx.chain.builder, {
     state,
     expected,
@@ -270,14 +282,21 @@ export async function pay(
 /**
  * Close the account: close the Smart Wallet (recovering funds and stake
  * deposits), then close Settings. Requires the owner to be the sole member
- * with no pending member change.
+ * with no pending member change. A close that stopped between its two
+ * transactions (the wallet gone, its Settings not) is finished.
  */
 export async function closeAccount(
   tx: TxSession,
   record: AccountRecord,
 ): Promise<string> {
   tx.progress({ phase: "preparing", txHash: null });
-  const state = await tx.state(record);
+  let state: AccountState;
+  try {
+    state = await tx.state(record);
+  } catch (error) {
+    if (isOneSignError(error, "ACCOUNT_NOT_FOUND")) return closeLeftoverSettings(tx, record);
+    throw error;
+  }
   const closeWalletTx = await buildCloseWallet(tx.chain.builder, {
     state,
     payer: await tx.payer(),
@@ -292,6 +311,30 @@ export async function closeAccount(
     walletStillExists: false,
   });
   return tx.send(closeSettingsTx, { seenAt: [tx.address] });
+}
+
+/**
+ * The second half of a close, alone: the Smart Wallet is gone and its Settings
+ * is still on chain, holding its min-ADA. Refused while the wallet exists.
+ *
+ * @throws OneSignError ACCOUNT_NOT_FOUND when there is no Settings left either
+ */
+async function closeLeftoverSettings(tx: TxSession, record: AccountRecord): Promise<string> {
+  const instance = instanceOf(record.params);
+  const [walletUtxo, settingsUtxo] = await Promise.all([
+    findWalletUtxo(tx.chain.reader, instance),
+    findSettingsUtxo(tx.chain.reader, instance),
+  ]);
+  if (walletUtxo !== undefined || settingsUtxo === undefined) {
+    throw new OneSignError("ACCOUNT_NOT_FOUND", "There is no half-closed account to finish");
+  }
+  const built = await buildCloseSettings(tx.chain.builder, {
+    instance,
+    settingsUtxo,
+    payer: await tx.payer(),
+    walletStillExists: false,
+  });
+  return tx.send(built, { seenAt: [tx.address] });
 }
 
 // ----------------------------------------------------------------- members

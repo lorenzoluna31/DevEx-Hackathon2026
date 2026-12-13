@@ -70,6 +70,10 @@ describe("audit: an amount typed into a form", () => {
     expect(parseAmount("12,5", 6, "en-US")).toBeNull();
     expect(parseAmount("12,5", 6, "es-AR")).toBe(12_500_000n);
     expect(parseAmount("12.5", 6, "es-AR")).toBeNull();
+    // With a locale, three decimals are decimals, not a thousands separator.
+    expect(parseAmount("1,250", 6, "es-AR")).toBe(1_250_000n);
+    expect(parseAmount("12.500", 6, "en-US")).toBe(12_500_000n);
+    expect(parseAmount("1.250", 6, "es-AR")).toBeNull();
   });
 });
 
