@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDialogs } from "@/components/app/Dialogs";
 import { cardColorFor } from "@/components/home/walletColors";
 import { Modal } from "@/components/Modal";
+import { TxProgress } from "@/components/TxProgress";
 import { useFormat } from "@/hooks/useFormat";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { useNow } from "@/hooks/useNow";
@@ -18,6 +19,8 @@ import { Bone, Empty } from "@/ui/Card";
 import { Detail } from "@/ui/Detail";
 import { Disclosure } from "@/ui/Disclosure";
 import { Notice, Reason } from "@/ui/Notice";
+import { type ConfirmPoint, SlideToConfirm } from "@/ui/SlideToConfirm";
+import { type Success, SuccessOverlay } from "@/ui/SuccessOverlay";
 import { Status } from "@/ui/Status";
 import { FOCUS, PROSE, SURFACE } from "@/ui/tokens";
 
@@ -70,40 +73,60 @@ function CancelDialog({
   const puller = subscription?.permission.puller ?? null;
   const name = puller === null ? "" : format.merchant(puller);
   const gate = record === null ? t.tx.gate.connect : tx.gate({ owner: record.params.owner });
+  const running = puller !== null && tx.activity?.key === `revoke:${puller}`;
+  // A new slider for each try: one that failed comes back to its start.
+  const [attempt, setAttempt] = useState(0);
+  const [success, setSuccess] = useState<Success | null>(null);
 
-  const confirm = () => {
+  // The dialog stays open while the cancellation goes to the chain, and says
+  // so; closed meanwhile, the cancellation goes on all the same.
+  const confirm = async (point: ConfirmPoint) => {
     if (record === null || puller === null) return;
-    onClose();
-    void tx.run(
-      { key: `revoke:${puller}`, title: t.cancel.running(name), success: t.cancel.done(name), record },
+    const who = name;
+    const result = await tx.run(
+      { key: `revoke:${puller}`, title: t.cancel.running(who), success: t.cancel.done(who), record },
       (session) => revoke(session, record, puller),
     );
+    if (result.ok) {
+      onClose();
+      setSuccess({ title: t.success.cancelled, body: t.success.cancelledBody(who), tone: "brand", point });
+    } else {
+      setAttempt((count) => count + 1);
+    }
   };
 
   return (
-    <Modal
-      open={subscription !== null}
-      onClose={onClose}
-      title={t.cancel.title(name)}
-      footer={
-        <div className="flex w-full flex-col gap-2">
-          {gate !== null && <Reason>{gate}</Reason>}
-          <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button variant="secondary" onClick={onClose}>
+    <>
+      <Modal
+        open={subscription !== null}
+        onClose={onClose}
+        title={t.cancel.title(name)}
+        footer={
+          <div className="flex w-full flex-col gap-3">
+            {gate !== null && !running && <Reason>{gate}</Reason>}
+            {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
+            <SlideToConfirm
+              key={attempt}
+              action={t.cancel.confirm}
+              tone="danger"
+              busy={running}
+              status={tx.activity === null ? undefined : t.tx.phase[tx.activity.phase]}
+              disabled={gate !== null && !running}
+              onConfirm={(point) => void confirm(point)}
+            />
+            <Button variant="secondary" block onClick={onClose}>
               {t.cancel.keep}
             </Button>
-            <Button variant="danger" disabled={gate !== null} onClick={confirm}>
-              {t.cancel.confirm}
-            </Button>
           </div>
+        }
+      >
+        <div className="flex flex-col gap-2">
+          <p className={PROSE}>{t.cancel.body(name)}</p>
+          <p className="text-small text-ink-3">{t.cancel.note}</p>
         </div>
-      }
-    >
-      <div className="flex flex-col gap-2">
-        <p className={PROSE}>{t.cancel.body(name)}</p>
-        <p className="text-small text-ink-3">{t.cancel.note}</p>
-      </div>
-    </Modal>
+      </Modal>
+      <SuccessOverlay success={success} onClose={() => setSuccess(null)} />
+    </>
   );
 }
 

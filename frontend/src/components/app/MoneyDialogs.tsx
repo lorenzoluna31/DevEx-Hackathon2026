@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { Modal } from "@/components/Modal";
+import { TxProgress } from "@/components/TxProgress";
 import { useFormat } from "@/hooks/useFormat";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { useTx } from "@/hooks/useTx";
@@ -14,6 +15,8 @@ import type { TokenInfo } from "@/types";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Notice, Reason } from "@/ui/Notice";
+import { type ConfirmPoint, SlideToConfirm } from "@/ui/SlideToConfirm";
+import { type Success, SuccessOverlay } from "@/ui/SuccessOverlay";
 import { CAPTION, FOCUS, PROSE } from "@/ui/tokens";
 
 /** The test dollars a person can pick from, the ones with a balance first. */
@@ -80,6 +83,7 @@ export function TopUpDialog({
   const richest = DOLLARS.find((token) => (walletBalances[token.unit] ?? 0n) > 0n) ?? DOLLARS[1]!;
   const [token, setToken] = useState<TokenInfo>(richest);
   const [text, setText] = useState(suggested ?? "");
+  const [success, setSuccess] = useState<Success | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -104,8 +108,9 @@ export function TopUpDialog({
   const ready = record !== null && quantity !== null && quantity > 0n && problem === null && gate === null;
   const shown = quantity !== null && quantity > 0n ? format.money(quantity, token) : null;
 
-  const submit = async () => {
+  const submit = async (point: ConfirmPoint) => {
     if (!ready || record === null || quantity === null) return;
+    const amount = shown ?? "";
     const result = await tx.run(
       {
         key: "deposit",
@@ -118,24 +123,31 @@ export function TopUpDialog({
     if (result.ok) {
       onClose();
       onDone?.();
+      setSuccess({ title: t.success.loaded(amount), body: t.success.loadedBody, tone: "ok", point });
     }
   };
+  const running = tx.activity?.key === "deposit";
 
   return (
+    <>
     <Modal
       open={open}
       onClose={onClose}
       title={t.topUp.title}
       footer={
         <div className="flex w-full flex-col gap-2">
-          {gate !== null && <Reason>{gate}</Reason>}
+          {gate !== null && !running && <Reason>{gate}</Reason>}
+          {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
           <Button
             variant="primary"
             size="lg"
             block
             disabled={!ready}
-            loading={tx.activity?.key === "deposit"}
-            onClick={submit}
+            loading={running}
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect();
+              void submit({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+            }}
           >
             {shown === null ? t.topUp.submitEmpty : t.topUp.submit(shown)}
           </Button>
@@ -159,6 +171,8 @@ export function TopUpDialog({
         {shown !== null && problem === null && <p className={PROSE}>{t.topUp.confirm(shown)}</p>}
       </div>
     </Modal>
+    <SuccessOverlay success={success} onClose={() => setSuccess(null)} />
+    </>
   );
 }
 
@@ -178,6 +192,10 @@ export function SendDialog({ open, onClose }: { open: boolean; onClose(): void }
   const [token, setToken] = useState<TokenInfo>(richest);
   const [to, setTo] = useState("");
   const [text, setText] = useState("");
+  // A new slider for each try: one that failed comes back to its start.
+  const [attempt, setAttempt] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [success, setSuccess] = useState<Success | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -228,33 +246,60 @@ export function SendDialog({ open, onClose }: { open: boolean; onClose(): void }
     gate === null;
   const shown = quantity !== null && quantity > 0n ? format.money(quantity, token) : null;
 
-  const submit = async () => {
-    if (!ready || record === null || quantity === null) return;
+  const running = tx.activity?.key === "pay";
+  const submit = async (point: ConfirmPoint) => {
+    if (!ready || record === null || quantity === null) {
+      setAttempt((count) => count + 1);
+      return;
+    }
+    const amount = shown ?? "";
+    const where = `${recipient.slice(0, 14)}…${recipient.slice(-6)}`;
+    setSending(true);
     const result = await tx.run(
-      { key: "pay", title: t.send.running(shown ?? ""), success: t.send.done(shown ?? ""), record },
+      { key: "pay", title: t.send.running(amount), success: t.send.done(amount), record },
       (session) => pay(session, record, recipient, { tusdm: quantity, unit: token.unit }),
     );
-    if (result.ok) onClose();
+    setSending(false);
+    if (result.ok) {
+      onClose();
+      setSuccess({ title: t.success.sent(amount), body: t.success.sentTo(where), tone: "ok", point });
+    } else {
+      setAttempt((count) => count + 1);
+    }
   };
 
   return (
+    <>
     <Modal
       open={open}
       onClose={onClose}
       title={t.send.title}
       footer={
-        <div className="flex w-full flex-col gap-2">
-          {gate !== null && <Reason>{gate}</Reason>}
-          <Button
-            variant="primary"
-            size="lg"
-            block
-            disabled={!ready}
-            loading={tx.activity?.key === "pay"}
-            onClick={submit}
-          >
-            {shown === null ? t.send.submitEmpty : t.send.submit(shown)}
-          </Button>
+        <div className="flex w-full flex-col gap-3">
+          {gate !== null && !running && <Reason>{gate}</Reason>}
+          {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
+          {(ready || running) && shown !== null ? (
+            <>
+              <p
+                className={`text-center text-figure tabular-nums transition-colors duration-300 motion-reduce:transition-none ${
+                  sending ? "text-ok" : "text-ink"
+                }`}
+              >
+                {shown}
+              </p>
+              <SlideToConfirm
+                key={attempt}
+                action={t.send.submit(shown)}
+                onConfirm={(point) => void submit(point)}
+                busy={running}
+                status={tx.activity === null ? undefined : t.tx.phase[tx.activity.phase]}
+              />
+            </>
+          ) : (
+            <Button variant="primary" size="lg" block disabled>
+              {shown === null ? t.send.submitEmpty : t.send.submit(shown)}
+            </Button>
+          )}
         </div>
       }
     >
@@ -283,5 +328,7 @@ export function SendDialog({ open, onClose }: { open: boolean; onClose(): void }
         {account !== null && <p className={CAPTION}>{t.send.adaAvailable(format.money(account.lovelace, TADA))}</p>}
       </div>
     </Modal>
+    <SuccessOverlay success={success} onClose={() => setSuccess(null)} />
+    </>
   );
 }

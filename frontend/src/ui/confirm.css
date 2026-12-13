@@ -1,0 +1,270 @@
+/* "Deslizá para confirmar" and the screen of what was confirmed. Only
+   transform, opacity and clip-path move: the knob and the fill by the
+   `--slide-x` the slider sets, the success screen by a circle that grows. */
+
+.slide {
+  --slide-knob: 50px;
+  --slide-pad: 5px;
+  --slide-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+  position: relative;
+  height: calc(var(--slide-knob) + 2 * var(--slide-pad));
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-sunken);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (pointer: coarse) {
+  .slide {
+    --slide-knob: 54px;
+  }
+}
+
+/* The colour behind the knob, from the start of the track to the knob. */
+.slide-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0033ad, #be185d);
+  transform: translateX(calc(-100% + var(--slide-x) + var(--slide-knob) + 2 * var(--slide-pad)));
+  transition: transform 420ms var(--slide-spring);
+}
+
+.slide[data-tone="danger"] .slide-fill {
+  background: linear-gradient(90deg, #912018, #b42318);
+}
+
+.slide-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 20px 0 calc(var(--slide-knob) + 3 * var(--slide-pad));
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--color-ink-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: calc(1 - var(--slide-share) * 1.7);
+  transition: opacity 200ms ease-out;
+  pointer-events: none;
+}
+
+/* Held at the end, the knob is on the right: the words keep clear of it. */
+.slide[data-held] .slide-text {
+  padding: 0 calc(var(--slide-knob) + 3 * var(--slide-pad)) 0 20px;
+  color: #fff;
+  opacity: 1;
+}
+
+.slide-knob {
+  position: absolute;
+  top: var(--slide-pad);
+  left: var(--slide-pad);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--slide-knob);
+  height: var(--slide-knob);
+  border-radius: 999px;
+  background: #fff;
+  color: #0033ad;
+  box-shadow: 0 1px 2px rgb(2 6 23 / 0.2), 0 6px 16px -6px rgb(2 6 23 / 0.45);
+  transform: translateX(var(--slide-x));
+  transition: transform 420ms var(--slide-spring);
+  cursor: grab;
+  touch-action: none;
+}
+
+.slide[data-tone="danger"] .slide-knob {
+  color: #b42318;
+}
+
+.slide[data-dragging] .slide-knob,
+.slide[data-dragging] .slide-fill {
+  transition: none;
+}
+
+.slide[data-dragging] .slide-knob {
+  cursor: grabbing;
+}
+
+.slide[aria-disabled] {
+  opacity: 0.55;
+}
+
+.slide[aria-disabled] .slide-knob {
+  cursor: not-allowed;
+}
+
+/* "Confirmar": out of sight until the keyboard reaches it. */
+.slide-confirm {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.slide-confirm:focus {
+  position: static;
+  width: auto;
+  height: 44px;
+  align-self: flex-start;
+  padding: 0 20px;
+  overflow: visible;
+  clip-path: none;
+  border-radius: 999px;
+  background: var(--color-brand);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------ success */
+
+.success-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+}
+
+.success-dialog::backdrop {
+  background: transparent;
+}
+
+.success-burst {
+  position: absolute;
+  inset: 0;
+  color: #fff;
+  clip-path: circle(150vmax at var(--burst-x) var(--burst-y));
+  animation: success-burst 450ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+/* The system's success green, dark enough for white words (5.4:1 or more). */
+.success-burst[data-tone="ok"] {
+  background: linear-gradient(160deg, #0d7e49 0%, #0a6a3b 55%, #074d2b 100%);
+}
+
+/* A cancellation is not a celebration: the brand's blue, as calm. */
+.success-burst[data-tone="brand"] {
+  background: linear-gradient(160deg, #1b3a9e 0%, #12236b 55%, #0b1236 100%);
+}
+
+@keyframes success-burst {
+  from {
+    clip-path: circle(0 at var(--burst-x) var(--burst-y));
+  }
+  to {
+    clip-path: circle(150vmax at var(--burst-x) var(--burst-y));
+  }
+}
+
+.success-close {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 24px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.success-close:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -10px;
+}
+
+.success-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 76px;
+  margin-bottom: 8px;
+  border: 2px solid rgb(255 255 255 / 0.55);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.16);
+  animation: success-check 340ms cubic-bezier(0.34, 1.4, 0.5, 1) 330ms both;
+}
+
+.success-title {
+  max-width: 22ch;
+  font-size: clamp(1.75rem, 7vw, 2.5rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  animation: success-rise 300ms ease-out 400ms both;
+}
+
+.success-body {
+  max-width: 34ch;
+  font-size: 1.0625rem;
+  color: rgb(255 255 255 / 0.9);
+  animation: success-rise 300ms ease-out 460ms both;
+}
+
+.success-hint {
+  margin-top: 28px;
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: rgb(255 255 255 / 0.82);
+  animation: success-fade 300ms ease-out 700ms both;
+}
+
+@keyframes success-check {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes success-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes success-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slide-fill,
+  .slide-knob,
+  .slide-text {
+    transition: none;
+  }
+
+  .success-burst {
+    animation: success-fade 100ms linear both;
+  }
+
+  .success-check,
+  .success-title,
+  .success-body,
+  .success-hint {
+    animation: none;
+  }
+}

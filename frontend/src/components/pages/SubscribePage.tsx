@@ -16,6 +16,8 @@ import { customerUrl, decodePlan } from "@/lib/planLink";
 import { navigate, useQuery } from "@/lib/router";
 import { Button } from "@/ui/Button";
 import { Notice, Reason } from "@/ui/Notice";
+import { type ConfirmPoint, SlideToConfirm } from "@/ui/SlideToConfirm";
+import { type Success, SuccessOverlay } from "@/ui/SuccessOverlay";
 import { SURFACE } from "@/ui/tokens";
 
 import { MerchantBadge } from "./SubscriptionsPage";
@@ -36,6 +38,10 @@ export function SubscribePage() {
   const [total, setTotal] = useState(3);
   const [done, setDone] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A new slider for each try; the price turns green once one is let go.
+  const [attempt, setAttempt] = useState(0);
+  const [confirming, setConfirming] = useState(false);
+  const [success, setSuccess] = useState<Success | null>(null);
 
   if (plan === null) {
     return (
@@ -64,18 +70,20 @@ export function SubscribePage() {
   const running = tx.activity?.key === `subscribe:${plan.merchantKeyHash}`;
   const alreadyDone = same && existing?.pullerIsMember === true;
 
-  const start = async () => {
+  const start = async (point: ConfirmPoint | null = null) => {
     setFailure(null);
     if (step !== "done") {
       setOnboarding(true);
       return;
     }
-    if (record === null || blocker !== null) return;
+    const again = () => setAttempt((count) => count + 1);
+    if (record === null || blocker !== null) return again();
     const gate = tx.gate({ owner: record.params.owner });
     if (gate !== null) {
       setFailure(gate);
-      return;
+      return again();
     }
+    setConfirming(true);
     business.name(plan.merchantKeyHash, plan.name);
     setTotal(account?.members.includes(plan.merchantKeyHash) === true ? 1 : 3);
     const result = await tx.run(
@@ -101,21 +109,26 @@ export function SubscribePage() {
         ),
     );
     setStage(null);
+    setConfirming(false);
     if (result.ok) {
       // A merchant in this same browser sees the new customer at once.
       if (business.get().plans.some((p) => p.merchantKeyHash === plan.merchantKeyHash)) {
         business.addCustomer(record.address);
       }
       setDone(true);
-    } else if (!result.error.quiet) {
-      setFailure(result.error.message);
+      setSuccess({ title: t.success.subscribed(plan.name), tone: "ok", point });
+    } else {
+      if (!result.error.quiet) setFailure(result.error.message);
+      again();
     }
   };
+  const overlay = <SuccessOverlay success={success} onClose={() => setSuccess(null)} />;
 
   if (done && record !== null) {
     const link = customerUrl(record.params);
     return (
       <div className={`mx-auto flex max-w-lg flex-col gap-5 p-6 text-center ${SURFACE}`}>
+        {overlay}
         <CircleCheck aria-hidden className="mx-auto size-14 text-ok" />
         <div>
           <h1 className="text-title text-ink">{t.subscribe.success(plan.name)}</h1>
@@ -162,7 +175,13 @@ export function SubscribePage() {
           </h1>
         </div>
         <div>
-          <p className="text-display text-ink">{format.money(plan.amount, token)}</p>
+          <p
+            className={`text-display transition-colors duration-300 motion-reduce:transition-none ${
+              confirming ? "text-ok" : "text-ink"
+            }`}
+          >
+            {format.money(plan.amount, token)}
+          </p>
           <p className="text-heading text-ink-2">
             {format.per(plan.periodMs)} · <span className="text-small font-medium text-ink-3">{format.tag(token)}</span>
           </p>
@@ -196,16 +215,26 @@ export function SubscribePage() {
               </p>
             )}
             {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
-            <Button
-              variant="primary"
-              size="lg"
-              block
-              loading={running}
-              disabled={blocker !== null || (tx.busy && !running) || showOnboarding}
-              onClick={start}
-            >
-              {same ? t.subscribe.activatingContinue : t.subscribe.button}
-            </Button>
+            {step === "done" && blocker === null && !showOnboarding ? (
+              <SlideToConfirm
+                key={attempt}
+                action={same ? t.subscribe.activatingContinue : t.subscribe.button}
+                busy={running}
+                status={tx.activity === null ? undefined : t.tx.phase[tx.activity.phase]}
+                disabled={tx.busy && !running}
+                onConfirm={(point) => void start(point)}
+              />
+            ) : (
+              <Button
+                variant="primary"
+                size="lg"
+                block
+                disabled={blocker !== null || (tx.busy && !running) || showOnboarding}
+                onClick={() => void start()}
+              >
+                {same ? t.subscribe.activatingContinue : t.subscribe.button}
+              </Button>
+            )}
             {blocker !== null && <Reason>{blocker}</Reason>}
             {step !== "done" && !showOnboarding && <p className="text-small text-ink-3">{t.subscribe.noAccountYet}</p>}
             {failure !== null && <Notice kind="error">{failure}</Notice>}
@@ -221,6 +250,7 @@ export function SubscribePage() {
       {onboarding && step === "done" && !running && !alreadyDone && (
         <Notice kind="success">{t.onboarding.backToPlan}</Notice>
       )}
+      {overlay}
     </div>
   );
 }

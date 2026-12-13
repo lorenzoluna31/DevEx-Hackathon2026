@@ -10,6 +10,8 @@ import { TTEST_TOKEN } from "@/lib/onesign";
 import { Button } from "@/ui/Button";
 import { LogoMark } from "@/ui/Logo";
 import { Notice } from "@/ui/Notice";
+import { SlideToConfirm } from "@/ui/SlideToConfirm";
+import { type Success, SuccessOverlay } from "@/ui/SuccessOverlay";
 import { SURFACE } from "@/ui/tokens";
 
 // The development page: the pieces of the app with sample data, in each of
@@ -47,6 +49,20 @@ export default function Playground() {
   const [hidden, toggle] = useHiddenBalance();
   // The third wallet's balance moves, to watch its digits roll.
   const [moving, setMoving] = useState(1234.5);
+  // The slider, against a pretend chain: one that confirms, one that fails.
+  const [slides, setSlides] = useState({ ok: 0, fail: 0 });
+  const [busy, setBusy] = useState<"ok" | "fail" | null>(null);
+  const [success, setSuccess] = useState<Success | null>(null);
+  const pretend = (which: "ok" | "fail", point: { x: number; y: number }) => {
+    setBusy(which);
+    window.setTimeout(() => {
+      setBusy(null);
+      if (which === "ok") setSuccess({ title: t.success.sent("$20,00"), body: t.success.sentTo("addr_test1qz…7mk2"), tone: "ok", point });
+      // The cancellation fails the first time, and goes through the second.
+      else if (slides.fail % 2 === 1) setSuccess({ title: t.success.cancelled, body: t.success.cancelledBody("Demo API Pro"), tone: "brand", point });
+      else setSlides((count) => ({ ...count, fail: count.fail + 1 }));
+    }, 1500);
+  };
   const number = new Intl.NumberFormat(t.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const wallet = (balance: number, cards: WalletCard[]): LeatherWalletProps => ({
     label: t.home.walletLabel(`$${number.format(balance)}`, cards.length),
@@ -109,6 +125,30 @@ export default function Playground() {
               ["7bc99ed4", 20, 5 * MINUTE],
               ["fc6fbdee", 10, MINUTE],
             ])}
+          />
+        </Section>
+        <Section title="Deslizá para confirmar">
+          <SlideToConfirm
+            key={`ok-${slides.ok}`}
+            action="Enviar $20,00"
+            busy={busy === "ok"}
+            status={t.tx.phase.confirming}
+            onConfirm={(point) => pretend("ok", point)}
+          />
+          <SlideToConfirm
+            key={`fail-${slides.fail}`}
+            action={t.cancel.confirm}
+            tone="danger"
+            busy={busy === "fail"}
+            status={t.tx.phase.signing}
+            onConfirm={(point) => pretend("fail", point)}
+          />
+          <SuccessOverlay
+            success={success}
+            onClose={() => {
+              setSuccess(null);
+              setSlides((count) => ({ ok: count.ok + 1, fail: count.fail + 1 }));
+            }}
           />
         </Section>
         <Section title="QR">

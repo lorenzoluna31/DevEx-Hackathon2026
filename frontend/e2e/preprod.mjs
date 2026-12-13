@@ -326,6 +326,36 @@ async function click(page, text, options) {
   await found.click();
 }
 
+/**
+ * "Deslizá para confirmar": the slider whose name starts with `action`
+ * ("Enviar ", "Sí, cancelar", "Suscribirme"), confirmed with Enter, as the
+ * keyboard does.
+ */
+async function slide(page, action, { within = "" } = {}) {
+  const knob = await page.waitForFunction(
+    (name, root) =>
+      [...(root === "" ? document : document.querySelector(root) ?? document).querySelectorAll('[role="slider"]')].find(
+        (each) => (each.getAttribute("aria-label") ?? "").startsWith(name) && !each.hasAttribute("aria-disabled"),
+      ) ?? false,
+    { timeout: 15_000 },
+    action,
+    within,
+  );
+  await knob.asElement().focus();
+  await page.keyboard.press("Enter");
+}
+
+/** Closes the screen of a confirmed transaction ("Tocá para cerrar"), when one is up. */
+async function closeSuccess(page, timeout = 5_000) {
+  const shown = await page
+    .waitForSelector(".success-dialog[open] .success-close", { timeout })
+    .catch(() => null);
+  if (shown === null) return false;
+  await shown.click();
+  await page.waitForFunction(() => document.querySelector(".success-dialog[open]") === null);
+  return true;
+}
+
 /** The field of the open dialog labelled `label`. */
 async function field(page, label) {
   const handle = await page.waitForFunction(
@@ -747,6 +777,7 @@ async function main() {
       const did = [];
       while (!(await done())) {
         if (Date.now() > deadline) throw new Error(`Not subscribed in time; did ${did.join(", ")}`);
+        await closeSuccess(page, 100);
         const failed = (await toasts(page)).find((toast) => toast.kind === "error");
         if (failed !== undefined) throw new Error(`Subscribing failed: ${failed.text}`);
         if (state.account === null) {
@@ -769,6 +800,7 @@ async function main() {
           if (enabled("Guardar copia y seguir")) return "backup";
           if (enabled("Cargar ", true) && document.body.innerText.includes("¿Cuánto querés cargar?")) return "fund";
           if (enabled("Suscribirme")) return "subscribe";
+          if (document.querySelector('main [role="slider"]:not([aria-disabled])') !== null) return "slide";
           return null;
         }, user.name);
         if (next === "wallet") await clicks.click(page, user.name);
@@ -778,6 +810,10 @@ async function main() {
           await fill(page, "¿Cuánto querés cargar?", DEPOSIT_TUSDM);
           await clicks.click(page, { starts: "Cargar " });
         } else if (next === "subscribe") await clicks.click(page, "Suscribirme");
+        else if (next === "slide") {
+          await slide(page, "", { within: "main" });
+          clicks.add();
+        }
         if (next !== null) {
           did.push(next);
           log(`    ${next}`);
@@ -786,6 +822,8 @@ async function main() {
           await wait(1_000);
         }
       }
+      await shot(page, "subscribed-screen");
+      await closeSuccess(page, 10_000);
       await shot(page, "subscribed");
       if (state.account === null) throw new Error("The new account was not kept");
       state.business = await page.evaluate(() => window.localStorage.getItem("onesign.business.v1"));
@@ -885,12 +923,14 @@ async function main() {
       const offered = await buttonOn(page, "Cancelar suscripción", 30_000);
       if (offered !== null) {
         await clicks.click(page, "Cancelar suscripción");
-        await clicks.click(page, "Sí, cancelar");
+        await slide(page, "Sí, cancelar", { within: "dialog[open]" });
+        clicks.add();
         await outcome(
           page,
           async () => (await toasts(page)).some((toast) => toast.text.includes("ya no te puede cobrar")),
           { what: "cancelling" },
         );
+        await closeSuccess(page, 10_000);
       }
       await shot(page, "cancelled");
       // What is left of the merchant in the account is optional to take out.
@@ -1018,19 +1058,20 @@ async function main() {
       await connect(page, user);
       await goTo(page, "/");
       const before = await balance();
-      await page.waitForSelector('button[aria-label="Enviar"]');
-      await page.click('button[aria-label="Enviar"]');
+      await click(page, "Enviar");
       await fill(page, "¿A quién? (dirección de su wallet)", accountAddress());
       await seeText(page, "Esa es una cuenta OneSign.");
       await fill(page, "¿A quién? (dirección de su wallet)", thirdPartyAddress);
       await fill(page, "¿Cuánto?", PAYMENT_TUSDM);
-      await click(page, { starts: "Enviar " }, { within: "dialog[open]" });
-      await outcome(page, async () => !(await dialogOpen(page)), { what: "the payment" });
+      await slide(page, "Enviar ", { within: "dialog[open]" });
       await outcome(
         page,
         async () => (await toasts(page)).some((toast) => toast.text.includes("Listo: enviaste")),
         { what: "the payment" },
       );
+      await shot(page, "sent-screen");
+      await closeSuccess(page, 10_000);
+      await outcome(page, async () => !(await dialogOpen(page)), { what: "the payment" });
       const after = await balance();
       const received = await holding(thirdPartyAddress, TUSDM_UNIT);
       if (before - after !== tusdm(PAYMENT_TUSDM) || received !== tusdm(PAYMENT_TUSDM)) {
