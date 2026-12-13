@@ -24,5 +24,5 @@
     },
     "rootDirs": ["../off-chain/src", "./src/lib/off-chain-generated"]
   },
-  "include": ["src"]
+  "include": ["src", "functions", "server"]
 }

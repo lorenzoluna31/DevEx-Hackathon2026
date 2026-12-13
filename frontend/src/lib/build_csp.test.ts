@@ -44,6 +44,16 @@ describe("the CSP of the production build", () => {
     }
   });
 
+  it("names no provider host when the page reads through its own proxy", () => {
+    // VITE_PROVIDER=proxy (the hosted app): connect-src is 'self' alone.
+    expect(viteConfig).toMatch(/=== "proxy"\) return \[\];/);
+  });
+
+  it("sends the policy as an HTTP header as well, with frame-ancestors 'none'", () => {
+    expect(viteConfig).toContain('fileName: "_headers"');
+    expect(viteConfig).toContain("frame-ancestors 'none'");
+  });
+
   it("keeps eval out: only WebAssembly may be compiled", () => {
     expect(viteConfig).toContain("'wasm-unsafe-eval'");
     expect(viteConfig).not.toMatch(/'unsafe-eval'/);

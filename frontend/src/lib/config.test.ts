@@ -13,7 +13,7 @@ import { planById, planOfMerchant, PLANS } from "@/config/plans";
 
 import { demeterUrl } from "@off-chain/network.js";
 
-import { readProviderSettings } from "./provider";
+import { createProvider, readProviderSettings } from "./provider";
 import { pathOf, routeOf, wayOf } from "./router";
 import { paymentKeyHashOf } from "./wallet";
 
@@ -106,6 +106,37 @@ describe("readProviderSettings", () => {
     expect(
       readProviderSettings({ VITE_PROVIDER: "blockfrost", VITE_PROVIDER_API_KEY: "mainnetKey" }),
     ).toEqual({ problem: "wrongNetwork", kind: "blockfrost" });
+  });
+
+  it("takes no key for the hosted app's proxy, and keeps none it is given", () => {
+    expect(readProviderSettings({ VITE_PROVIDER: "proxy" })).toEqual({ kind: "proxy" });
+    expect(readProviderSettings({ VITE_PROVIDER: " Proxy ", VITE_PROVIDER_API_KEY: "dmtr_abc" })).toEqual({
+      kind: "proxy",
+    });
+  });
+});
+
+describe("createProvider", () => {
+  type Axios = {
+    defaults: { baseURL?: string; headers: Record<string, unknown> };
+    getUri(config: { url: string }): string;
+  };
+  const axiosOf = (provider: unknown) => (provider as { _axiosInstance: Axios })._axiosInstance;
+
+  it("reads the proxy on the page's own origin, and sends no key", () => {
+    const axios = axiosOf(createProvider({ kind: "proxy" }, "https://onesign.pages.dev"));
+    expect(axios.defaults.baseURL).toBe("https://onesign.pages.dev/api/chain");
+    expect(JSON.stringify(axios.defaults.headers)).not.toContain("project_id");
+    // MeshJS writes some paths with a leading slash: they stay under /api/chain.
+    expect(axios.getUri({ url: "blocks/latest" })).toBe("https://onesign.pages.dev/api/chain/blocks/latest");
+    expect(axios.getUri({ url: "/epochs/latest/parameters" })).toBe(
+      "https://onesign.pages.dev/api/chain/epochs/latest/parameters",
+    );
+  });
+
+  it("reads Demeter at the address that carries the key in its host", () => {
+    const axios = axiosOf(createProvider({ kind: "demeter", apiKey: "dmtr_abc" }, "https://onesign.pages.dev"));
+    expect(axios.defaults.baseURL).toBe(demeterUrl(NETWORK, "dmtr_abc"));
   });
 });
 
