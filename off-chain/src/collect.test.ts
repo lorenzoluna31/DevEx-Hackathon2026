@@ -410,6 +410,13 @@ describe("what a run prints", () => {
 
   it("tells a spent input and a network error apart", () => {
     expect(isSpentInput(SPENT)).toBe(true);
+    // How a node's mempool says it when the rival charge is still waiting
+    // there: the words the devnet answered the losing run of two at once.
+    const inMempool = new Error(
+      'ConwayMempoolFailure "All inputs are spent. Transaction has probably already been included"',
+    );
+    expect(isSpentInput(inMempool)).toBe(true);
+    expect(isTransient(inMempool)).toBe(false);
     expect(isSpentInput(LATE)).toBe(false);
     expect(isTransient(SPENT)).toBe(false);
     expect(isTransient(new TypeError("fetch failed"))).toBe(true);

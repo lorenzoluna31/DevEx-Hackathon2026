@@ -245,15 +245,29 @@ const CHAIN_ROUNDS = 3;
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/**
+ * How a node's mempool words a transaction whose every input is spent
+ * already, by a transaction in a block or waiting beside it in the mempool.
+ */
+const ALL_INPUTS_SPENT = /All inputs are spent|already been included/i;
+
 /** Whether the node, or the provider in front of it, refused a transaction. */
 export function isRefusal(error: unknown): boolean {
-  return TxError.is(error, "REJECTED") || nodeRefusal(errorText(error)) !== null;
+  const text = errorText(error);
+  return (
+    TxError.is(error, "REJECTED") ||
+    nodeRefusal(text) !== null ||
+    ALL_INPUTS_SPENT.test(text)
+  );
 }
 
 /** Whether the refusal says that an input was already spent: another charge won. */
 export function isSpentInput(error: unknown): boolean {
-  const refusal = nodeRefusal(errorText(error));
-  return refusal?.by === "ledger" && refusal.rule === "BadInputsUTxO";
+  const text = errorText(error);
+  const refusal = nodeRefusal(text);
+  return (
+    (refusal?.by === "ledger" && refusal.rule === "BadInputsUTxO") || ALL_INPUTS_SPENT.test(text)
+  );
 }
 
 /**
@@ -336,6 +350,10 @@ async function collectOnce(collector: Collector): Promise<CollectOutcome> {
       return { kind: "charged", period: tx.period, amount: tx.permission.amount, txHash };
     } catch (error) {
       if (!isRefusal(error)) throw error;
+      log(
+        `The node refused the charge (${refusalWords(error, collector.secrets ?? [])}). ` +
+          "Reading the account again.",
+      );
       const after = await settle(collector, state, decision.period, error);
       if (after === "charged") return { kind: "chargedElsewhere", period: decision.period };
       if (movedOnce) throw error;
@@ -343,6 +361,19 @@ async function collectOnce(collector: Collector): Promise<CollectOutcome> {
       log("The wallet moved while the charge was on its way: building it again.");
     }
   }
+}
+
+/** What the node said, in a few words: the rule, or the scripts that failed. */
+function refusalWords(error: unknown, secrets: readonly string[]): string {
+  const text = maskSecrets(errorText(error), secrets);
+  const refusal = nodeRefusal(text);
+  if (refusal?.by === "ledger" && refusal.rule !== null) return refusal.rule;
+  if (refusal?.by === "scripts") {
+    const names = [...refusal.scripts, ...refusal.unknown];
+    return `scripts failed: ${names.length === 0 ? "unnamed" : names.join(", ")}`;
+  }
+  if (ALL_INPUTS_SPENT.test(text)) return "all its inputs are spent already";
+  return clip(text, 300);
 }
 
 /**
