@@ -47,7 +47,9 @@ const RECENT = [
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-3">
+    // `min-w-0`: a sample with a long line in it (an address) shrinks to the
+    // column instead of widening the page.
+    <section className="flex min-w-0 flex-col gap-3">
       <h2 className="text-small font-semibold text-ink-3">{title}</h2>
       {children}
     </section>
