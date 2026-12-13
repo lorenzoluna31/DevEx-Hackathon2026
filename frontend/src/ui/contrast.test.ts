@@ -229,3 +229,51 @@ describe("the dark theme", () => {
     }
   });
 });
+
+describe("the slide to confirm and the success screens (confirm.css)", () => {
+  const confirm = readFileSync(new URL("./confirm.css", import.meta.url), "utf-8");
+  /** The colours of the gradient a rule of confirm.css paints, by its selector. */
+  const stops = (selector: string) => {
+    const at = confirm.indexOf(`${selector} {`);
+    const rule = confirm.slice(at, confirm.indexOf("}", at));
+    return [...rule.matchAll(/#[0-9a-f]{6}\b/gi)].map(([hex]) => hex);
+  };
+
+  it("reads the words of a held slider in white, on every colour of its fill", () => {
+    const fills = [...stops(".slide-fill"), ...stops('.slide[data-tone="danger"] .slide-fill')];
+    expect(fills).toHaveLength(4);
+    for (const ground of fills) {
+      expect(contrast(COLOR.white, ground), ground).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+
+  it("reads the title, the body and the hint of a success screen, on every colour of both tones", () => {
+    const grounds = [...stops('.success-burst[data-tone="ok"]'), ...stops('.success-burst[data-tone="brand"]')];
+    expect(grounds).toHaveLength(6);
+    // The title in white; the body and the hint in white a little see-through.
+    const alphas = [".success-body", ".success-hint"].map((selector) => {
+      const at = confirm.indexOf(`${selector} {`);
+      const rule = confirm.slice(at, confirm.indexOf("}", at));
+      return Number(/rgb\(255 255 255 \/ ([0-9.]+)\)/.exec(rule)?.[1]);
+    });
+    expect(alphas.every((alpha) => alpha > 0 && alpha <= 1)).toBe(true);
+    for (const ground of grounds) {
+      for (const alpha of [1, ...alphas]) {
+        const ink = over(COLOR.white, ground, alpha);
+        expect(contrast(ink, ground), `${ink} on ${ground}`).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    }
+  });
+});
+
+describe("the home's activity sheet in the dark theme (sheet.css)", () => {
+  it("repeats the light theme's palette, whose contrast is checked above", () => {
+    const sheet = readFileSync(new URL("../components/home/sheet.css", import.meta.url), "utf-8");
+    const declared = [...sheet.matchAll(/--color-([a-z0-9-]+):\s*(#[0-9a-f]{6})\b/gi)];
+    expect(declared.length).toBeGreaterThan(10);
+    const camel = (name: string) => name.replace(/-([a-z0-9])/g, (_, letter: string) => letter.toUpperCase());
+    for (const [, name = "", value = ""] of declared) {
+      expect(value.toUpperCase(), name).toBe(COLOR[camel(name) as keyof typeof COLOR]);
+    }
+  });
+});

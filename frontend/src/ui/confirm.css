@@ -153,9 +153,11 @@
   animation: success-burst 450ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
-/* The system's success green, dark enough for white words (5.4:1 or more). */
+/* The system's success green, dark enough for white words: the title at
+   5.8:1 or more, the body and the hint, a little see-through, at 4.9:1 or
+   more (contrast.test.ts). */
 .success-burst[data-tone="ok"] {
-  background: linear-gradient(160deg, #0d7e49 0%, #0a6a3b 55%, #074d2b 100%);
+  background: linear-gradient(160deg, #0b7442 0%, #0a6a3b 55%, #074d2b 100%);
 }
 
 /* A cancellation is not a celebration: the brand's blue, as calm. */
@@ -226,7 +228,7 @@
   margin-top: 28px;
   font-size: var(--text-small);
   font-weight: 600;
-  color: rgb(255 255 255 / 0.82);
+  color: rgb(255 255 255 / 0.88);
   animation: success-fade 300ms ease-out 700ms both;
 }
 
