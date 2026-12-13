@@ -5,6 +5,34 @@ import { useT } from "@/i18n";
 import { IconButton } from "@/ui/Button";
 import { DIALOG_BACKDROP, DIALOG_PANEL } from "@/ui/tokens";
 
+import "./modal.css";
+
+/** How many modals are open: the page behind steps back for the first. */
+let openModals = 0;
+
+/**
+ * The page steps back behind a modal (`modal.css`): it shrinks around the
+ * middle of the screen, its corners rounded where the screen cuts it. Not
+ * while the home's activity sheet is open over the screen: a page that
+ * shrinks would carry the sheet away with it.
+ */
+function stepBack(): () => void {
+  openModals += 1;
+  const root = document.documentElement;
+  const panel = document.querySelector<HTMLElement>(".app-panel");
+  if (openModals === 1 && panel !== null && document.querySelector(".sheet[data-expanded]") === null) {
+    const box = panel.getBoundingClientRect();
+    panel.style.setProperty("--behind-origin", `${window.innerHeight / 2 - box.top}px`);
+    panel.style.setProperty("--behind-top", `${Math.max(0, -box.top)}px`);
+    panel.style.setProperty("--behind-bottom", `${Math.max(0, box.bottom - window.innerHeight)}px`);
+    root.dataset.modal = "";
+  }
+  return () => {
+    openModals = Math.max(0, openModals - 1);
+    if (openModals === 0) delete root.dataset.modal;
+  };
+}
+
 type ModalProps = {
   open: boolean;
   /** Asked for by Escape, by a click outside the panel and by the close button. */
@@ -36,6 +64,8 @@ export function Modal({ open, onClose, title, children, footer, size = "regular"
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
+  useEffect(() => (open ? stepBack() : undefined), [open]);
+
   return (
     <dialog
       ref={ref}
@@ -50,14 +80,15 @@ export function Modal({ open, onClose, title, children, footer, size = "regular"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className={`max-h-[min(90dvh,46rem)] w-[calc(100vw-1.5rem)] overflow-visible bg-transparent p-0 open:flex ${
+      className={`modal max-h-[min(90dvh,46rem)] w-[calc(100vw-1.5rem)] overflow-visible bg-transparent p-0 open:flex ${
         size === "wide" ? "max-w-[38rem]" : "max-w-[30rem]"
       } ${DIALOG_BACKDROP}`}
     >
       {open && (
         <div
-          className={`flex max-h-[min(90dvh,46rem)] w-full flex-col motion-safe:animate-dialog-in ${DIALOG_PANEL}`}
+          className={`modal-panel flex max-h-[min(90dvh,46rem)] w-full flex-col motion-safe:animate-dialog-in ${DIALOG_PANEL}`}
         >
+          <span aria-hidden className="modal-grip" />
           <header className="flex items-start gap-4 px-5 pb-1 pt-5 sm:px-6">
             <h2 id={titleId} className="flex-1 pt-1 text-[1.1875rem] font-semibold leading-7 tracking-[-0.01em] text-ink">
               {title}

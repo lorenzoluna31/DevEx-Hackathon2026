@@ -1,0 +1,72 @@
+/* The modal dialogs: a centred panel on a desktop, a sheet that rises from
+   the bottom on a phone. While one is open, the page behind it steps back:
+   it darkens (the scrim), shrinks to 0.96 and rounds its corners, in 300 ms.
+   `Modal.tsx` marks the root with `data-modal` and measures where the page
+   is, so that it shrinks around the middle of the screen. */
+
+.app-panel {
+  transition:
+    transform 300ms cubic-bezier(0.2, 0, 0, 1),
+    clip-path 300ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+html[data-modal] .app-panel {
+  transform: scale(0.96);
+  transform-origin: 50% var(--behind-origin, 50vh);
+  clip-path: inset(var(--behind-top, 0px) 0 var(--behind-bottom, 0px) round 24px);
+}
+
+.modal-grip {
+  display: none;
+}
+
+@media (max-width: 639.98px) {
+  .modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    margin: auto 0 0;
+  }
+
+  .modal-panel {
+    max-height: 92dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-bottom: 0;
+    border-radius: 28px 28px 0 0;
+    animation: modal-rise 320ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+
+  .modal-grip {
+    display: block;
+    width: 40px;
+    height: 5px;
+    margin: 10px auto 0;
+    border-radius: 999px;
+    background: var(--color-line-strong);
+  }
+
+  .modal-panel > header {
+    padding-top: 0.75rem;
+  }
+}
+
+@keyframes modal-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-panel {
+    transition: none;
+  }
+
+  html[data-modal] .app-panel {
+    transform: none;
+    clip-path: none;
+  }
+
+  .modal-panel {
+    animation: none;
+  }
+}
