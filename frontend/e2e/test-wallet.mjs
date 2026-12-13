@@ -12,7 +12,9 @@
 // are shown behind a warning, and are in no request the page makes and on no
 // line of its console; that deleting the wallet leaves the page disconnected;
 // that with an extension the extension comes first and the test wallet last;
-// and that it all fits a phone.
+// that it all fits a phone; and that no console said the Content Security
+// Policy refused something (against ONESIGN_URL, that the page has the policy
+// as a header too).
 
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -224,6 +226,20 @@ try {
       await phone.page.screenshot({ path: `${process.env.ONESIGN_SHOTS}/test-wallet-375.webp`, type: "webp", quality: 80 });
     }
     await phone.context.close();
+  });
+
+  await check("no page had something refused by its Content Security Policy", async () => {
+    const refused = outgoing.filter(
+      (line) =>
+        (line.startsWith("console") || line.startsWith("pageerror")) &&
+        /Content Security Policy|Refused to (load|connect|execute|apply|frame|evaluate|create)/i.test(line),
+    );
+    expect(refused.length === 0, `${refused.length} line(s), the first: ${refused[0]?.slice(0, 300)}`);
+    if (process.env.ONESIGN_URL) {
+      // The published page brings its policy as a header (dist/_headers).
+      const response = await fetch(`${base}/`);
+      expect((response.headers.get("content-security-policy") ?? "").length > 0, "the published page has no Content-Security-Policy header");
+    }
   });
 } finally {
   await browser.close();
