@@ -111,7 +111,7 @@ describe("audit: what the app's own code never does", () => {
   it("keeps things in localStorage alone, from eight modules, under nine keys", () => {
     expect(using(/sessionStorage|indexedDB|caches\.open/)).toEqual([]);
     // lib/testWallet.ts keeps the 24 words of the test wallet of this browser,
-    // on a test network only (OS-25 in docs/audit.md).
+    // on a test network only (OS-42 in docs/audit.md).
     expect(using(/localStorage/)).toEqual([
       "../hooks/useHiddenBalance.ts",
       "../hooks/useTheme.ts",

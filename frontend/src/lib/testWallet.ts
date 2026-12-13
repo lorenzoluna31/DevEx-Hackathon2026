@@ -13,7 +13,7 @@ import { consentToSign } from "./consent";
 import type { WalletApi } from "./wallet";
 
 // A wallet kept in this browser, for whoever has no wallet extension (Safari,
-// Firefox, a phone): on a test network only.
+// a phone, any browser with none installed): on a test network only.
 //
 // It is a MeshJS `MeshWallet` of 24 words that the page generates and keeps
 // in its own `localStorage`, and it answers the app through the same calls as
