@@ -9,6 +9,7 @@
 //   customer, and charges; the customer cancels.
 //
 //   node e2e/test-wallet-preprod.mjs [--headed] [--shots folder]
+//   ONESIGN_URL=https://onesign.pages.dev node e2e/test-wallet-preprod.mjs   # the published app
 //
 // The test ADA is sent by the team wallet of ../off-chain/.env
 // (`just -f ../off-chain/Justfile send-ada team <address> <ada>`), as the
@@ -47,13 +48,12 @@ const log = (line) => console.log(line);
 /** The provider's host carries its key: it is never printed. */
 const safe = (text) => String(text).replace(/[a-z0-9-]+\.(?:[a-z0-9-]+\.)*demeter\.run/gi, "<provider>");
 
-const server = await createServer({
-  root: resolve(here, ".."),
-  logLevel: "error",
-  server: { port: 0, strictPort: false },
-});
-await server.listen();
-const base = server.resolvedUrls.local[0].replace(/\/+$/, "");
+// ONESIGN_URL: the published app instead of a development server of its own.
+const server = process.env.ONESIGN_URL
+  ? null
+  : await createServer({ root: resolve(here, ".."), logLevel: "error", server: { port: 0, strictPort: false } });
+await server?.listen();
+const base = (process.env.ONESIGN_URL ?? server?.resolvedUrls.local[0] ?? "").replace(/\/+$/, "");
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: !headed });
 
 /** Every transaction the pages submitted, by who sent it. */
@@ -411,18 +411,53 @@ try {
   await step("The customer cancels the subscription, with Slide to confirm", async () => {
     const page = customer.page;
     await goTo(page, "/subscriptions");
+    // Every error toast the page shows from here on, counted as it comes.
+    await page.evaluate(() => {
+      window.errorToasts = 0;
+      new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node instanceof Element && (node.matches('[data-kind="error"]') || node.querySelector('[data-kind="error"]') !== null)) {
+              window.errorToasts += 1;
+            }
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     await click(page, "Cancelar suscripción", { timeout: 60_000 });
     await slide(page, "Sí, cancelar", "dialog[open]");
-    const deadline = Date.now() + 6 * MINUTE;
+    log("    customer: slid \"Sí, cancelar\"");
+    let tries = 1;
+    let handled = 0;
+    const seen = new Set();
+    const deadline = Date.now() + 10 * MINUTE;
     while (Date.now() < deadline) {
       if (await sheetUp(page)) await slide(page, "Firmar", "dialog[open]");
-      const said = (await toasts(page)).join(" / ");
+      const shown = await toasts(page);
+      for (const toast of shown) {
+        const said = toast.replace(/\s*\b\d{2}:\d{2}\b\s*/g, " ").trim();
+        if (seen.has(said)) continue;
+        seen.add(said);
+        log(`    customer sees: ${safe(said).slice(0, 200)}`);
+      }
+      const said = shown.join(" / ");
       if (/ya no te puede cobrar/.test(said)) {
         await closeSuccess(page);
         await shot(page, "5-cancelled");
-        return said.slice(0, 120);
+        return `on try ${tries}: ${said.slice(0, 120)}`;
       }
-      if (/No se hizo|no se pudo/i.test(said)) throw new Error(`The page says: ${said}`);
+      const errors = await page.evaluate(() => window.errorToasts);
+      if (errors > handled) {
+        handled = errors;
+        // The node refused it (another movement got in first: the merchant's
+        // charge, read late by the provider). The slider is back at its start
+        // and the page says to try again: a person slides once more.
+        if (tries >= 3) throw new Error(`The page says: ${said}`);
+        tries += 1;
+        await wait(5_000);
+        await slide(page, "Sí, cancelar", "dialog[open]", 60_000);
+        log(`    customer: slid "Sí, cancelar" again (try ${tries})`);
+      }
       await wait(1_000);
     }
     throw new Error("The cancellation did not land in time");
@@ -440,7 +475,7 @@ try {
   }
 } finally {
   await browser.close();
-  await server.close();
+  await server?.close();
 }
 
 log("\nTransactions:");
