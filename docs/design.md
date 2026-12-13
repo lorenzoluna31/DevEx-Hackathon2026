@@ -396,7 +396,8 @@ references are explained in
 another kind: they are where the demo and the app as built differ from
 section 5 and from the references of a phase, and the library has no part in
 them. D9 is where the hosted app departs from section 13's provider: it reads
-the chain through a proxy of its own.
+the chain through a proxy of its own. D10 is where it departs from section
+13.2's wallet: on preprod, the page can hold a test wallet of its own.
 
 ### D1. Deposits gated by the owner's signature
 
@@ -668,6 +669,50 @@ the chain through a proxy of its own.
   Local development still reads the key of `frontend/.env.local`.
 - **Why.** So that anyone can open the app from a link and use it with their
   own wallet, without the project's key in their browser.
+
+### D10. A test wallet kept in the page, on preprod only
+
+- **Status.** As built on 13 December 2026 (phase 6k). No validator and no
+  transaction changed (`just verify-deployment`).
+- **The rule as written.** Section 13.2: the person's CIP-30 wallet signs, and
+  the keys never leave the wallet. A browser with no wallet extension (Safari,
+  a phone, any browser where none is installed) was told to install Lace or
+  Eternl, and could try nothing.
+- **What was built.** Another way to connect, "Use a test wallet in this
+  browser", on preprod or preview only (`TEST_WALLET_ENABLED`,
+  `frontend/src/lib/testWallet.ts`): anywhere else neither the button nor the
+  code that makes the wallet works. The page generates 24 words (BIP-39, 256
+  bits), keeps them in its own `localStorage` (`onesign.testWallet.v1`) and
+  opens a MeshJS `MeshWallet` with them. Its root key is derived with Web
+  Crypto (CIP-3 Icarus: PBKDF2-HMAC-SHA512, 4096 rounds), because MeshJS
+  derives it with Node's `pbkdf2Sync`, which a page does not have; a test
+  checks that both give the same address. The wallet answers the app through
+  `WalletApi` (`lib/wallet.ts`), the calls an extension's `BrowserWallet`
+  answers too, so every operation is one code path for both. It is opened
+  again on a reload, as an extension is; a private window gets another one.
+- **Who confirms a signature.** An extension asks in its own window; the test
+  wallet has none, so the page asks. It signs only inside an operation of
+  `useTx().run` that the person confirmed with "Slide to confirm"
+  (`lib/consent.ts`): the operation's own slider, slid in the 5 seconds before
+  it started (send, subscribe, cancel), or the slider of the test wallet's
+  sheet, which the page shows for an operation with none (create the account,
+  get test money, add money, charge). One slide confirms one operation and the
+  transactions it is made of (an extension asks once for each of them), and
+  nothing outside an operation is ever signed. It gives the witnesses of the keys the transaction
+  asks for and no other (`signTxWitnesses`).
+- **Collateral.** Nothing of its own: the builder puts up collateral from the
+  payer's UTxOs read on the chain, with a collateral return, as for an
+  extension, and the app asks no wallet for collateral. A wallet just funded
+  holds one UTxO, which is spent and put up as collateral in the same
+  transaction; the run of `frontend/e2e/test-wallet-preprod.mjs` on preprod
+  made every operation that way, with no preparing transaction.
+- **What it costs.** The key is in the page's storage, where a script running
+  in the page could read it: OS-42 in [audit.md](audit.md), accepted for the
+  test network. Clearing the browser's data deletes the wallet; the wallet
+  dialog shows its 24 words behind a warning, for Lace or Eternl, and deletes
+  it behind a confirmation.
+- **Why.** So that anyone with the link can try OneSign on preprod from any
+  browser, a phone included, without installing anything.
 
 ## 10. Known limitations
 
@@ -1207,7 +1252,9 @@ address of each wallet, never a mnemonic. `balances` shows the ADA and the
 tUSDM each one holds on preprod, read through Demeter with the
 `DEMETER_API_KEY` of the same file. `send-ada` pays ADA from one of them to
 another: the preprod faucet funds one address a day, so the wallet it funded
-funds the others.
+funds the others. `team` can also pay an `addr_test1…` address of a wallet,
+never a script's, which is how the browser test of the test wallet funds the
+two wallets its pages make (D10).
 
 `record-deployment` and `verify-deployment` write and check the record of an
 account on a public network ([section 12.7](#127-deployment-on-preprod)).

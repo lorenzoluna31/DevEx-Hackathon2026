@@ -130,6 +130,7 @@ The faucet funds one address a day, so the wallet it funded funds the others:
 
 ```bash
 just send-ada user merchantB 1000 # a plain payment, signed by the user's wallet
+just send-ada team addr_test1… 60 # team only: to a wallet's address on preprod
 ```
 
 ### Deploy an account on preprod

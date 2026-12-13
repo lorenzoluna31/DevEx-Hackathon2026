@@ -51,10 +51,10 @@ What was found is around the contract. The app and the CLI lead a person to send
 | Critical | 0 |
 | High | 0 |
 | Medium | 5 |
-| Low | 22 |
+| Low | 23 |
 | Info | 14 |
 
-State on 13 December 2026: 27 Fixed, 14 Acknowledged, 0 Open. The five Medium findings were fixed in the off-chain code and the app (f462d57, 6650dc0); no validator changed.
+State on 13 December 2026: 27 Fixed, 14 Acknowledged, 1 Accepted (test network only), 0 Open. The five Medium findings were fixed in the off-chain code and the app (f462d57, 6650dc0); no validator changed. OS-42 came with the test wallet of the page (phase 6k), after the audit.
 
 | ID | Severity | Status | State | Finding |
 |---|---|---|---|---|
@@ -99,6 +99,7 @@ State on 13 December 2026: 27 Fixed, 14 Acknowledged, 0 Open. The five Medium fi
 | OS-39 | Info | CONFIRMED | Fixed in 6650dc0 | No content security policy, and the page is trusted with what the wallet is asked to sign |
 | OS-40 | Info | CONFIRMED | Acknowledged | Frontend notes |
 | OS-41 | Info | CONFIRMED | Acknowledged | Repository notes |
+| OS-42 | Low | CONFIRMED | Accepted (test network only) | The test wallet's key is kept in the page's `localStorage`, where a script running in the page could read it |
 
 ## 3. Trust assumptions
 
@@ -801,6 +802,19 @@ A later subscription starts its proposal from the stale list, which carries B ba
 **Reproduction.** `npm view` and `npm audit signatures` for the first item; the cited lines for the next two; `git log --all --format='%G?'` for the fourth.
 
 **Recommendation.** Have `just clean` stop this project's devnet only, say where the tests are described that `CARDANO_INIT_REQUIRE_DEVNET=1` makes a skipped battery a failure, and give Yaci DevKit a version.
+
+### OS-42 — The test wallet's key is kept in the page's `localStorage`, where a script running in the page could read it
+
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Accepted (test network only). Added after the audit, with the test wallet of the page (phase 6k, [design.md D10](design.md#d10-a-test-wallet-kept-in-the-page-on-preprod-only)).
+- **Location:** `frontend/src/lib/testWallet.ts` (the 24 words under `onesign.testWallet.v1`), `frontend/src/lib/consent.ts`
+
+**Description.** "Use a test wallet in this browser" makes a wallet for whoever has no extension: the page generates 24 words and keeps them in its own origin's `localStorage`, in clear. Whatever runs in the page can read them: a script injected through a flaw of the page or of a dependency, or an extension with access to the page. With them it can spend everything the test wallet holds and sign for its OneSign account. The app itself sends them nowhere: they are in no request and no log (`src/lib/testWallet.test.ts` spies on the provider, `fetch` and the console; `e2e/test-wallet.mjs` reads every request and console line of the pages), and the wallet signs only an operation the person confirmed with "Slide to confirm".
+
+**Impact.** Test ADA and test dollars of preprod, worth nothing. The wallet does not exist on any other network: `TEST_WALLET_ENABLED` is false outside preprod and preview, and then neither the button nor `openTestWallet` works (`src/lib/testWallet_mainnet.test.ts`).
+
+**Mitigations.** The published page runs its own scripts only: its Content Security Policy allows scripts of its origin, their WebAssembly and the hashes of its inline scripts, and `connect-src 'self'` (OS-39, D9); it loads no third-party script. The wallet exists on a test network only, and its dialog and every sheet it signs from say so: "Test wallet kept in this browser. Test network only: never use real money with it." Clearing the browser's data deletes it; "Show the 24 words" and "Delete this test wallet" are in the wallet dialog.
+
+**Recommendation.** Keep it to test networks. A wallet of the page for real money would need its key encrypted under a passphrase (Web Crypto, a non-extractable key) or a passkey, and still trusts every script of the page.
 
 ## 5. Verified, and holds
 

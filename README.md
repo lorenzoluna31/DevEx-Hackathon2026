@@ -6,7 +6,7 @@
 
 Recurring crypto payments with no prepayment: your funds stay in your wallet until the day you're charged.
 
-**Live app (preprod): [onesign.pages.dev](https://onesign.pages.dev)**. It opens on the demo account, read live from the chain; connect a Lace or Eternl wallet set to Preprod to use your own ([how](#try-it-with-your-own-wallet)).
+**Live app (preprod): [onesign.pages.dev](https://onesign.pages.dev)**. It opens on the demo account, read live from the chain; to use your own, take a test wallet in the browser (nothing to install) or connect a Lace or Eternl wallet set to Preprod ([how](#try-it-with-your-own-wallet)).
 
 ![The web app on preprod: the home screen, with the account's balance in a wallet and its subscriptions peeking out of it](docs/screenshots/home-dark-desktop.webp)
 
@@ -41,17 +41,9 @@ The user's account is a **Smart Wallet** from IOG's [ContractsLibrary](https://g
 
 ## Try it with your own wallet
 
-Everything happens on Cardano's preprod test network: the ADA and the dollars are test money, free and worth nothing.
-
-1. **Install [Lace](https://www.lace.io)** (or Eternl) and set it to **Preprod**: in Lace, Settings → Network → Preprod. On mainnet the app says so and asks for Preprod.
-2. **Open [onesign.pages.dev](https://onesign.pages.dev) and connect the wallet.** A wallet with no account here starts at zero: no balance, no subscriptions, no movements. The demo account stays one tap away, "See the sample account", with "Back to my account" to return.
-3. **Get free test ADA.** With none in the wallet, the first step says so: "Copy my address", open [Cardano's faucet](https://docs.cardano.org/cardano-testnets/tools/faucet), choose **Preprod** and paste the address. The app reads the wallet every few seconds and moves on by itself when the ADA arrives.
-4. **Create the account**: two signatures in the wallet, under 3 test ADA in fees. Keep the copy it offers to download: it finds the account from another browser.
-5. **Add money.** "Get test money" sends test money to the wallet; "Add money" moves it into the account, where subscriptions are charged from.
-6. **Subscribe from a link.** Paste a merchant's plan link ("Paste a merchant's link" in Subscriptions), check the price and how often, and subscribe. Cancel is one button and one signature.
-7. **Charge as a merchant with a second wallet.** In another browser profile, or another Lace account, open My business, create a plan and share its link with the first wallet. Once it has subscribed, add the customer with the link the app gave it and press "Charge now": the amount moves from the customer's account to the merchant, never more than the plan's price per period.
-
-If a step says the wallet needs about 5 free test ADA as a guarantee, turn on collateral in Lace's settings, which sets those 5 ADA aside.
+On [onesign.pages.dev](https://onesign.pages.dev) (preprod: test money, worth nothing), press **Get started**, then **Use a test wallet in this browser**: nothing to install, on a phone too. The app shows the address to paste in [Cardano's faucet](https://docs.cardano.org/cardano-testnets/tools/faucet) (choose Preprod) and moves on when the test ADA arrives.
+Or connect **[Lace](https://www.lace.io)** or **[Eternl](https://eternl.io)** set to **Preprod**: the same steps, each signature confirmed in the wallet.
+To try it as a merchant too, open a private window: it gets a test wallet of its own, for My business. Step by step: [frontend/README.md](frontend/README.md#try-it-with-your-own-wallet).
 
 ## Run it locally
 
@@ -67,7 +59,7 @@ just frontend                            # http://localhost:5173
 - **The key** goes in `frontend/.env` as `VITE_PROVIDER_API_KEY`; for a Blockfrost project id, also set `VITE_PROVIDER=blockfrost` (Demeter is the default). [`frontend/.env.example`](frontend/.env.example) says where each provider shows its key. It has to be a key of a test network: Vite puts it in the page.
 - **`just frontend`** installs the dependencies, builds the validators and starts the app. It opens on the [demo account](#deployed-on-preprod), read live from preprod: looking needs no wallet.
 - **The app speaks to someone who has never used crypto**, in English by default and in Spanish: four places (Home, Subscriptions, Activity, My business) in a sidebar of glass on a desktop and a floating pill on a phone, a three-step onboarding (connect a wallet, create the account, add money; a wallet with no test ADA is first sent to the faucet), and no protocol word outside a "Technical details" disclosure.
-- **With a CIP-30 wallet on preprod** (Lace, Eternl and others) every button sends a real transaction, signed in the wallet: create an account, add money, subscribe from a plan's link, cancel, send to someone.
+- **With the test wallet of the page or a CIP-30 wallet on preprod** (Lace, Eternl and others) every button sends a real transaction, signed in the wallet: create an account, add money, subscribe from a plan's link, cancel, send to someone.
 - **Test money** is one button away on preprod: "Get test money" mints 100 tTEST, a test token under a native policy with no conditions, to the connected wallet. No validator was redeployed for it.
 - **Any wallet can be a merchant.** In My business it creates a plan (name, price, how often), shares its link or QR code, and charges its customers with "Charge now". A charge is refused before anything is signed when the customer's subscription is not one of the merchant's plans, at that price, that frequency and that destination.
 - **The three attacks** that the earlier Security view sent are now a command of the off-chain CLI, against the demo account on preprod: `just -f off-chain/Justfile attack <double|over|elsewhere>`. To play every role yourself, run the same flow on a local devnet: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).

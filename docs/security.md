@@ -174,6 +174,23 @@ secrets, whole and in fragments of six characters or more, and for any two
 consecutive words of the mnemonic. The only masks in them are GitHub's own, in
 each step's header.
 
+## The test wallet of the page
+
+On preprod, whoever has no wallet extension can press "Use a test wallet in
+this browser" ([design.md, D10](design.md#d10-a-test-wallet-kept-in-the-page-on-preprod-only)).
+The page generates 24 words, keeps them in its own `localStorage` and signs
+with them, only an operation the person confirmed with "Slide to confirm".
+
+**Accepted (test network only), OS-42 in [audit.md](audit.md).** The key is in
+the page's storage: a script running in the page could read it and spend the
+test wallet's preprod funds. What holds: the published page runs its own
+scripts only (its Content Security Policy, no third-party script); the wallet
+exists on preprod and preview only, and the button and the code that makes it
+are refused anywhere else (`testWallet_mainnet.test.ts`); the words go in no
+request, log or error (`testWallet.test.ts`, `e2e/test-wallet.mjs`); and the
+wallet's dialog and every sheet it signs from say it in one line: "Test wallet
+kept in this browser. Test network only: never use real money with it."
+
 ## Known limitations
 
 Both are described in full in [design.md, section 10](design.md#10-known-limitations).
