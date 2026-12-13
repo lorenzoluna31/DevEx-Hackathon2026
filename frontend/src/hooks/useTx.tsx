@@ -35,6 +35,16 @@ export type TxActivity = {
   phase: TxPhase;
   /** The transaction it is about, once one was built. */
   txHash: string | null;
+  /** What is being done, in words: the operation's `RunOptions.title`. */
+  title: string;
+};
+
+/** The last operation that did not go through, for the activity to show. */
+export type TxFailure = {
+  key: string;
+  title: string;
+  /** When it failed, POSIX ms. */
+  at: number;
 };
 
 export type RunOptions = {
@@ -58,6 +68,11 @@ export type GateNeed = {
 
 export type TxApi = {
   activity: TxActivity | null;
+  /**
+   * The last operation of this page that failed, until the next one starts.
+   * Not one the person stopped (a signature declined): that is not a failure.
+   */
+  failed: TxFailure | null;
   /** Whether an operation is running: one at a time. */
   busy: boolean;
   /** How many transactions of this page were confirmed so far. */
@@ -82,6 +97,7 @@ export type TxApi = {
 
 const Context = createContext<TxApi>({
   activity: null,
+  failed: null,
   busy: false,
   confirmed: 0,
   run: () => Promise.resolve({ ok: false, error: { code: "unknown", message: "" } }),
@@ -95,6 +111,7 @@ export function TxProvider({ children }: { children: ReactNode }) {
   const { chain, skew } = useChain();
   const wallet = useWallet();
   const [activity, setActivity] = useState<TxActivity | null>(null);
+  const [failed, setFailed] = useState<TxFailure | null>(null);
   const [confirmed, setConfirmed] = useState(0);
   const running = useRef(false);
   const handler = useRef<((action: Exclude<ErrorAction, "retry">) => void) | null>(null);
@@ -133,6 +150,7 @@ export function TxProvider({ children }: { children: ReactNode }) {
       }
       running.current = true;
       again.current = () => void run(options, work);
+      setFailed(null);
 
       const { key, title } = options;
       // Where the operation stands, as its transactions move on.
@@ -149,7 +167,7 @@ export function TxProvider({ children }: { children: ReactNode }) {
         since: at.since,
       });
       const toast = toasts.push(pending());
-      setActivity({ key, phase: at.phase, txHash: at.txHash });
+      setActivity({ key, phase: at.phase, txHash: at.txHash, title });
 
       const stop = new AbortController();
       try {
@@ -163,7 +181,7 @@ export function TxProvider({ children }: { children: ReactNode }) {
             if (progress.phase !== at.phase) at.since = Date.now();
             at.phase = progress.phase;
             at.txHash = progress.txHash ?? at.txHash;
-            setActivity({ key, phase: at.phase, txHash: at.txHash });
+            setActivity({ key, phase: at.phase, txHash: at.txHash, title });
             toasts.update(toast, pending());
           },
           onConfirmed() {
@@ -190,6 +208,7 @@ export function TxProvider({ children }: { children: ReactNode }) {
           // Without the validators the scripts have no names: the hash stays.
         }
         const error = humanizeError(failure, words(), Date.now() + live.current.skew, { scripts });
+        if (!error.quiet) setFailed({ key, title, at: Date.now() });
         const action = error.quiet ? null : errorActionOf(error.code);
         const retry = again.current;
         toasts.update(toast, {
@@ -238,8 +257,8 @@ export function TxProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ activity, busy, confirmed, run, gate, setActionHandler }),
-    [activity, busy, confirmed, run, gate, setActionHandler],
+    () => ({ activity, failed, busy, confirmed, run, gate, setActionHandler }),
+    [activity, failed, busy, confirmed, run, gate, setActionHandler],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

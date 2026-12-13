@@ -292,7 +292,7 @@
 
 .mnav {
   position: fixed;
-  z-index: 30;
+  z-index: 45;
   left: 50%;
   bottom: calc(14px + env(safe-area-inset-bottom));
   translate: -50% 0;

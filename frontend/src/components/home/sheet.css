@@ -1,0 +1,113 @@
+/* The latest movements on the home: on a phone, a light sheet that rises at
+   the foot of the page and opens over the whole screen; on a desktop, a card.
+   Only its transform moves: `ActivitySheet.tsx` sets it while it is dragged
+   and while it opens or closes. */
+
+.sheet {
+  /* A short spring: it passes its mark a little and settles. */
+  --sheet-spring: cubic-bezier(0.32, 1.25, 0.5, 1);
+  --sheet-out: cubic-bezier(0.45, 0, 0.2, 1);
+  position: relative;
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+.sheet-handle {
+  display: none;
+}
+
+@media (max-width: 1023.98px) {
+  .sheet {
+    margin-inline: -1rem;
+    /* Down to the foot of the page, under the floating pill. */
+    margin-bottom: calc(-7.5rem - env(safe-area-inset-bottom));
+    padding-bottom: calc(7.5rem + env(safe-area-inset-bottom));
+    border-radius: 28px 28px 0 0;
+    box-shadow: 0 -14px 34px -18px rgb(2 6 23 / 0.45);
+  }
+
+  .sheet-head {
+    touch-action: none;
+    user-select: none;
+  }
+
+  .sheet-handle {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    padding: 12px 0 8px;
+    border-radius: 28px 28px 0 0;
+    cursor: grab;
+  }
+
+  .sheet-handle:active {
+    cursor: grabbing;
+  }
+
+  .sheet-grip {
+    width: 40px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--color-line-strong);
+  }
+
+  .sheet[data-expanded] {
+    position: fixed;
+    z-index: 35;
+    inset: max(10px, env(safe-area-inset-top)) 0 0;
+    margin: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -16px 44px -10px rgb(2 6 23 / 0.55);
+  }
+
+  .sheet[data-expanded] .sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-radius: 28px 28px 0 0;
+    background: var(--color-surface);
+  }
+
+  /* Over the night blue of the dark theme the sheet is light, as paper on a
+     desk: the light theme's names, inside it alone. */
+  [data-theme="dark"] .sheet {
+    color-scheme: light;
+    --color-surface: #ffffff;
+    --color-sunken: #f1f3f9;
+    --color-line: #e3e7f0;
+    --color-line-strong: #c9d0de;
+    --color-line-control: #7f8b9d;
+    --color-ink: #0b1020;
+    --color-ink-2: #3b4558;
+    --color-ink-3: #5a6478;
+    --color-brand-soft: #edf2ff;
+    --color-brand-ink: #0033ad;
+    --color-ok: #0a6a3b;
+    --color-ok-soft: #e8f6ee;
+    --color-warn: #87490a;
+    --color-warn-soft: #fff5e0;
+    --color-warn-line: #f0d08f;
+    --color-bad: #b42318;
+    --color-bad-soft: #fef1ef;
+    --color-bad-line: #f3c1bb;
+    --color-accent-ink: #be185d;
+    --shadow-card: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px -12px rgb(16 24 40 / 0.12);
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  .sheet {
+    margin-inline: -1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .sheet {
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+}

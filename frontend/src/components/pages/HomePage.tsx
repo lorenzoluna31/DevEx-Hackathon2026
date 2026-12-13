@@ -2,6 +2,7 @@ import { Activity, ArrowRight, Download, Link2, Store } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useDialogs } from "@/components/app/Dialogs";
+import { ActivitySheet } from "@/components/home/ActivitySheet";
 import { cardColorFor } from "@/components/home/walletColors";
 import { LeatherWallet, type WalletCard } from "@/components/home/LeatherWallet";
 import { MonthlyCard } from "@/components/home/MonthlyCard";
@@ -275,6 +276,7 @@ export function HomePage() {
             </div>
           </section>
           <SpendChart history={entries} />
+          {record !== null && <ActivitySheet />}
         </div>
       </div>
     </div>
