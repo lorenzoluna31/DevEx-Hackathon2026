@@ -29,6 +29,8 @@ just verify-deployment   # Check deployments/preprod.json against the validators
 just frontend            # Start the web app's development server (http://localhost:5173)
 ```
 
+You need [Node](https://nodejs.org) 22 or later, [`just`](https://just.systems), [Aiken](https://aiken-lang.org) v1.1.24 (the version `on-chain/aiken.toml` names) and a provider key for preprod: a [Demeter](https://demeter.run) API key or a [Blockfrost](https://blockfrost.io) project id. Running the web app, the test wallet of the page, the tests and the demo account on preprod are described [below](#run-the-web-app).
+
 ## Development
 
 `build`, `test`, and `clean` run from the top level. Some components also expose a long-running `dev` — a watch mode, a local devnet, or a REPL. Not every component has one (it's optional), so check with `just -f <dir>/Justfile --list` and run it directly, e.g. `just -f <dir>/Justfile dev`.
@@ -135,7 +137,7 @@ just send-ada team addr_test1… 60 # team only: to a wallet's address on prepro
 
 ### Deploy an account on preprod
 
-With no devnet running (`INDEXER_URL` empty in `.env`), the same recipes go to preprod through Demeter. The account of [the README](../README.md#deployed-on-preprod) was made with these, from `off-chain/`:
+With no devnet running (`INDEXER_URL` empty in `.env`), the same recipes go to preprod through Demeter. The account of [the README](../README.md#on-preprod) was made with these, from `off-chain/`:
 
 ```bash
 just mint-tusdm 1000 user
@@ -209,3 +211,82 @@ CARDANO_NETWORK=preprod
 ```
 
 On a public network the CLI needs a [Demeter](https://demeter.run) API key for that network: `DEMETER_API_KEY`, in `off-chain/.env`, which git ignores. Never put a key in the root `.env`: it is committed. The web app and the deployed account are on preprod only, and mainnet is out of scope ([design.md, section 7](design.md#7-out-of-scope)).
+
+## Run the web app
+
+```bash
+git clone https://github.com/lorenzoluna31/DevEx-Hackathon2026
+cd DevEx-Hackathon2026
+cp frontend/.env.example frontend/.env   # then set VITE_PROVIDER_API_KEY in it
+just frontend                            # http://localhost:5173
+```
+
+- **The key** goes in `frontend/.env` as `VITE_PROVIDER_API_KEY`; for a Blockfrost project id, also set `VITE_PROVIDER=blockfrost` (Demeter is the default). [`frontend/.env.example`](../frontend/.env.example) says where each provider shows its key. It has to be a key of a test network: Vite puts it in the page.
+- **`just frontend`** installs the dependencies, builds the validators and starts the app. It opens on the [demo account](#the-demo-account-on-preprod), read live from preprod: looking needs no wallet.
+- **The app speaks to someone who has never used crypto**, in English by default and in Spanish: four places (Home, Subscriptions, Activity, My business) in a sidebar of glass on a desktop and a floating pill on a phone, a three-step onboarding (connect a wallet, create the account, add money; a wallet with no test ADA is first sent to the faucet), and no protocol word outside a "Technical details" disclosure.
+- **With the test wallet of the page or a CIP-30 wallet on preprod** (Lace, Eternl and others) every button sends a real transaction, signed in the wallet: create an account, add money, subscribe from a plan's link, cancel, send to someone.
+- **The money is in the user's OneSign account**, a single one for all their subscriptions, which its owner can spend from at any time. Merchants charge in tokens, not ADA: tUSDM or tTEST on preprod.
+- **Test money** is one button away on preprod: "Get test money" mints 100 tTEST, a test token under a native policy with no conditions, to the connected wallet. No validator was redeployed for it.
+- **Any wallet can be a merchant.** In My business it creates a plan (name, price, how often), shares its link or QR code, and charges its customers with "Charge now". A charge is refused before anything is signed when the customer's subscription is not one of the merchant's plans, at that price, that frequency and that destination.
+- **Three of the attacks** can be sent against the demo account on preprod: `just -f off-chain/Justfile attack <double|over|elsewhere>`. To play every role yourself, run the same flow on a local devnet: [Try it on a local devnet](#try-it-on-a-local-devnet).
+
+![On a phone: the activity sheet opens over the screen, a card of the wallet flies to its subscription, and Enviar takes the amount from its own keypad before the slide to confirm](screenshots/motion-375.gif)
+
+*The app on a phone, with the demo account read live from preprod (`node frontend/e2e/screenshots.mjs --motion`). The slider is let go before its end, so nothing is sent.*
+
+More about the app, with screenshots of every view: [frontend/README.md](../frontend/README.md).
+
+## The test wallet of the page
+
+On [onesign.pages.dev](https://onesign.pages.dev) (preprod: test money, worth nothing), press **Get started**, then **Use a test wallet in this browser**: nothing to install, on a phone too. The app shows the address to paste in [Cardano's faucet](https://docs.cardano.org/cardano-testnets/tools/faucet) (choose Preprod) and moves on when the test ADA arrives. Or connect **[Lace](https://www.lace.io)** or **[Eternl](https://eternl.io)** set to **Preprod**: the same steps, each signature confirmed in the wallet.
+
+To try it as a merchant too, open a private window: it gets a test wallet of its own, for My business. Step by step: [frontend/README.md](../frontend/README.md#try-it-with-your-own-wallet). What the test wallet keeps and what it risks: [security.md](security.md#the-test-wallet-of-the-page).
+
+Subscribing takes three transactions, about four minutes on preprod ([design.md, section 4](design.md#4-transactions)). Cancelling stops the merchant's charges once its first transaction is confirmed.
+
+## Tests
+
+| Layer | Tests | What they cover |
+|---|---|---|
+| On-chain (Aiken) | 232 | `pull_permissions` and `owner_deposit`: every rule and every invariant, one case per test. 21 are property tests, which brings it to 2,311 checks |
+| Off-chain, no network (Vitest) | 240 | The encoders against Aiken's bytes, the periods, every transaction of an account built in memory, with the compiled scripts run on each, and what the collector decides |
+| End to end, on a local devnet (Yaci DevKit) | 38 | The happy path, the battery of attacks, the known limitations and the collector, as real transactions on a real node |
+| Frontend (Vitest) | 373 | The app's operations on the same in-memory chain, the plan links, the steps of a subscription, the reading of a node's refusal, errors in plain words, and a check that no protocol word reaches the screen |
+
+```bash
+just build               # build the validators, the off-chain library and the web app
+just test                # run all of the above; the end-to-end tests get a throwaway devnet
+just verify-deployment   # compare deployments/preprod.json with the validators this source builds
+```
+
+The end-to-end tests need [Yaci DevKit](https://devkit.yaci.xyz): `npm install -g @bloxbean/yaci-devkit` (Linux x64 or macOS arm64). Without it `just test` says that it skipped them, and still passes. `just verify-deployment` builds the validators, applies the parameters recorded in `deployments/preprod.json` and compares every script hash, policy and address with the recorded ones. It needs no network and no key: it checks the record against this code, and does not read the chain.
+
+A battery of 16 attacks runs as an end-to-end test: a merchant that charges twice in a period, charges more than the cap, redirects the payment or collects a period it missed, a stranger that charges or deposits, and more. Each attack is a real transaction submitted to a local node, which refuses it, and the test checks what refused it and that the wallet did not change. [security.md](security.md) lists the attacks, the rule that stops each one, the tests and the known limitations.
+
+The web app's whole flow also ran in a browser against preprod, with real transactions: [design.md, section 13.6](design.md#136-tests).
+
+## The demo account on preprod
+
+A demo account is live on Cardano's preprod testnet: a user's Smart Wallet, subscribed to merchant B's plan of 20 tUSDM every 5 minutes. Merchant B charged its first period on 11 December 2026. The account stays in use for the demo, so what it holds now is on the explorer. tUSDM is our test token and has no value.
+
+There is no single protocol address. Each user has their own Smart Wallet, and our two validators are instantiated for that wallet alone, with the wallet's identity and its owner's key as parameters, the same way ContractsLibrary instantiates the Smart Wallet itself. So every account has its own script hashes and its own address: [the README](../README.md#on-preprod) lists the demo account's, and [`deployments/preprod.json`](../deployments/preprod.json) records them all.
+
+The account was minted in [`1b36dec6…`](https://preprod.cexplorer.io/tx/1b36dec6e2bca5b4235ae56e0cd9dc84f521450830597c0db079f13ff2a148e5), and merchant B's first charge is [`b4228e51…`](https://preprod.cexplorer.io/tx/b4228e51cbdfd4b33ba158ee964ef5d8d4a3f6cefa59c279f1cf26096b60af3a). Every transaction that made it is listed in [design.md, section 12.7](design.md#127-deployment-on-preprod) and recorded in [`deployments/preprod.json`](../deployments/preprod.json).
+
+### The demo's collector
+
+`just -f off-chain/Justfile collect` is the collector: it charges the demo account's current period when it is open and was not charged yet, and otherwise says when the next charge is due. [`collector.yml`](../.github/workflows/collector.yml) runs it from GitHub Actions on a schedule or by hand. GitHub delays or skips scheduled runs, so some periods go uncharged: a period that is over can never be collected, which is the contract protecting the user. The collector signs with merchant B's key, a secret of the repository, which lets it charge what the permission allows and nothing more ([security.md](security.md#the-collector)). A charge it made from GitHub Actions, on 13 December 2026 in a run started by hand: [`9fed0253…`](https://preprod.cexplorer.io/tx/9fed02535711b3cc5c85147d1e311d7987b51fcfb032b9a30415e6b2f75eb987), period 659. Its runs are [on the repository's Actions page](https://github.com/lorenzoluna31/DevEx-Hackathon2026/actions/workflows/collector.yml), and [onesign.pages.dev](https://onesign.pages.dev) shows the account's latest charges with no wallet connected.
+
+It is the first version of the hosted collector we sell to merchants: one merchant's plan on one account, named in a record. For any merchant, what comes next is a key of the collector's own as the permission's `puller`, with the merchant's address as the fixed `payee`, the merchant's customers found from its plan links, the accounting, webhooks, and telling the merchant when a user revokes ([design.md, section 6](design.md#6-business-for-the-pitch)).
+
+## Third-party code
+
+Not ours:
+
+- **IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library)** v0.2.0: the Smart Wallet and Settings validators, the Aiken withdrawal helpers our two validators are built on, and the MeshJS transaction parts. Used as published, not forked: `contracts-library-aiken` in `on-chain/aiken.toml` and `@contracts-library/meshjs` in the `package.json` files.
+- **[cardano-init](https://github.com/input-output-hk/cardano-init)** generated the project scaffold, which is the first commit: the Justfiles, the `devnet/` component, `AGENTS.md` and `CLAUDE.md`, and in `off-chain/` the blueprint bundling and the environment and provider set-up of `src/node.ts`. Its example contract was removed.
+- **[MeshJS](https://meshjs.dev)** (`@meshsdk/core` 2.0.1) builds, evaluates and signs the transactions. The **[Aiken standard library](https://github.com/aiken-lang/stdlib)** v4.0.0 is under the validators, and **[aiken-lang/fuzz](https://github.com/aiken-lang/fuzz)** v3.0.0 drives the property tests. **[Yaci DevKit](https://devkit.yaci.xyz)** runs the devnet.
+- The workflows, [`ci.yml`](../.github/workflows/ci.yml) and [`collector.yml`](../.github/workflows/collector.yml), run on GitHub Actions with `actions/checkout`, `actions/setup-node`, `aiken-lang/setup-aiken` and `taiki-e/install-action`.
+- The web app is built with **[Vite](https://vite.dev)**, **[React](https://react.dev)**, **[Tailwind CSS](https://tailwindcss.com)**, **[Lucide](https://lucide.dev)** (icons) and **[uqr](https://github.com/unjs/uqr)** (the QR codes, MIT), and set in **[Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans)** (SIL Open Font License 1.1, served from the app itself). [frontend/README.md](../frontend/README.md#third-party-code) lists every dependency with its licence.
+
+Ours, written during the hackathon: the `pull_permissions` and `owner_deposit` validators (`on-chain/`), the OneSign off-chain library, its CLI and the collector (`off-chain/src/`), the tests of every layer, and the web app (`frontend/`).
