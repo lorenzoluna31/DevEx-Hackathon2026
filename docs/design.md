@@ -304,7 +304,7 @@ three are sent to preprod by the off-chain CLI,
 `just -f off-chain/Justfile attack <double|over|elsewhere>`
 ([D6](#d6-three-of-the-demos-attacks-are-sent-from-the-cli)); all seven
 are submitted to a node and refused in the battery of
-[security.md](security.md). Since phase 6g any wallet can also be a merchant
+[security.md](security.md). Any wallet can also be a merchant
 of its own plans, from the app's "Mi negocio"
 ([D7](#d7-merchants-make-their-own-plans-and-the-app-speaks-plainly)). Steps 6 and 7 ran in a browser on preprod on a
 second account, with merchant C and a payment of 5 tUSDM
@@ -528,7 +528,7 @@ the chain through a proxy of its own. D10 is where it departs from section
 ### D6. Three of the demo's attacks are sent from the CLI
 
 - **Status.** As built on 11 December 2026 in the browser; moved to the
-  off-chain CLI on 13 December 2026 (phase 6g), when the app's Security view
+  off-chain CLI on 13 December 2026, when the app's Security view
   was removed. Nothing on chain depends on it.
 - **Original rule.** Step 4 of the demo (section 5) shows seven attacks
   rejected on screen.
@@ -551,7 +551,7 @@ the chain through a proxy of its own. D10 is where it departs from section
 
 ### D7. Merchants make their own plans, and the app speaks plainly
 
-- **Status.** As built on 13 December 2026 (phase 6g). Nothing on chain
+- **Status.** As built on 13 December 2026. Nothing on chain
   changed: the validators deployed on preprod are the same
   (`just verify-deployment`).
 - **Original rule.** Section 5 has two fixed plans, B's and C's, and a
@@ -579,7 +579,7 @@ the chain through a proxy of its own. D10 is where it departs from section
 
 ### D8. The app moves with the hand, and confirms with a slide
 
-- **Status.** As built on 13 December 2026 (phase 6h). No transaction and no
+- **Status.** As built on 13 December 2026. No transaction and no
   validator changed: the app builds what it built before, and the validators
   deployed on preprod are the same (`just verify-deployment`). How it looks
   and moves is in [design-system.md](design-system.md).
@@ -588,7 +588,7 @@ the chain through a proxy of its own. D10 is where it departs from section
   with a large amount and a keypad, a slide to confirm, a circle that fills the
   screen) and a sidebar of glass.
 - **Navigation.** On a desktop the four places are a sidebar of glass on the
-  left instead of the tabs at the top of phase 6g, as the phase asked. At rest
+  left instead of the tabs at the top of the earlier version. At rest
   it shows only its icons; it opens over the content, without moving it, when
   a mouse rests on it (after 120 ms; it closes 300 ms after the mouse leaves),
   when the keyboard's focus enters it, or at a tap of its logo on a touch
@@ -634,7 +634,7 @@ the chain through a proxy of its own. D10 is where it departs from section
 
 ### D9. The hosted app reads preprod through a proxy of its own
 
-- **Status.** As built on 13 December 2026 (phase 6i). The app is published on
+- **Status.** As built on 13 December 2026. The app is published on
   Cloudflare Pages at <https://onesign.pages.dev> with `just deploy-web`. No
   transaction and no validator changed (`just verify-deployment`).
 - **The rule as written.** Section 13: the page reads the chain and submits
@@ -672,7 +672,7 @@ the chain through a proxy of its own. D10 is where it departs from section
 
 ### D10. A test wallet kept in the page, on preprod only
 
-- **Status.** As built on 13 December 2026 (phase 6k). No validator and no
+- **Status.** As built on 13 December 2026. No validator and no
   transaction changed (`just verify-deployment`).
 - **The rule as written.** Section 13.2: the person's CIP-30 wallet signs, and
   the keys never leave the wallet. A browser with no wallet extension (Safari,
@@ -1403,10 +1403,10 @@ user signs.
 
 `frontend/` is the browser side of OneSign: a Vite and React app with four
 places, "Inicio", "Suscripciones", "Actividad" and "Mi negocio", the page of a
-plan's link and an onboarding (until phase 6g it had three views, "My
+plan's link and an onboarding (at first it had three views, "My
 wallet", "Merchant" and "Security"; see
-[D7](#d7-merchants-make-their-own-plans-and-the-app-speaks-plainly)). Since
-phase 6h they are a sidebar of glass on a desktop and a floating pill on a
+[D7](#d7-merchants-make-their-own-plans-and-the-app-speaks-plainly)). Now
+they are a sidebar of glass on a desktop and a floating pill on a
 phone, and what moves money is confirmed with a slide
 ([D8](#d8-the-app-moves-with-the-hand-and-confirms-with-a-slide)). It adds no rule of its own. It
 reads an account with `fetchAccountState`, asks `pullWindow` what can be
@@ -1535,7 +1535,7 @@ someone watches.
 
 ### 13.4 The attacks, from the CLI
 
-Until phase 6g the app had a Security view that sent three attacks from the
+At first the app had a Security view that sent three attacks from the
 merchant's wallet. They are now a command of the off-chain CLI
 ([D6](#d6-three-of-the-demos-attacks-are-sent-from-the-cli)):
 

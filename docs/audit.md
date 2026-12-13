@@ -54,7 +54,7 @@ What was found is around the contract. The app and the CLI lead a person to send
 | Low | 23 |
 | Info | 14 |
 
-State on 13 December 2026: 27 Fixed, 14 Acknowledged, 1 Accepted (test network only), 0 Open. The five Medium findings were fixed in the off-chain code and the app (f462d57, 6650dc0); no validator changed. OS-42 came with the test wallet of the page (phase 6k), after the audit.
+State on 13 December 2026: 27 Fixed, 14 Acknowledged, 1 Accepted (test network only), 0 Open. The five Medium findings were fixed in the off-chain code and the app (f462d57, 6650dc0); no validator changed. OS-42 came with the test wallet of the page, after the audit.
 
 | ID | Severity | Status | State | Finding |
 |---|---|---|---|---|
@@ -238,7 +238,7 @@ While an account is being created the app keeps a pending record that has no wal
 
 ### OS-05 — The provider's API key is part of the JavaScript the browser downloads
 
-- **Severity:** Medium · **Status:** CONFIRMED · **State:** Fixed in 6650dc0: `just -f frontend/Justfile build-public` refuses to build while a provider key is set where Vite would read it, and deletes `dist/` if a key turns up in it, so a bundle meant to be published carries none; `just frontend` and the development server still read the key of `frontend/.env.local` for local use, and the docs say that a key in a bundle is public. **Resolved for the hosted app** in a1bbc24 (phase 6i): the version published at <https://onesign.pages.dev> is built with `VITE_PROVIDER=proxy` and no key, reads preprod through a Cloudflare Pages Function on its own origin that holds the key as a secret and lets through only the paths the app uses (deviation D9 of design.md), and `just deploy-web` refuses to publish a `dist/` that holds a Demeter key or the key of `frontend/.env.local`.
+- **Severity:** Medium · **Status:** CONFIRMED · **State:** Fixed in 6650dc0: `just -f frontend/Justfile build-public` refuses to build while a provider key is set where Vite would read it, and deletes `dist/` if a key turns up in it, so a bundle meant to be published carries none; `just frontend` and the development server still read the key of `frontend/.env.local` for local use, and the docs say that a key in a bundle is public. **Resolved for the hosted app** in a1bbc24: the version published at <https://onesign.pages.dev> is built with `VITE_PROVIDER=proxy` and no key, reads preprod through a Cloudflare Pages Function on its own origin that holds the key as a secret and lets through only the paths the app uses (deviation D9 of design.md), and `just deploy-web` refuses to publish a `dist/` that holds a Demeter key or the key of `frontend/.env.local`.
 - **Location:** `frontend/src/hooks/useChain.tsx:44`; `frontend/src/lib/provider.ts:41-65`; `off-chain/src/network.ts:12-13`; `frontend/.env.example:5-9`, `23`
 
 **Description.** `VITE_PROVIDER_API_KEY` is read through `import.meta.env`, which Vite writes into the bundle. A build made with a dummy key holds that key once, in `frontend/dist/assets/index-*.js`, next to `VITE_PROVIDER`. It is in no other file of the build, and the build holds no source map, no `.env` content and no mnemonic. At run time the key is also in every request: the first label of the host name for Demeter, a header for Blockfrost.
@@ -805,7 +805,7 @@ A later subscription starts its proposal from the stale list, which carries B ba
 
 ### OS-42 — The test wallet's key is kept in the page's `localStorage`, where a script running in the page could read it
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Accepted (test network only). Added after the audit, with the test wallet of the page (phase 6k, [design.md D10](design.md#d10-a-test-wallet-kept-in-the-page-on-preprod-only)).
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Accepted (test network only). Added after the audit, with the test wallet of the page ([design.md D10](design.md#d10-a-test-wallet-kept-in-the-page-on-preprod-only)).
 - **Location:** `frontend/src/lib/testWallet.ts` (the 24 words under `onesign.testWallet.v1`), `frontend/src/lib/consent.ts`
 
 **Description.** "Use a test wallet in this browser" makes a wallet for whoever has no extension: the page generates 24 words and keeps them in its own origin's `localStorage`, in clear. Whatever runs in the page can read them: a script injected through a flaw of the page or of a dependency, or an extension with access to the page. With them it can spend everything the test wallet holds and sign for its OneSign account. The app itself sends them nowhere: they are in no request and no log (`src/lib/testWallet.test.ts` spies on the provider, `fetch` and the console; `e2e/test-wallet.mjs` reads every request and console line of the pages), and the wallet signs only an operation the person confirmed with "Slide to confirm".

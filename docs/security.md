@@ -56,10 +56,10 @@ attacks 1, 2 and 3 from merchant B's wallet (or C's, with `--merchant c`)
 against the demo account: each is built as the battery builds it (the charge
 of `pullParts` with one thing changed, built without running its scripts),
 signed by the merchant's wallet and submitted, and the command prints who
-refused it and the account's balance before and after. Until phase 6g the
+refused it and the account's balance before and after. At first the
 same three were buttons of the web app's Security view: on 11 December 2026
 merchant B sent them from there against the demo account of
-[the README](../README.md#deployed-on-preprod), right after charging it, and
+[the README](../README.md#on-preprod), right after charging it, and
 the preprod node refused each with `ValidationTagMismatch` and the hash of
 that account's `pull_permissions`; the wallet held 60 tUSDM before and after.
 [design.md, section 13.4](design.md#134-the-attacks-from-the-cli) says how
