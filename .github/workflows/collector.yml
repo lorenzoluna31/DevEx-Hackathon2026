@@ -17,6 +17,10 @@
 # merchant B, which can charge B's permission and nothing else (the contract
 # holds the cap, the period and the payee); and DEMETER_API_KEY, the preprod
 # provider key. The collector prints neither.
+#
+# It runs in this repository only. A fork has neither secret, and GitHub does
+# not run a fork's schedule; if a fork turns its Actions on, the job is
+# skipped there rather than failing for want of the secrets.
 name: Collector
 
 on:
@@ -33,6 +37,7 @@ concurrency:
 
 jobs:
   collect:
+    if: github.repository == 'lorenzoluna31/DevEx-Hackathon2026'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
