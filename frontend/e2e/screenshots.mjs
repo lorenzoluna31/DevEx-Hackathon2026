@@ -2,7 +2,7 @@
 // development server serves it, reading preprod. Nothing is signed: the
 // wallets this script injects refuse every signature.
 //
-//   node e2e/screenshots.mjs [--url http://localhost:5173] [--out ../docs/screenshots]
+//   node e2e/screenshots.mjs [--url http://localhost:5173] [--out ../docs/screenshots] [--only name]
 //
 // Each view is taken in the dark and the light theme, at 375 px (a phone) and
 // at 1280 px (a desktop), as WebP:
@@ -12,6 +12,13 @@
 //   subscribe    the page of a plan's link, with no wallet connected
 //   business     Mi negocio, with merchant B's wallet connected
 //   onboarding   the first step of creating an account, with no wallet connected
+//
+// and a few states of the home, in both themes:
+//
+//   sidebar-closed / sidebar-open   the desktop's sidebar, at rest and open
+//   send         "Enviar" on a phone: the amount, typed with its keypad, to a
+//                made-up address (nothing is sent)
+//   activity-sheet  the activity sheet, opened over a phone's screen
 //
 // What stands in for a wallet is the CIP-30 provider of e2e/preprod.mjs, cut
 // down to reading: addresses, balance and UTxOs, answered in Node by a
@@ -33,6 +40,8 @@ const { values: flags } = parseArgs({
   options: {
     url: { type: "string", default: "http://localhost:5173" },
     out: { type: "string", default: resolve(frontend, "..", "docs", "screenshots") },
+    // Only the screenshots whose name starts so: "activity-sheet", "home".
+    only: { type: "string", default: "" },
   },
 });
 const base = flags.url.replace(/\/+$/, "");
@@ -143,48 +152,102 @@ try {
     { tag: "375", width: 375, height: 812, mobile: true },
     { tag: "desktop", width: 1280, height: 860, mobile: false },
   ];
-
-  for (const theme of ["dark", "light"]) {
-    for (const view of views) {
-      for (const size of sizes) {
-        const page = await browser.newPage();
-        await page.exposeFunction("__onesignShotWallet", async (method, args) => {
-          try {
-            const answer = view.wallet === null ? null : await wallets[view.wallet](method, args);
-            if (view.wallet === null) return { ok: false, error: { code: -3, info: "No wallet" } };
-            return { ok: true, value: answer };
-          } catch (error) {
-            return { ok: false, error: error?.code !== undefined ? error : { code: -1, info: String(error) } };
-          }
-        });
-        if (view.wallet !== null) await page.evaluateOnNewDocument(inject);
-        await page.evaluateOnNewDocument(
-          (theme, connected) => {
-            localStorage.setItem("onesign.theme", theme);
-            localStorage.setItem("onesign.locale", "es");
-            if (connected) localStorage.setItem("onesign.wallet", "test");
-            else localStorage.removeItem("onesign.wallet");
-          },
-          theme,
-          view.wallet !== null,
+  // A made-up wallet address of the test network, nobody's: the recipient of
+  // the "Enviar" screenshot, which sends nothing.
+  const NOBODY = "addr_test1vq9nq4t6nlzwjr3ntp7693lvzym9hq99eth3gw27sw5vmusd7f3r7";
+  const home = { path: "/", wallet: "owner", ready: "Saldo disponible" };
+  const states = [
+    { ...home, name: "sidebar-closed", size: "desktop", act: async (page) => page.mouse.move(900, 500) },
+    {
+      ...home,
+      name: "sidebar-open",
+      size: "desktop",
+      act: async (page) => {
+        await page.mouse.move(900, 500);
+        await page.mouse.move(40, 320, { steps: 4 });
+        await page.waitForSelector('nav.sb[data-open="true"]', { timeout: 5_000 });
+      },
+    },
+    {
+      ...home,
+      name: "send",
+      size: "375",
+      act: async (page) => {
+        await page.click(".lw-pill--dark");
+        await page.waitForSelector("dialog[open] input", { timeout: 5_000 });
+        await page.focus("dialog[open] input");
+        await page.keyboard.type(NOBODY);
+        await page.evaluate(() =>
+          [...document.querySelectorAll("dialog[open] button")].find((each) => each.textContent === "Continuar").click(),
         );
-        await page.emulateMediaFeatures([
-          { name: "prefers-color-scheme", value: theme },
-          { name: "prefers-reduced-motion", value: "reduce" },
-        ]);
-        await page.setViewport({ width: size.width, height: size.height, deviceScaleFactor: 2, isMobile: size.mobile, hasTouch: size.mobile });
-        await page.goto(`${base}${view.path}`, { waitUntil: "networkidle2", timeout: 60_000 });
-        await page
-          .waitForFunction((text) => document.body.innerText.includes(text), { timeout: 45_000 }, view.ready)
-          .catch(() => console.warn(`  ${view.name}: "${view.ready}" did not show; taking it as it is`));
-        // Let the balances and the history of the chain land.
-        await new Promise((done) => setTimeout(done, 2_500));
-        const file = `${view.name}-${theme}-${size.tag}.webp`;
-        await page.screenshot({ path: resolve(out, file), type: "webp", quality: 82 });
-        taken.push(file);
-        console.log(file);
-        await page.close();
+        await page.waitForSelector(".keypad", { timeout: 5_000 });
+        for (const key of ["2", "0"]) {
+          await page.evaluate((wanted) => [...document.querySelectorAll(".keypad-key")].find((each) => each.textContent === wanted).click(), key);
+        }
+      },
+    },
+    {
+      ...home,
+      name: "activity-sheet",
+      size: "375",
+      act: async (page) => {
+        await page.click(".sheet-handle");
+        await page.waitForSelector(".sheet[data-expanded]", { timeout: 5_000 });
+      },
+    },
+  ];
+
+  const shots = [
+    ...views.flatMap((view) => sizes.map((size) => ({ view, size, file: `${view.name}-THEME-${size.tag}.webp` }))),
+    ...states.map((view) => ({
+      view,
+      size: sizes.find((size) => size.tag === view.size),
+      file: view.size === "desktop" ? `${view.name}-THEME.webp` : `${view.name}-THEME-${view.size}.webp`,
+    })),
+  ];
+  for (const theme of ["dark", "light"]) {
+    for (const { view, size, file: pattern } of shots.filter((shot) => shot.view.name.startsWith(flags.only))) {
+      const page = await browser.newPage();
+      await page.exposeFunction("__onesignShotWallet", async (method, args) => {
+        try {
+          const answer = view.wallet === null ? null : await wallets[view.wallet](method, args);
+          if (view.wallet === null) return { ok: false, error: { code: -3, info: "No wallet" } };
+          return { ok: true, value: answer };
+        } catch (error) {
+          return { ok: false, error: error?.code !== undefined ? error : { code: -1, info: String(error) } };
+        }
+      });
+      if (view.wallet !== null) await page.evaluateOnNewDocument(inject);
+      await page.evaluateOnNewDocument(
+        (theme, connected) => {
+          localStorage.setItem("onesign.theme", theme);
+          localStorage.setItem("onesign.locale", "es");
+          if (connected) localStorage.setItem("onesign.wallet", "test");
+          else localStorage.removeItem("onesign.wallet");
+        },
+        theme,
+        view.wallet !== null,
+      );
+      await page.emulateMediaFeatures([
+        { name: "prefers-color-scheme", value: theme },
+        { name: "prefers-reduced-motion", value: "reduce" },
+      ]);
+      await page.setViewport({ width: size.width, height: size.height, deviceScaleFactor: 2, isMobile: size.mobile, hasTouch: size.mobile });
+      await page.goto(`${base}${view.path}`, { waitUntil: "networkidle2", timeout: 60_000 });
+      await page
+        .waitForFunction((text) => document.body.innerText.includes(text), { timeout: 45_000 }, view.ready)
+        .catch(() => console.warn(`  ${view.name}: "${view.ready}" did not show; taking it as it is`));
+      // Let the balances and the history of the chain land.
+      await new Promise((done) => setTimeout(done, 2_500));
+      if (view.act !== undefined) {
+        await view.act(page);
+        await new Promise((done) => setTimeout(done, 600));
       }
+      const file = pattern.replace("THEME", theme);
+      await page.screenshot({ path: resolve(out, file), type: "webp", quality: 82 });
+      taken.push(file);
+      console.log(file);
+      await page.close();
     }
   }
 } finally {
