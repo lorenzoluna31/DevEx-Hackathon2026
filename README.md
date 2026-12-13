@@ -90,10 +90,10 @@ A battery of 16 attacks runs as an end-to-end test: a merchant that charges twic
 
 | Layer | Tests | What they cover |
 |---|---|---|
-| On-chain (Aiken) | 179 | `pull_permissions` and `owner_deposit`: every rule and every invariant, one case per test. 18 are property tests, which brings it to 1,961 checks |
-| Off-chain, no network (Vitest) | 129 | The encoders against Aiken's bytes, the periods, and every transaction of an account built in memory, with the compiled scripts run on each |
-| End to end, on a local devnet (Yaci DevKit) | 34 | The happy path, the battery of attacks and the known limitations, as real transactions on a real node |
-| Frontend (Vitest) | 219 | The app's operations on the same in-memory chain, the steps of a subscription, the reading of a node's refusal, errors in plain words |
+| On-chain (Aiken) | 232 | `pull_permissions` and `owner_deposit`: every rule and every invariant, one case per test. 21 are property tests, which brings it to 2,311 checks |
+| Off-chain, no network (Vitest) | 223 | The encoders against Aiken's bytes, the periods, and every transaction of an account built in memory, with the compiled scripts run on each |
+| End to end, on a local devnet (Yaci DevKit) | 36 | The happy path, the battery of attacks and the known limitations, as real transactions on a real node |
+| Frontend (Vitest) | 302 | The app's operations on the same in-memory chain, the plan links, the steps of a subscription, the reading of a node's refusal, errors in plain words, and a check that no protocol word reaches the screen |
 
 ```bash
 just build               # build the validators, the off-chain library and the web app
