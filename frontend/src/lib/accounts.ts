@@ -116,6 +116,15 @@ function parseStored(text: string | null): SavedAccounts {
   }
 }
 
+/**
+ * Whether saving `record` would replace a kept account of the same address
+ * with other parameters: two of the six do not change the address (OS-22).
+ */
+export function replacesAnother(saved: SavedAccounts, record: AccountRecord): boolean {
+  const kept = saved.accounts.find((account) => account.address === record.address);
+  return kept !== undefined && JSON.stringify(kept.params) !== JSON.stringify(record.params);
+}
+
 export type AccountsStore = {
   get(): SavedAccounts;
   subscribe(listener: () => void): () => void;

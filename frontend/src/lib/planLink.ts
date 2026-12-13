@@ -4,6 +4,7 @@ import { NETWORK_ID, TTEST, TUSDM } from "@/config/network";
 import type { AccountRecord } from "@/types";
 
 import { looksLikeAddress, parseAccountRecord } from "./onesign";
+import { paymentKeyHashOf } from "./wallet";
 
 // The two links that stand in for a server. A merchant shares a plan as a
 // link: everything a subscriber needs is in it, in the clear (who charges, how
@@ -75,6 +76,9 @@ export function planProblem(plan: SharedPlan): "name" | "amount" | "unit" | "per
   if (!/^[0-9a-f]{56}$/.test(plan.merchantKeyHash)) return "merchant";
   const testnet = NETWORK_ID === 0 ? plan.payee.startsWith("addr_test1") : plan.payee.startsWith("addr1");
   if (!looksLikeAddress(plan.payee) || !testnet) return "payee";
+  // A script holds what lands at its address: at a OneSign account, nobody can
+  // spend it again (OS-01). The charges of a plan go to a key's address.
+  if (paymentKeyHashOf(plan.payee) === null) return "payee";
   return null;
 }
 

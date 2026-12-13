@@ -445,6 +445,9 @@ export const en: Messages = {
       addPlaceholder: "https://…/business?customer=…",
       addHelp: "The app gives your customer this link as soon as they subscribe.",
       added: "Customer added",
+      invalid: "That is not a OneSign customer link.",
+      conflict:
+        "An account with this address and other data is already saved here. It was not replaced: ask your customer for the link again.",
       notInPlan: "This customer is not in any of your plans.",
       noSubscription: "This account has no subscription of yours.",
       charge: (amount: string) => `Charge now · ${amount}`,
