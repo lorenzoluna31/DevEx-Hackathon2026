@@ -58,6 +58,50 @@ verify-deployment: build-on-chain
     @echo '{{BOLD + CYAN}}▶ deployment · verifying · deployments/preprod.json{{NORMAL}}'
     @just -f off-chain/Justfile verify-deployment
 
+# --- Hosted web app (Cloudflare Pages) ---
+# Publish the web app on Cloudflare Pages as the project `project`. The bundle
+# carries no provider key: it reads preprod through /api/chain on its own
+# origin, the Pages Function of frontend/functions/api/chain, which holds the
+# Demeter key as the project's secret DEMETER_API_KEY. The project's owner
+# logs in and sets that secret once, in their own terminal:
+#
+#     npx wrangler@4.173.1 login
+#     npx wrangler@4.173.1 pages project create onesign --production-branch master
+#     npx wrangler@4.173.1 pages secret put DEMETER_API_KEY --project-name onesign
+#
+# This builds the validators (the blueprint is not in git, so the build is
+# local), builds the app with VITE_PROVIDER=proxy and a blank
+# VITE_PROVIDER_API_KEY (the frontend's `build-public`), stops if dist/ holds a
+# Demeter key (`dmtr_`) or the key of frontend/.env.local, or if its policy
+# lets the page reach any host but its own, and then deploys dist/ and the
+# function. It never prints a key. Not part of build or test.
+#
+# Publish the web app on Cloudflare Pages, with no key in the bundle (see above).
+deploy-web project="onesign": build-on-chain
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo '{{BOLD + CYAN}}▶ frontend · building for the public · VITE_PROVIDER=proxy{{NORMAL}}'
+    VITE_PROVIDER=proxy VITE_PROVIDER_API_KEY= just -f frontend/Justfile build-public
+    cd frontend
+    fail() { echo "{{BOLD + RED}}✗ deploy-web: $1{{NORMAL}}" >&2; rm -rf dist; exit 1; }
+    # The value a dotenv file gives a variable, read without printing it.
+    value_of() {
+      [ -f "$1" ] || return 0
+      sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$2[[:space:]]*=[[:space:]]*//p" "$1" | tail -n 1 \
+        | sed -E "s/[[:space:]]+#.*$//; s/^[\"']//; s/[\"'][[:space:]]*$//" | tr -d '[:space:]'
+    }
+    if grep -rqF -- "dmtr_" dist; then fail "dist/ holds a Demeter key (dmtr_). dist/ was deleted."; fi
+    key="$(value_of .env.local VITE_PROVIDER_API_KEY)"
+    if [ -n "$key" ] && grep -rqF -- "$key" dist; then fail "dist/ holds the key of frontend/.env.local. dist/ was deleted."; fi
+    unset key
+    [ -f dist/_headers ] || fail "dist/_headers is missing."
+    grep -q "connect-src 'self';" dist/_headers || fail "the policy of dist/_headers lets the page reach another host."
+    grep -q "frame-ancestors 'none'" dist/_headers || fail "dist/_headers has no frame-ancestors 'none'."
+    grep -q 'connect-src &#39;self&#39;;' dist/index.html || fail "the policy of dist/index.html lets the page reach another host."
+    echo '{{BOLD + GREEN}}✓ dist/ carries no key, and the page reaches its own origin only{{NORMAL}}'
+    echo '{{BOLD + CYAN}}▶ Cloudflare Pages · deploying · {{project}}{{NORMAL}}'
+    npx --yes wrangler@4.173.1 pages deploy dist --project-name "{{project}}" --branch master --commit-dirty=true
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain build-frontend verify-deployment
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

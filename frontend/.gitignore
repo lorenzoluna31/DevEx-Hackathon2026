@@ -13,6 +13,9 @@ dist/
 .vite/
 coverage/
 
+# What wrangler writes while it builds or deploys the Pages Function
+.wrangler/
+
 # OS / editor
 .DS_Store
 
