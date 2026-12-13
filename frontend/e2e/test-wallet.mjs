@@ -12,7 +12,8 @@
 // are shown behind a warning, and are in no request the page makes and on no
 // line of its console; that deleting the wallet leaves the page disconnected;
 // that with an extension the extension comes first and the test wallet last;
-// that it all fits a phone; and that no console said the Content Security
+// that a person can change from the test wallet to an extension and back, and
+// finds the same test wallet; that it all fits a phone; and that no console said the Content Security
 // Policy refused something (against ONESIGN_URL, that the page has the policy
 // as a header too).
 
@@ -62,8 +63,25 @@ async function open(path, { context = null, width = 1440, height = 900, extensio
   page.on("pageerror", (error) => outgoing.push(`pageerror ${error.message}`));
   await page.evaluateOnNewDocument(() => localStorage.setItem("onesign.theme", "dark"));
   if (extension) {
-    // A pretend extension that reads and signs nothing: what matters is that it is listed.
-    await page.evaluateOnNewDocument(() => {
+    // A pretend extension that signs nothing. It refuses to connect (what
+    // matters is that it is listed), or with extension: "connects" answers the
+    // reading calls of CIP-30 with an address of its own and no ADA.
+    await page.evaluateOnNewDocument((connects) => {
+      const address = `00${"a3".repeat(28)}${"b3".repeat(28)}`;
+      const answers = {
+        getNetworkId: () => 0,
+        getChangeAddress: () => address,
+        getUsedAddresses: () => [address],
+        getUnusedAddresses: () => [],
+        getRewardAddresses: () => [`e0${address.slice(58)}`],
+        getBalance: () => "00",
+        getUtxos: () => [],
+        getCollateral: () => [],
+        getExtensions: () => [],
+      };
+      const refuse = async () => {
+        throw { code: 2, info: "The pretend wallet signs nothing." };
+      };
       window.cardano = window.cardano ?? {};
       window.cardano.pretend = {
         name: "Pretend Wallet",
@@ -72,10 +90,13 @@ async function open(path, { context = null, width = 1440, height = 900, extensio
         supportedExtensions: [],
         isEnabled: async () => false,
         enable: async () => {
-          throw { code: -3, info: "user canceled" };
+          if (!connects) throw { code: -3, info: "user canceled" };
+          const api = { experimental: { getCollateral: async () => [] }, signTx: refuse, signData: refuse, submitTx: refuse };
+          for (const [method, answer] of Object.entries(answers)) api[method] = async () => answer();
+          return api;
         },
       };
-    });
+    }, extension === "connects");
   }
   await page.setViewport({ width, height });
   await page.goto(`${base}${path}`, { waitUntil: "networkidle2", timeout: 60_000 });
@@ -105,11 +126,12 @@ const addressOf = (page) =>
 const storedWords = (page) =>
   page.evaluate((key) => (localStorage.getItem(key) ?? "").split(" ").filter(Boolean), WORDS_KEY);
 
-/** The header's wallet button, to open the wallet dialog. */
-async function openWalletDialog(page) {
+/** The header's button of the wallet connected, to open the wallet dialog. */
+async function openWalletDialog(page, name = "Test wallet") {
   const handle = await page.waitForFunction(
-    () => [...document.querySelectorAll("header button")].find((button) => button.textContent.includes("Test wallet")) ?? null,
+    (needle) => [...document.querySelectorAll("header button")].find((button) => button.textContent.includes(needle)) ?? null,
     { timeout: 10_000 },
+    name,
   );
   await handle.asElement().click();
   await page.waitForSelector("dialog[open]", { timeout: 5_000 });
@@ -214,6 +236,44 @@ try {
     expect(order.length === 2 && order[0] === "Pretend Wallet" && order[1] === "Use a test wallet in this browser", `the options are ${order.join(", ")}`);
     expect((await text(withExtension.page)).includes("Or use a test wallet in this browser"), "no line before the test wallet");
     await withExtension.context.close();
+  });
+
+  await check("a person can change from the test wallet to an extension and back, and finds the same test wallet", async () => {
+    const both = await open("/start", { extension: "connects" });
+    const { page: tab } = both;
+    const addressOtherThan = (other) =>
+      tab.waitForFunction(
+        (old) =>
+          [...document.querySelectorAll("main p")]
+            .map((p) => p.textContent.trim())
+            .find((line) => line.startsWith("addr_test1") && line !== old) ?? null,
+        { timeout: 20_000 },
+        other,
+      ).then((handle) => handle.jsonValue());
+    const headerSays = (name) =>
+      tab.waitForFunction((needle) => (document.querySelector("header")?.innerText ?? "").includes(needle), { timeout: 20_000 }, name);
+
+    await clickText(tab, "Use a test wallet in this browser", "main");
+    await headerSays("Test wallet");
+    const testAddress = await addressOtherThan("");
+    const kept = await storedWords(tab);
+    expect(testAddress.startsWith("addr_test1q") && kept.length === 24, `the test wallet is ${testAddress}, with ${kept.length} words`);
+
+    await openWalletDialog(tab, "Test wallet");
+    await clickText(tab, "Disconnect", "dialog[open]");
+    await clickText(tab, "Pretend Wallet", "main");
+    await headerSays("Pretend Wallet");
+    const extensionAddress = await addressOtherThan(testAddress);
+    expect(extensionAddress.startsWith("addr_test1"), `the extension shows ${extensionAddress}`);
+
+    await openWalletDialog(tab, "Pretend Wallet");
+    await clickText(tab, "Disconnect", "dialog[open]");
+    await clickText(tab, "Use a test wallet in this browser", "main");
+    await headerSays("Test wallet");
+    const back = await addressOtherThan(extensionAddress);
+    expect(back === testAddress, `the test wallet came back as ${back}, not ${testAddress}`);
+    expect(JSON.stringify(await storedWords(tab)) === JSON.stringify(kept), "the test wallet's words changed");
+    await both.context.close();
   });
 
   await check("on a phone (375 px), the test wallet and its test-ADA step fit the screen", async () => {

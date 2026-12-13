@@ -377,7 +377,8 @@ public/        the font, the icons, the manifest
   step; the same wallet after a reload; another one in a private window; the
   banner, and the words behind a warning; the words in none of the page's
   requests and console lines; deleted, which leaves the page disconnected;
-  listed last when an extension is there; and at 375 px.
+  listed last when an extension is there; a change from the test wallet to an
+  extension and back, which finds the same test wallet; and at 375 px.
 - **The browser test on preprod** (`just e2e-preprod`, not part of `test`):
   the app in a headless Chrome, with real transactions. A CIP-30 provider
   injected by the test stands in for a wallet extension; it signs with the
