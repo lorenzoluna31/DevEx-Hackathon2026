@@ -206,9 +206,9 @@ number of subscriptions.
 
 - **Desktop (1024 px and up):** the content sits on a panel with rounded
   corners, over the brand's gradient with a few faint specks. On its left, a
-  sidebar of frosted glass: 76 px wide, the mark and the four tabs as icons in
-  translucent circles. It opens to 236 px, over the content, with each tab's
-  name: for a mouse that rests on it 120 ms (one that crosses it on its way
+  sidebar of frosted glass: 64 px wide, the mark and the four tabs as icons in
+  translucent circles of 40 px. It opens to 184 px, over the content, with each
+  tab's name in 14 px: for a mouse that rests on it 120 ms (one that crosses it on its way
   does not open it), closing 300 ms after the mouse leaves; for the keyboard as
   soon as the focus is inside, closing when it leaves; with Escape it closes
   whatever opened it; on a tablet, a tap on the mark opens it. The current tab
@@ -222,10 +222,15 @@ number of subscriptions.
   dark pill that floats at the bottom, the current one in a white circle that
   slides to the tab that is chosen. Each is 64 px wide and has its name for
   screen readers.
-- **Changes of page** are view transitions: the next tab slides in from the
-  right, an earlier one from the left; a wallet card that is pressed flies to
-  its place in Suscripciones while the rest fades. Where the browser has no
-  view transitions, the new page fades in.
+- **Changes of page:** only the page that comes in moves, the next tab from
+  the right and an earlier one from the left, in its place under the sidebar,
+  the top bar and the pill, which stay still; the page that goes, goes at once.
+  The panel clips it, so that it never widens the screen. A wallet card that
+  is pressed flies to its place in Suscripciones, the one view transition,
+  while the next page fades in; where the browser has no view transitions, the
+  page only fades in. (A view transition for every change drew both pages as
+  one picture above the whole screen, the open sidebar and the top bar
+  included, the one fading over the other.)
 - **Inicio:** the hero for whoever has no account yet; then "Hola", the wallet,
   "Pagás por mes", three tiles (Suscribirme, Actividad, Mi negocio), what was
   paid this month, the next charge, "¿En qué se va tu plata?" and the activity
@@ -248,7 +253,7 @@ the hand moved or let go.
 |---|---|---|---|
 | The sidebar opens and closes | its width; the names fade in one after the other | 200 ms (names 160 ms, 25 ms apart) | ease-out |
 | The pill of the current tab (sidebar, phone) | `transform` | 320 ms | spring `cubic-bezier(0.34, 1.32, 0.52, 1)` |
-| A change of page | the old page out and the new one in, 40 px aside, fading | 250 ms | quick settle |
+| A change of tab | the page that comes in, from 40 px aside and fading in; the one that goes, at once | 250 ms | quick settle |
 | A wallet card that becomes its subscription | the card, from its place to the other (view transition) | 400 ms | quick settle |
 | A figure that changes | each digit's column | 300 ms | quick settle |
 | A digit typed into an amount | `opacity`, and up from 0.35 em | 180 ms | quick settle |
@@ -265,9 +270,8 @@ Transitions API where there is one, and a few lines of pointer handling.
 
 **Performance.** Checked in Chrome with the CPU slowed four times: the activity
 sheet, a dialog rising on a phone, the keypad's digits, the sidebar, the slider
-and the success screen keep 60 frames a second; a change of page has one long
-frame at its start, of about 80 ms at that slowness, while the new page is
-drawn.
+and the success screen keep 60 frames a second; a change of tab keeps 56 to
+61, with one frame of up to 50 ms at its start while the new page is drawn.
 
 ## Accessibility
 

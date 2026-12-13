@@ -580,8 +580,9 @@ them.
   anyone else is an address typed or pasted.
 - **The wallet stays.** The subscriptions peek out of the leather wallet of
   6g on every width, instead of as cards at the right edge of a phone's
-  screen; tapping one flies it to its place in Suscripciones. Where a browser
-  has no View Transitions, the new page fades in (180 ms) instead.
+  screen; tapping one flies it to its place in Suscripciones, the app's one
+  view transition (where a browser has none, the next page fades in). A
+  change of tab moves only the page that comes in, under the navigation.
 - **Not run.** The browser test on preprod (`e2e-preprod`) presses
   "Continuar" between the two steps of Enviar now, and has not been run since:
   the demo account is only charged by B and topped up by the user. The slider
@@ -1431,8 +1432,10 @@ A provider's key is left out of every technical detail.
 - **In a browser, without a wallet** (`just -f frontend/Justfile e2e-ui`, not
   part of `just test`: it needs Chrome). Against a development server the
   script starts itself, it checks that the sidebar opens with the keyboard's
-  focus and for a mouse that rests on it and closes with Escape, that a phone
-  has the floating pill and an activity sheet that opens above the top bar,
+  focus and for a mouse that rests on it and closes with Escape, that a change
+  of tab moves only the page that comes in, with no picture over the sidebar
+  and within a phone's width, that a phone has the floating pill and an
+  activity sheet that opens above the top bar,
   and, on the development page, that the slider confirms with Enter, does not
   confirm when let go early and comes back after a failure. It signs nothing.
 - **In a browser, on preprod** (`just -f frontend/Justfile e2e-preprod`, not
