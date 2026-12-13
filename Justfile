@@ -76,8 +76,13 @@ verify-deployment: build-on-chain
 # lets the page reach any host but its own, and then deploys dist/ and the
 # function. It never prints a key. Not part of build or test.
 #
+# In a clone or a fork, it publishes nothing: without a Cloudflare login on
+# the machine (`wrangler login`, or CLOUDFLARE_API_TOKEN) it stops before it
+# builds anything, and a login of another account cannot reach the owner's
+# project. onesign.pages.dev is published by its owner, from their machine.
+#
 # Publish the web app on Cloudflare Pages, with no key in the bundle (see above).
-deploy-web project="onesign": build-on-chain
+deploy-web project="onesign": _cloudflare-login build-on-chain
     #!/usr/bin/env bash
     set -euo pipefail
     echo '{{BOLD + CYAN}}▶ frontend · building for the public · VITE_PROVIDER=proxy{{NORMAL}}'
@@ -101,6 +106,20 @@ deploy-web project="onesign": build-on-chain
     echo '{{BOLD + GREEN}}✓ dist/ carries no key, and the page reaches its own origin only{{NORMAL}}'
     echo '{{BOLD + CYAN}}▶ Cloudflare Pages · deploying · {{project}}{{NORMAL}}'
     npx --yes wrangler@4.173.1 pages deploy dist --project-name "{{project}}" --branch master --commit-dirty=true
+
+# Whether this machine is logged in to Cloudflare, asked of wrangler without
+# printing what it answers (the account's name and email).
+_cloudflare-login:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    said="$(WRANGLER_HIDE_BANNER=true npx --yes wrangler@4.173.1 whoami 2>&1)"
+    status=$?
+    if [ "$status" -ne 0 ] || printf '%s' "$said" | grep -q "You are not authenticated"; then
+      echo "{{BOLD + RED}}✗ deploy-web: you are not logged in to Cloudflare. Nothing was built or published.{{NORMAL}}" >&2
+      echo "  onesign.pages.dev is published by its owner, from their own machine. To publish a copy" >&2
+      echo "  of your own: npx wrangler@4.173.1 login, then just deploy-web <your-project-name>" >&2
+      exit 1
+    fi
 
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain build-frontend verify-deployment
