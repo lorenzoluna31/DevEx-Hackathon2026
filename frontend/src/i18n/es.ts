@@ -348,6 +348,12 @@ export const es = {
     more: "Más opciones",
     adaLabel: "ADA (opcional)",
     adaAvailable: (amount: string) => `Tu cuenta tiene ${amount}.`,
+    recents: "Recientes",
+    recentLabel: (address: string) => `Enviar a ${address}`,
+    to: (address: string) => `Para ${address}`,
+    change: "Cambiar",
+    keypad: "Teclado",
+    erase: "Borrar",
   },
 
   activity: {

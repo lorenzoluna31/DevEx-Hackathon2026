@@ -6,7 +6,8 @@ const MINUS = "−";
 type Separators = { format: Intl.NumberFormat; decimal: string };
 const separatorsByLocale = new Map<string, Separators>();
 
-function separators(locale: string): Separators {
+/** The digit grouping and the decimal separator of a language. */
+export function separators(locale: string): Separators {
   let found = separatorsByLocale.get(locale);
   if (found === undefined) {
     const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });

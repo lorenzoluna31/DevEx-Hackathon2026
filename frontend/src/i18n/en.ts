@@ -338,6 +338,12 @@ export const en: Messages = {
     more: "More options",
     adaLabel: "ADA (optional)",
     adaAvailable: (amount: string) => `Your account has ${amount}.`,
+    recents: "Recent",
+    recentLabel: (address: string) => `Send to ${address}`,
+    to: (address: string) => `To ${address}`,
+    change: "Change",
+    keypad: "Keypad",
+    erase: "Delete",
   },
 
   activity: {

@@ -1062,6 +1062,8 @@ async function main() {
       await fill(page, "¿A quién? (dirección de su wallet)", accountAddress());
       await seeText(page, "Esa es una cuenta OneSign.");
       await fill(page, "¿A quién? (dirección de su wallet)", thirdPartyAddress);
+      // Whom, then how much: the amount is the second step.
+      await click(page, "Continuar");
       await fill(page, "¿Cuánto?", PAYMENT_TUSDM);
       await slide(page, "Enviar ", { within: "dialog[open]" });
       await outcome(

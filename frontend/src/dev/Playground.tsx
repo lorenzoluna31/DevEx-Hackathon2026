@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
 
 import { QrCode } from "@/components/app/QrCode";
+import { BigAmount, Keypad, RecentRecipients, RecipientChip } from "@/components/app/SendParts";
 import { LeatherWallet, type LeatherWalletProps, type WalletCard } from "@/components/home/LeatherWallet";
 import { MonthlyCard } from "@/components/home/MonthlyCard";
 import { MerchantBadge } from "@/components/pages/SubscriptionsPage";
 import { useHiddenBalance } from "@/hooks/useHiddenBalance";
 import { useT } from "@/i18n";
+import { pressKey } from "@/lib/keypad";
 import { TTEST_TOKEN } from "@/lib/onesign";
 import { Button } from "@/ui/Button";
 import { LogoMark } from "@/ui/Logo";
@@ -35,6 +37,14 @@ const monthly = (plans: [string, number, number][]) =>
     permission: { puller, amount: BigInt(dollars * 1_000_000), periodMs, token: TTEST_TOKEN },
   }));
 
+/** Made-up addresses of the test network, for the people paid lately. */
+const RECENT = [
+  "addr_test1vq9nq4t6nlzwjr3ntp7693lvzym9hq99eth3gw27sw5vmusd7f3r7",
+  "addr_test1vqzn5maymy8yx79dugt5eqdkavs9tz4l7s54ay7gl5ex08qpvy23u",
+  "addr_test1vqp54ywcran2mapmsty3q4u7u5k88wspfz8av8ty40ernqq4ca6ej",
+  "addr_test1vqgk4scuwh8z0qxex297g0vkaay2r7jn4sz4adcsd8ppkaqw3h3pn",
+];
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
@@ -54,6 +64,9 @@ export default function Playground() {
   const [busy, setBusy] = useState<"ok" | "fail" | null>(null);
   const [success, setSuccess] = useState<Success | null>(null);
   const [shownBy, setShownBy] = useState<"ok" | "fail">("ok");
+  // "Enviar": the amount, written with the keypad or the keyboard.
+  const [sendTo, setSendTo] = useState(RECENT[0]!);
+  const [amount, setAmount] = useState("");
   const pretend = (which: "ok" | "fail", point: { x: number; y: number }) => {
     setBusy(which);
     setShownBy(which);
@@ -152,6 +165,21 @@ export default function Playground() {
               setSlides((count) => ({ ...count, [shownBy]: count[shownBy] + 1 }));
             }}
           />
+        </Section>
+        <Section title="Enviar">
+          <div className={`flex flex-col gap-4 p-4 ${SURFACE}`}>
+            <RecentRecipients addresses={RECENT} onPick={setSendTo} />
+            <RecipientChip address={sendTo} onChange={() => setAmount("")} />
+            <BigAmount
+              id="sample-amount"
+              value={amount}
+              onChange={setAmount}
+              keypad
+              sending={false}
+              invalid={false}
+            />
+            <Keypad separator="," onKey={(key) => setAmount((value) => pressKey(value, key, ","))} />
+          </div>
         </Section>
         <Section title="QR">
           <div className={`flex items-center gap-4 p-4 ${SURFACE}`}>

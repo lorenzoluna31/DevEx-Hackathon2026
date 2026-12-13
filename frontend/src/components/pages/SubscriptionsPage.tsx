@@ -25,9 +25,20 @@ import { Status } from "@/ui/Status";
 import { FOCUS, PROSE, SURFACE } from "@/ui/tokens";
 
 /** The round initial of a merchant, in the colour of its card in the wallet. */
-export function MerchantBadge({ keyHash, name, size = "size-11" }: { keyHash: string; name: string; size?: string }) {
+export function MerchantBadge({
+  keyHash,
+  name,
+  size = "size-11",
+  initials: given,
+}: {
+  keyHash: string;
+  name: string;
+  size?: string;
+  /** What the badge says, when it is not the name's initials (an address's last characters). */
+  initials?: string;
+}) {
   const color = cardColorFor(keyHash);
-  const initials = initialsOf(name);
+  const initials = given ?? initialsOf(name);
   return (
     <span
       aria-hidden

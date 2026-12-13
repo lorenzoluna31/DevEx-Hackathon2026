@@ -176,7 +176,7 @@ export function SubscribePage() {
         </div>
         <div>
           <p
-            className={`text-display transition-colors duration-300 motion-reduce:transition-none ${
+            className={`text-display ${
               confirming ? "text-ok" : "text-ink"
             }`}
           >
