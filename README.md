@@ -1,10 +1,12 @@
 # OneSign
 
+[![CI](https://github.com/lorenzoluna31/DevEx-Hackathon2026/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/lorenzoluna31/DevEx-Hackathon2026/actions/workflows/ci.yml)
+
 **Direct debit for Cardano: merchants pull a capped amount each period, and users revoke with one signature.**
 
 Recurring crypto payments with no prepayment: your funds stay in your wallet until the day you're charged.
 
-![The web app on preprod: the demo account, the merchant that may charge it, and what was charged in each period](docs/screenshots/wallet-en.webp)
+![The web app on preprod: the home screen, with the account's balance in a wallet and its subscriptions peeking out of it](docs/screenshots/home-dark-desktop.webp)
 
 ## The problem
 
@@ -48,8 +50,11 @@ just frontend                            # http://localhost:5173
 
 - **The key** goes in `frontend/.env` as `VITE_PROVIDER_API_KEY`; for a Blockfrost project id, also set `VITE_PROVIDER=blockfrost` (Demeter is the default). [`frontend/.env.example`](frontend/.env.example) says where each provider shows its key. It has to be a key of a test network: Vite puts it in the page.
 - **`just frontend`** installs the dependencies, builds the validators and starts the app. It opens on the [demo account](#deployed-on-preprod), read live from preprod: looking needs no wallet.
-- **With a CIP-30 wallet on preprod** (Lace, Eternl and others) every button sends a real transaction, signed in the wallet: create an account, deposit, subscribe to a plan, revoke, pay someone.
-- **Charging, and the three attacks of the Security view,** are signed by a plan's merchant. The demo's two merchants are the team's test wallets, and tUSDM, the demo's token, is minted by a team key. To play every role yourself, run the same flow on a local devnet: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).
+- **The app speaks to someone who has never used crypto**, in Spanish by default and in English: four tabs (Inicio, Suscripciones, Actividad, Mi negocio), a three-step onboarding (connect a wallet, create the account, add money), and no protocol word outside a "Technical details" disclosure.
+- **With a CIP-30 wallet on preprod** (Lace, Eternl and others) every button sends a real transaction, signed in the wallet: create an account, add money, subscribe from a plan's link, cancel, send to someone.
+- **Test money** is one button away on preprod: "Conseguir saldo de prueba" mints 100 tTEST, a test token under a native policy with no conditions, to the connected wallet. No validator was redeployed for it.
+- **Any wallet can be a merchant.** In Mi negocio it creates a plan (name, price, how often), shares its link or QR code, and charges its customers with "Cobrar ahora". A charge is refused before anything is signed when the customer's subscription is not one of the merchant's plans, at that price, that frequency and that destination.
+- **The three attacks** that the earlier Security view sent are now a command of the off-chain CLI, against the demo account on preprod: `just -f off-chain/Justfile attack <double|over|elsewhere>`. To play every role yourself, run the same flow on a local devnet: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#try-it-on-a-local-devnet).
 
 More about the app, with screenshots of every view: [frontend/README.md](frontend/README.md).
 
@@ -77,7 +82,7 @@ The account was minted in [`1b36dec6…`](https://preprod.cexplorer.io/tx/1b36de
 
 A merchant holds a permission, not the money: once per period it can move one capped amount of one token to one address, and nothing else.
 
-A battery of 16 attacks runs as an end-to-end test: a merchant that charges twice in a period, charges more than the cap, redirects the payment or collects a period it missed, a stranger that charges or deposits, and more. Each attack is a real transaction submitted to a local node, which refuses it, and the test checks what refused it and that the wallet did not change. Three of them can be sent from the web app, against preprod.
+A battery of 16 attacks runs as an end-to-end test: a merchant that charges twice in a period, charges more than the cap, redirects the payment or collects a period it missed, a stranger that charges or deposits, and more. Each attack is a real transaction submitted to a local node, which refuses it, and the test checks what refused it and that the wallet did not change. Three of them can be sent against preprod with `just -f off-chain/Justfile attack <double|over|elsewhere>`.
 
 [docs/security.md](docs/security.md) lists the attacks, the rule that stops each one, the tests and the known limitations.
 
@@ -113,7 +118,7 @@ Not ours:
 - **IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library)** v0.2.0: the Smart Wallet and Settings validators, the Aiken withdrawal helpers our two validators are built on, and the MeshJS transaction parts. Used as published, not forked: `contracts-library-aiken` in `on-chain/aiken.toml` and `@contracts-library/meshjs` in the `package.json` files.
 - **[cardano-init](https://github.com/input-output-hk/cardano-init)** generated the project scaffold, which is the first commit: the Justfiles, the `devnet/` component, `AGENTS.md` and `CLAUDE.md`, and in `off-chain/` the blueprint bundling and the environment and provider set-up of `src/node.ts`. Its example contract was removed.
 - **[MeshJS](https://meshjs.dev)** (`@meshsdk/core` 2.0.1) builds, evaluates and signs the transactions. The **[Aiken standard library](https://github.com/aiken-lang/stdlib)** v4.0.0 is under the validators, and **[aiken-lang/fuzz](https://github.com/aiken-lang/fuzz)** v3.0.0 drives the property tests. **[Yaci DevKit](https://devkit.yaci.xyz)** runs the devnet.
-- The web app is built with **[Vite](https://vite.dev)**, **[React](https://react.dev)**, **[Tailwind CSS](https://tailwindcss.com)** and **[Lucide](https://lucide.dev)** (icons), and set in **[IBM Plex Sans](https://github.com/IBM/plex)**. [frontend/README.md](frontend/README.md#third-party-code) lists every dependency with its licence.
+- The web app is built with **[Vite](https://vite.dev)**, **[React](https://react.dev)**, **[Tailwind CSS](https://tailwindcss.com)**, **[Lucide](https://lucide.dev)** (icons) and **[uqr](https://github.com/unjs/uqr)** (the QR codes, MIT), and set in **[Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans)** (SIL Open Font License 1.1, served from the app itself). [frontend/README.md](frontend/README.md#third-party-code) lists every dependency with its licence.
 
 Ours, written during the hackathon: the `pull_permissions` and `owner_deposit` validators (`on-chain/`), the OneSign off-chain library and its CLI (`off-chain/src/`), the tests of every layer, and the web app (`frontend/`).
 

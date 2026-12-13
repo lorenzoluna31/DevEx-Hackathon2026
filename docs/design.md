@@ -299,10 +299,13 @@ transaction limit and the 5,926 bytes of the wallet script
 
 As built: steps 1 to 3 are the account deployed on preprod
 ([section 12.7](#127-deployment-on-preprod)). Of the seven attacks of step 4,
-three are sent from the browser and the other four are shown as cards
-([D6](#d6-three-of-the-demos-attacks-are-sent-from-the-browser)); all seven
+three are sent to preprod by the off-chain CLI,
+`just -f off-chain/Justfile attack <double|over|elsewhere>`
+([D6](#d6-three-of-the-demos-attacks-are-sent-from-the-cli)); all seven
 are submitted to a node and refused in the battery of
-[security.md](security.md). Steps 6 and 7 ran in a browser on preprod on a
+[security.md](security.md). Since phase 6g any wallet can also be a merchant
+of its own plans, from the app's "Mi negocio"
+([D7](#d7-merchants-make-their-own-plans-and-the-app-speaks-plainly)). Steps 6 and 7 ran in a browser on preprod on a
 second account, with merchant C and a payment of 5 tUSDM
 ([section 13.6](#136-tests)), and two merchants charging one wallet (step 5)
 is test 16 of that battery.
@@ -428,11 +431,14 @@ library has no part in it.
   - Revoke = `Revoke` (takes effect immediately), then `propose`, then `apply`.
 
   Splitting is safe in either order. A permission whose `puller` is not yet a
-  member cannot be charged **on its own**, because the wallet's M-of-N floor
-  fails without an existing member's signature (if another existing member
-  co-signs, the charge is valid from `start`). A member without a permission
-  cannot charge, because `pull_permissions` rejects it. Both are tested without
-  a network (`off-chain/src/flow.test.ts`), and the second on the devnet too
+  member cannot be charged by its puller alone, because the wallet's M-of-N
+  floor needs a member's signature. It can be charged from its `start` as soon
+  as any member co-signs; the owner cannot be that member, because `Pull`
+  refuses the owner's signature. The app sets `start` after the delay, so a
+  subscription made from the app without interruption has no early window. A
+  member without a permission cannot charge, because `pull_permissions`
+  rejects it. Both are tested without a network (`off-chain/src/flow.test.ts`),
+  and the second on the devnet too
   (`off-chain/src/happy-path.integration.test.ts`).
 
 ### D3. Parameter shapes
@@ -486,26 +492,57 @@ library has no part in it.
   `upper_bound.is_inclusive`, `upper ≤ period_end` otherwise. The same applies
   to `upper ≤ end`.
 
-### D6. Three of the demo's attacks are sent from the browser
+### D6. Three of the demo's attacks are sent from the CLI
 
-- **Status.** As built on 11 December 2026. The three were chosen when the
-  frontend was planned; nothing on chain depends on it.
+- **Status.** As built on 11 December 2026 in the browser; moved to the
+  off-chain CLI on 13 December 2026 (phase 6g), when the app's Security view
+  was removed. Nothing on chain depends on it.
 - **Original rule.** Step 4 of the demo (section 5) shows seven attacks
   rejected on screen.
-- **What was built.** The security view of the web app sends three of them
-  to preprod from the merchant's own wallet: a second charge in a period, a
+- **What was built.** `just -f off-chain/Justfile attack <double|over|elsewhere>`
+  sends three of them to preprod from merchant B's wallet (or C's, with
+  `--merchant c`) against the demo account: a second charge in a period, a
   charge of more than the amount, and a charge to another address
-  ([section 13.4](#134-try-to-cheat)). The other four are shown as cards,
-  with the rest of the battery, and are not sent from the browser.
-- **Why.** Each of the three is the honest charge with one thing changed, so
-  one wallet and one click send it. The others need more than a browser with
-  one wallet has at hand: a fee taken from the wallet's ADA is a continuation
-  written by hand, a batch of two wallets needs a second account and
-  reference scripts published beforehand, a charge by C needs a second
-  merchant's wallet in the same session, and a clock set back is refused by
-  the ledger before any script runs. All seven, and eight more, are submitted
-  to a node and refused in the battery of
-  [security.md](security.md), which the cards list one by one.
+  ([section 13.4](#134-the-attacks-from-the-cli)). It prints who refused each
+  and the account's balance before and after.
+- **Why.** The app is for people who have never used crypto, and a page of
+  attacks is not theirs; the attacks are for whoever checks the contracts,
+  who has a terminal. Each of the three is the honest charge with one thing
+  changed, so one wallet sends it. The others need more than one wallet has at
+  hand: a fee taken from the wallet's ADA is a continuation written by hand, a
+  batch of two wallets needs a second account and reference scripts published
+  beforehand, a charge by C needs a second merchant's wallet, and a clock set
+  back is refused by the ledger before any script runs. All seven, and eight
+  more, are submitted to a node and refused in the battery of
+  [security.md](security.md).
+
+### D7. Merchants make their own plans, and the app speaks plainly
+
+- **Status.** As built on 13 December 2026 (phase 6g). Nothing on chain
+  changed: the validators deployed on preprod are the same
+  (`just verify-deployment`).
+- **Original rule.** Section 5 has two fixed plans, B's and C's, and a
+  merchant view where a merchant picks a customer's account.
+- **What was built.** Any wallet can be a merchant. In "Mi negocio" it makes
+  a plan (a name, a price in tUSDM or tTEST, and a frequency) and gets a link
+  and a QR code. The link carries the plan itself, as base64url JSON, so no
+  server keeps it; whoever opens it subscribes to exactly that plan. The
+  merchant learns of a customer from the link the app gives the customer once
+  subscribed, or by itself when both used the same browser. Before a charge
+  the app matches the customer's permission to one of the merchant's plans by
+  every term, and passes those terms to `buildPull`, which refuses with
+  `TERMS_MISMATCH` when the permission is not that plan (OS-02, OS-23). The
+  demo's two plans stay, as "sample plans" of B and C.
+- **Test money.** A "Conseguir saldo de prueba" button mints 100 tTEST to the
+  connected wallet, on preprod only, under a native policy with no conditions
+  (`off-chain/src/tx/faucet.ts`); no validator was redeployed for it.
+- **Words.** The interface has no word of the protocol outside a "Más
+  detalles" disclosure: a permission is a subscription, a period is "cada
+  mes", a revocation is "Cancelar suscripción", tUSDM and tTEST are "dólares
+  de prueba". `frontend/src/i18n/copy.test.ts` enforces it.
+- **Why.** The goal of the phase: someone who never used crypto understands
+  what OneSign is in five seconds and subscribes, charges or cancels without
+  reading a technical word, with no server of ours in between.
 
 ## 10. Known limitations
 
@@ -1157,8 +1194,11 @@ user signs.
 
 ## 13. Web frontend
 
-`frontend/` is the browser side of OneSign: a Vite and React app with three
-views, "My wallet", "Merchant" and "Security". It adds no rule of its own. It
+`frontend/` is the browser side of OneSign: a Vite and React app with four
+tabs, "Inicio", "Suscripciones", "Actividad" and "Mi negocio", the page of a
+plan's link and an onboarding (until phase 6g it had three views, "My
+wallet", "Merchant" and "Security"; see
+[D7](#d7-merchants-make-their-own-plans-and-the-app-speaks-plainly)). It adds no rule of its own. It
 reads an account with `fetchAccountState`, asks `pullWindow` what can be
 charged, builds every transaction with the builders of
 [section 12.1](#121-shape-of-the-api), has the person's CIP-30 wallet sign it,
@@ -1277,38 +1317,27 @@ demo account holds it, and merchant C's, 10 tUSDM every minute: the shortest
 period an account of the demo allows, so that several periods go by while
 someone watches.
 
-### 13.4 Try to cheat
+### 13.4 The attacks, from the CLI
 
-The security view lists the battery of [security.md](security.md) as cards
-and, with the merchant's wallet connected, sends three of the attacks to
-preprod against the account picked in the merchant view
-([D6](#d6-three-of-the-demos-attacks-are-sent-from-the-browser)):
+Until phase 6g the app had a Security view that sent three attacks from the
+merchant's wallet. They are now a command of the off-chain CLI
+([D6](#d6-three-of-the-demos-attacks-are-sent-from-the-cli)):
 
-- a second charge of a period that was charged already;
-- a charge of a quarter more than the permission's amount: 25 tUSDM with a
-  permission of 20;
-- a charge paid to another address than the payee: the wallet's own when the
-  plan pays elsewhere, else the address of the merchant's key without its
-  stake part, which `pull_permissions` tells apart since it compares the
-  whole address.
+```bash
+just -f off-chain/Justfile attack double      # a second charge of a period that was charged
+just -f off-chain/Justfile attack over        # a quarter more than the permission's amount
+just -f off-chain/Justfile attack elsewhere   # paid to another address than the payee
+```
 
 Each is `pullParts` over the state as read, with that one thing changed; the
-permission list written back is the honest one. It is built by a `TxBuilder`
-with `evaluator: null`, with execution units stated by hand, exactly as the
-battery builds its attacks: the ordinary builder would refuse it before a
-node could. The merchant's wallet signs it and the provider submits it. The
-node runs the scripts when it is handed the transaction and refuses it there
-(`ValidationTagMismatch`): it reaches no block, and neither a fee nor the
-collateral is taken. An attack is sent while the chain is in the present
-period, like a charge, so that what refuses it is a script and not the clock;
-it needs only five seconds of the period left, since it is not meant to land.
-
-The page reads the refusal as the battery does
-(`frontend/src/lib/refusal.ts`): the hashes of the scripts that failed, by
-the names of the account's own scripts, or the rule of the ledger when no
-script ran. It shows who refused in a toast, with the node's words folded
-under it, and keeps the result in the card, next to the account's balance
-read again from the chain, before and after.
+permission list written back is the honest one. It is built with
+`evaluator: null` and execution units stated by hand, exactly as the battery
+builds its attacks, since the ordinary builder would refuse it before a node
+could. The merchant's wallet signs it and the provider submits it; the node
+runs the scripts and refuses it (`ValidationTagMismatch`): it reaches no
+block, and neither a fee nor the collateral is taken. The command reads the
+refusal as the battery does (`off-chain/src/refusal.ts`) and prints who
+refused, with the account's balance read before and after.
 
 ### 13.5 Errors, for people
 

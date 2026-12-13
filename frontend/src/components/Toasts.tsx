@@ -51,6 +51,8 @@ export type ToastInput = {
   technical?: string;
   /** When what is pending began (POSIX ms, local clock): the toast counts from it. */
   since?: number;
+  /** What to do about it, as a button: the toast leaves when it is pressed. */
+  action?: { label: string; run(): void };
 };
 
 type Toast = ToastInput & { id: number };
@@ -187,6 +189,18 @@ function ToastCard({ toast, onDismiss }: { toast: Toast; onDismiss(id: number): 
             <span className={`${MONO} text-white/80`}>{shorten(toast.txHash, 8, 6)}</span>
             <ExternalLink aria-hidden className="size-3.5" />
           </a>
+        )}
+        {toast.action !== undefined && (
+          <button
+            type="button"
+            onClick={() => {
+              onDismiss(toast.id);
+              toast.action?.run();
+            }}
+            className={`mt-2 inline-flex h-8 items-center rounded-full bg-white px-3.5 text-small font-semibold text-toast transition-opacity duration-150 hover:opacity-90 pointer-coarse:h-11 ${FOCUS_ON_DARK}`}
+          >
+            {toast.action.label}
+          </button>
         )}
         {toast.technical !== undefined && toast.technical !== "" && (
           <div className="mt-1">

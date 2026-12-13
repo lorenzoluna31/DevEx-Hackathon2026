@@ -50,17 +50,21 @@ The battery was also turned against a weakened contract once, on 11 December
 2026: with the tag check of rule 8 removed from `pull_permissions`, the node
 accepted attacks 4a and 8, and the battery failed on both.
 
-**Three of the attacks can be sent by anyone, from a browser, against
-preprod.** The security view of the web app has a button for attacks 1, 2 and
-3: with a merchant's wallet connected, each builds the attack as the battery
-does (the charge of `pullParts` with one thing changed, built without running
-its scripts), has the wallet sign it, and submits it. On 11 December 2026
-merchant B sent the three against the demo account of
-[the README](../README.md#deployed-on-preprod), right after charging it: the
-preprod node refused each with `ValidationTagMismatch` and the hash of that
-account's `pull_permissions`, and the wallet held 60 tUSDM before and after.
-[design.md, section 13.4](design.md#134-try-to-cheat) says how they are built
-and read, and [section 13.6](design.md#136-tests) records the run.
+**Three of the attacks can be sent against preprod, from the off-chain
+CLI.** `just -f off-chain/Justfile attack <double|over|elsewhere>` sends
+attacks 1, 2 and 3 from merchant B's wallet (or C's, with `--merchant c`)
+against the demo account: each is built as the battery builds it (the charge
+of `pullParts` with one thing changed, built without running its scripts),
+signed by the merchant's wallet and submitted, and the command prints who
+refused it and the account's balance before and after. Until phase 6g the
+same three were buttons of the web app's Security view: on 11 December 2026
+merchant B sent them from there against the demo account of
+[the README](../README.md#deployed-on-preprod), right after charging it, and
+the preprod node refused each with `ValidationTagMismatch` and the hash of
+that account's `pull_permissions`; the wallet held 60 tUSDM before and after.
+[design.md, section 13.4](design.md#134-the-attacks-from-the-cli) says how
+they are built and read, and [section 13.6](design.md#136-tests) records the
+run.
 
 ## The attacks
 
@@ -90,7 +94,7 @@ the node answered on the devnet.
 | 10b | B removes C's permission (`Revoke`) without A's signature | The same | The same | `pull_permissions` |
 | 10c | B pays itself all the tUSDM (`OwnerSpend`) without A's signature | The same | The same | `pull_permissions` |
 | 11a | D, not a member and without a permission, charges B's permission | The wallet's M-of-N floor, and `Pull` rule 2 | `11 · refuses a charge by someone who is not a member` | The Smart Wallet, and `pull_permissions` too |
-| 11b | D holds a permission and is not a member yet | The wallet's M-of-N floor alone ([D2](design.md#d2-subscribe-and-revoke-in-one-transaction)) — refused when D signs alone without an existing member's co-signature | `11 · refuses a charge by a puller with a permission who is not a member` | The Smart Wallet |
+| 11b | D holds a permission and is not a member yet, and signs alone | The wallet's M-of-N floor alone ([D2](design.md#d2-subscribe-and-revoke-in-one-transaction)). It holds only while no member co-signs: with any member's co-signature, D's permission can be charged from its `start` | `11 · refuses a charge by a puller with a permission who is not a member` | The Smart Wallet |
 | 12a | D, a stranger, deposits 2 ADA | [D1](design.md#d1-deposits-gated-by-the-owners-signature): a deposit needs the owner's signature | `12 · refuses a deposit that the owner did not sign` | `owner_deposit` |
 | 12b | D makes an empty deposit, only to replace the wallet UTxO | The same | The same | `owner_deposit` |
 | 13 | D deregisters `pull_permissions` in a transaction that does not touch the wallet | Invariant 7 and [D4](design.md#d4-deregistration-must-also-be-a-removal-from-the-wallet): only while leaving the wallet | `13 · refuses a deregistration of pull_permissions outside the wallet (D4)` | `pull_permissions` (its `publish` handler) |

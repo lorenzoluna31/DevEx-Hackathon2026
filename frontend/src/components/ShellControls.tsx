@@ -2,7 +2,6 @@ import { Moon, Sun } from "lucide-react";
 import { type KeyboardEvent, useRef } from "react";
 
 import { type ChainStatus, useChain } from "@/hooks/useChain";
-import { useFormat } from "@/hooks/useFormat";
 import { setTheme, useTheme } from "@/hooks/useTheme";
 import { LOCALES, useI18n, useT } from "@/i18n";
 import { IconButton } from "@/ui/Button";
@@ -20,23 +19,15 @@ const NETWORK_TONE: Record<ChainStatus, Tone> = {
   offline: "bad",
 };
 
-/**
- * Whether preprod answers: "Preprod · Live" when it does, with the height of
- * the latest block the provider served, which moves as the chain does.
- */
-export function NetworkStatus({ withBlock = false }: { withBlock?: boolean }) {
+/** Whether the test network answers: "Red de prueba · En línea". */
+export function NetworkStatus() {
   const t = useT();
-  const format = useFormat();
-  const { status, tip } = useChain();
-  const block = tip === null ? null : t.header.block(format.integer(tip.height));
+  const { status } = useChain();
   return (
-    <div role="status" title={withBlock ? undefined : (block ?? undefined)} className="min-w-0">
+    <div role="status" className="min-w-0">
       <Status tone={NETWORK_TONE[status]} live={status === "live"}>
         {t.header.network[status]}
       </Status>
-      {withBlock && block !== null && (
-        <p className="mt-0.5 pl-4 text-caption tabular-nums text-ink-3">{block}</p>
-      )}
     </div>
   );
 }
@@ -89,7 +80,7 @@ export function LanguageToggle() {
             data-locale={option}
             lang={option}
             onClick={() => setLocale(option)}
-            className={`h-8 min-w-10 cursor-pointer rounded-[0.5rem] px-2.5 text-small font-semibold uppercase transition-colors duration-[120ms] pointer-coarse:h-10 pointer-coarse:min-w-11 ${
+            className={`h-8 min-w-10 cursor-pointer rounded-[0.5rem] px-2.5 text-small font-semibold uppercase transition-colors duration-150 pointer-coarse:h-10 pointer-coarse:min-w-11 ${
               chosen ? "bg-surface text-ink shadow-card" : "text-ink-3 hover:text-ink"
             } ${FOCUS}`}
           >

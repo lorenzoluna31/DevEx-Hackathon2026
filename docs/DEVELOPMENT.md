@@ -106,13 +106,15 @@ just account-create 0 20000       # no apply delay, 20-second minimum period
 just mint-tusdm 500               # the team mints test tokens for the user
 just deposit 100                  # 100 tUSDM, plus the ADA a full list needs
 just subscribe b 20 20000         # 20 tUSDM every 20 seconds to merchant B
-just pull b                       # merchant B charges; the user signs nothing
-just pull b                       # refused: the period was already charged
+just pull b 20 20000              # merchant B charges what it sold; the user signs nothing
+just pull b 20 20000              # refused: the period was already charged
 just revoke b                     # from here on, merchant B's charges fail
 just status
 ```
 
 Wallets without funds are topped up from the devnet's faucet. `just --list` describes every recipe.
+
+On preprod, `just attack <double|over|elsewhere>` sends one of three attacks against the demo account from merchant B's wallet (`--merchant c` for C's): a second charge in a period, a charge of more than the amount, a charge to another address. The node refuses each, and the command prints who refused it and the account's balance before and after; no fee is taken.
 
 ### Test wallets and preprod
 
@@ -141,7 +143,7 @@ just mint-tusdm 100 merchantC
 just account-create 60000 60000 3                      # 60 s apply delay, 60 s minimum period, 3 permissions
 just deposit 100                                       # 100 tUSDM, plus the ADA a full list needs
 just subscribe b 20 300000 2026-12-11T03:10:00Z        # 20 tUSDM every 5 minutes, period 0 from 03:10 UTC
-just pull b                                            # merchant B charges period 0
+just pull b 20 300000                                  # merchant B charges period 0 (the terms it sold)
 just status
 ```
 
@@ -170,14 +172,16 @@ just frontend            # the development server, at http://localhost:5173
 `just frontend` is the one command from a fresh clone: it installs the dependencies when they are missing, says how to make `frontend/.env` from `frontend/.env.example` when it is not there, builds the validators when `blueprint/plutus.json` is missing, and starts the server. The provider key of `frontend/.env` ends up inside the bundle, so it must be a key of a test network.
 
 - **It imports the off-chain library as source.** The `@off-chain` alias (`frontend/vite.config.ts`, `frontend/tsconfig.json`) points at `off-chain/src`, so a builder changed there is the builder the app uses, with no package to build in between. Only the modules without Node are imported. The blueprint reaches those sources through a Vite plugin that serves `blueprint/plutus.json` as the module they expect.
-- **Its unit tests need no network**, and `just test` runs them. One of them, `src/lib/actions.test.ts`, runs the browser's operations (create an account, deposit, subscribe, charge, the three attacks, revoke, pay) against the off-chain library's chain in memory, with the compiled scripts evaluated on every transaction.
+- **Its unit tests need no network**, and `just test` runs them. One of them, `src/lib/actions.test.ts`, runs the browser's operations (create an account, deposit, subscribe, charge, a charge whose terms are not the plan's, revoke, pay) against the off-chain library's chain in memory, with the compiled scripts evaluated on every transaction.
 - **Its browser test needs preprod**, and is not part of `just test`:
 
 ```bash
 just -f frontend/Justfile e2e-preprod
 ```
 
-It opens the app in a headless Chrome and goes through the whole flow with real transactions: create an account, deposit, subscribe to merchant C, charge, three attacks that the node refuses, revoke, a charge after the revocation, and a payment. What signs is a CIP-30 provider that exists in the test only (`frontend/e2e/preprod.mjs`): each call of the page is answered in the test's own process by a MeshJS wallet made from `MNEMONIC_USER` or `MNEMONIC_MERCHANT_C` of `off-chain/.env`, so the mnemonics never reach the page. It needs those two wallets funded on preprod (`just balances`, in `off-chain/`), `frontend/.env`, and Google Chrome (`CHROME_PATH` names another Chromium). It takes about twenty minutes, and what it did is kept in `frontend/e2e/.state/`, which git ignores, so a run that stopped goes on with the same account. `--only <step,step>` runs some of its steps, `--fresh` starts over with a new account, `--shots <folder>` saves screenshots as it goes, and `--preview` serves the production bundle instead of the development server. One step runs on request only, `--only demo`: merchant B (`MNEMONIC_MERCHANT_B`) charges the demo account once and tries the three attacks of the security view on it, which takes one charge out of that account.
+It opens the app in a headless Chrome and goes through the whole flow with real transactions: a wallet on mainnet is told to switch; merchant C makes a plan in "Mi negocio" and gets its link; the user opens that link with no account and ends subscribed (create the account, keep its copy, put money in, subscribe), with the clicks counted; C declines a confirmation and then charges; the user cancels in three clicks; C's charge after that is refused; the faucet puts 100 tTEST in the user's wallet; and the user sends money, refused to a OneSign account and then paid to a third party. What signs is a CIP-30 provider that exists in the test only (`frontend/e2e/preprod.mjs`): each call of the page is answered in the test's own process by a MeshJS wallet made from `MNEMONIC_USER` or `MNEMONIC_MERCHANT_C` of `off-chain/.env`, so the mnemonics never reach the page. It needs those two wallets funded on preprod (`just balances`, in `off-chain/`), the provider key of `frontend/.env` (or of `frontend/.env.local`, read over it as Vite does), and Google Chrome (`CHROME_PATH` names another Chromium). It takes about twenty-five minutes, and what it did is kept in `frontend/e2e/.state/`, which git ignores, so a run that stopped goes on with the same account and plan. `--only <step,step>` runs some of its steps, `--fresh` starts over, `--shots <folder>` saves screenshots as it goes, and `--preview` serves the production bundle instead of the development server. The three attacks the node refuses are not in it: they are `just -f off-chain/Justfile attack <double|over|elsewhere>`.
+
+The screenshots of `docs/screenshots` come from `node e2e/screenshots.mjs`, run in `frontend/` with the development server running: it opens each page in dark and light, at 375 px and on a desktop, with a wallet that can read and never signs.
 
 [frontend/README.md](../frontend/README.md) describes the app itself, and [design.md, section 13](design.md#13-web-frontend) how it sends a transaction.
 

@@ -1,19 +1,19 @@
 // The whole flow of OneSign in a headless Chrome, against PREPROD, with real
 // transactions. Run it with `just -f frontend/Justfile e2e-preprod`.
 //
-//   1. create an account            (USER signs two transactions)
-//   2. deposit tUSDM                (USER)
-//   3. subscribe to merchant C      (USER: three transactions and a wait)
-//   4. C charges a period           (MERCHANT_C; first a signature it declines)
-//   5. C tries to cheat             (MERCHANT_C: the node must refuse)
-//   6. revoke C                     (USER: three transactions and a wait)
-//   7. C charges after the revoke   (must fail)
-//   8. pay a third party            (USER)
+//   0. a wallet on mainnet           (told to switch; nothing can be sent)
+//   1. C makes a plan                (MERCHANT_C, in "Mi negocio": the link)
+//   2. USER opens the link           (no account: create, keep the copy,
+//                                     put money in, subscribe; counts clicks)
+//   3. C charges                     (MERCHANT_C; first a confirmation it declines)
+//   4. USER cancels                  (three clicks, then the optional clean-up)
+//   5. C charges after the cancel    (must be refused)
+//   6. the faucet                    (USER: 100 tTEST into the wallet)
+//   7. USER sends money              (refused to a OneSign account, then to a
+//                                     third party)
 //
-// One more step runs on request only, `--only demo`: merchant B charges the
-// demo account of deployments/preprod.json once and tries the three attacks
-// on it (it needs MNEMONIC_MERCHANT_B, and takes a charge out of that
-// account).
+// The three attacks the node refuses are a command of the off-chain CLI:
+// `just -f off-chain/Justfile attack <double|over|elsewhere>`.
 //
 // The page is the app as it is served by Vite, untouched. What stands in for
 // a wallet extension is a CIP-30 provider injected by this script: an object
@@ -36,7 +36,7 @@
 // development server: what a person gets from a deployed site.
 //
 // --shots saves a WebP screenshot of the page at the moments worth seeing: the
-// stepper while it waits, a charge being confirmed, the attacks refused.
+// plan's link, the subscription confirming, a charge, the cancellation.
 //
 // It starts the app's own development server, and stops it at the end. When
 // one is already running for this folder it uses that one (Vite allows one
@@ -44,7 +44,7 @@
 //
 // What it did is kept in e2e/.state/preprod.json (ignored by git: public chain
 // data only), so that a run that stopped halfway goes on with the account it
-// had made; --fresh starts over with a new account.
+// and the plan it had made; --fresh starts over with new ones.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -77,7 +77,9 @@ let base = (flags.url ?? `http://127.0.0.1:${port}`).replace(/\/+$/, "");
 const MINUTE = 60_000;
 /** How long one transaction may take to be confirmed, and then some. */
 const TX_TIMEOUT = 6 * MINUTE;
-const DEPOSIT_TUSDM = "50";
+const DEPOSIT_TUSDM = "30";
+const PLAN_PRICE = "10";
+const PLAN_NAME = "Café E2E";
 const PAYMENT_TUSDM = "5";
 
 // ------------------------------------------------------------ configuration
@@ -90,7 +92,13 @@ function readEnv(path, what) {
   return parseEnv(readFileSync(path, "utf-8"));
 }
 
-const appEnv = readEnv(resolve(frontend, ".env"), "frontend/.env (see .env.example)");
+// As Vite reads them: frontend/.env.local, when there is one, over frontend/.env.
+const appEnv = {
+  ...readEnv(resolve(frontend, ".env"), "frontend/.env (see .env.example)"),
+  ...(existsSync(resolve(frontend, ".env.local"))
+    ? parseEnv(readFileSync(resolve(frontend, ".env.local"), "utf-8"))
+    : {}),
+};
 const secrets = readEnv(
   process.env.ONESIGN_E2E_SECRETS ?? resolve(frontend, "..", "off-chain", ".env"),
   "The file with the test mnemonics (off-chain/.env, see off-chain/.env.example)",
@@ -99,11 +107,10 @@ const deployed = JSON.parse(
   readFileSync(resolve(frontend, "..", "deployments", "preprod.json"), "utf-8"),
 );
 const TUSDM_UNIT = deployed.tusdm.policyId + deployed.tusdm.assetName;
-const DEMO_ADDRESS = deployed.wallet.address;
 
 const apiKey = (appEnv.VITE_PROVIDER_API_KEY ?? "").trim();
 if (apiKey === "") {
-  console.error("VITE_PROVIDER_API_KEY is empty in frontend/.env");
+  console.error("VITE_PROVIDER_API_KEY is empty in frontend/.env and frontend/.env.local");
   process.exit(1);
 }
 const providerKind = (appEnv.VITE_PROVIDER ?? "demeter").trim().toLowerCase() || "demeter";
@@ -264,21 +271,27 @@ const tusdm = (whole) => BigInt(whole) * 1_000_000n;
 
 // ----------------------------------------------------------------- the page
 
-/** A button of the open dialog, or of the page, by its exact text: enabled and on screen. */
+/**
+ * A button of the open dialog, or of the page, by its text: exactly `text`,
+ * or `{ starts }` / `{ includes }`. Enabled and on screen.
+ */
 async function button(page, text, { within, timeout = 20_000 } = {}) {
   const handle = await page.waitForFunction(
-    (label, scope) => {
+    (wanted, scope) => {
       const root =
         scope !== null
           ? document.querySelector(scope)
           : (document.querySelector("dialog[open]") ?? document);
       if (root === null) return false;
+      const fits = (got) =>
+        typeof wanted === "string"
+          ? got === wanted
+          : wanted.starts !== undefined
+            ? got.startsWith(wanted.starts)
+            : got.includes(wanted.includes);
       return (
         [...root.querySelectorAll("button, a")].find(
-          (each) =>
-            each.textContent.trim() === label &&
-            !each.disabled &&
-            each.getClientRects().length > 0,
+          (each) => fits(each.textContent.trim()) && !each.disabled && each.getClientRects().length > 0,
         ) ?? false
       );
     },
@@ -287,6 +300,25 @@ async function button(page, text, { within, timeout = 20_000 } = {}) {
     within ?? null,
   );
   return handle.asElement();
+}
+
+/** The same, or null when there is none within `timeout`. */
+function buttonOn(page, text, timeout = 1_000) {
+  return button(page, text, { timeout }).catch(() => null);
+}
+
+/** Clicks a person makes, counted. */
+function counter() {
+  return {
+    count: 0,
+    add() {
+      this.count += 1;
+    },
+    async click(page, text, options) {
+      await click(page, text, options);
+      this.count += 1;
+    },
+  };
 }
 
 async function click(page, text, options) {
@@ -312,8 +344,13 @@ async function field(page, label) {
 
 async function fill(page, label, value) {
   const input = await field(page, label);
-  await input.click({ clickCount: 3 });
+  // Whatever the field holds goes first: a prefilled amount, an earlier try.
+  await input.click();
+  await input.evaluate((element) => element.select());
+  await page.keyboard.press("Backspace");
   await input.type(value);
+  const typed = await input.evaluate((element) => element.value);
+  if (typed !== value) throw new Error(`The field "${label}" holds "${typed}", not "${value}"`);
 }
 
 /** Wait until the page shows `text` somewhere on screen. */
@@ -399,18 +436,27 @@ async function goTo(page, path) {
   await page.waitForFunction((href) => window.location.pathname === href, {}, path);
 }
 
-/** Disconnect whatever wallet is connected, and connect `wallet`. */
+const MENU = 'header button[aria-label="Tu cuenta y tu wallet"]';
+
+/** Disconnect the wallet that is connected, if any. */
+async function disconnect(page) {
+  if ((await page.$(MENU)) === null) return;
+  await page.click(MENU);
+  await click(page, "Desconectar");
+  await page.waitForFunction(() => document.querySelector("dialog[open]") === null);
+  await page.waitForSelector(MENU, { hidden: true });
+}
+
+/** Connect `wallet`, from the header, unless it is the one connected. */
 async function connect(page, wallet) {
-  const connected = await page.evaluate(
-    () => document.querySelector('header button[aria-haspopup="dialog"]')?.textContent ?? "",
-  );
-  if (!connected.includes("Conectar wallet")) {
-    await page.click('header button[aria-haspopup="dialog"]');
-    await click(page, "Desconectar");
-    await page.waitForFunction(() => document.querySelector("dialog[open]") === null);
+  const connected = await page.evaluate((menu) => document.querySelector(menu)?.textContent ?? null, MENU);
+  if (connected !== null && connected.includes(wallet.name)) {
+    await clearToasts(page);
+    return;
   }
+  await disconnect(page);
   await clearToasts(page);
-  await click(page, "Conectar wallet", { within: "header" });
+  await click(page, { includes: "Conectar wallet" }, { within: "header" });
   await click(page, wallet.name);
   await seeText(page, `Wallet conectada: ${wallet.name}`);
   await page.waitForFunction(() => document.querySelector("dialog[open]") === null);
@@ -420,8 +466,8 @@ async function connect(page, wallet) {
 // ---------------------------------------------------------------- the state
 
 function loadState() {
-  if (flags.fresh || !existsSync(stateFile)) return { account: null, steps: {} };
-  return JSON.parse(readFileSync(stateFile, "utf-8"));
+  if (flags.fresh || !existsSync(stateFile)) return { account: null, plan: null, business: null, steps: {} };
+  return { plan: null, business: null, ...JSON.parse(readFileSync(stateFile, "utf-8")) };
 }
 
 function saveState(state) {
@@ -515,8 +561,8 @@ async function main() {
   const browser = await puppeteer.launch({
     executablePath: chromePath(),
     headless: !flags.headed,
-    args: ["--window-size=1440,1000"],
-    defaultViewport: { width: 1440, height: 1000 },
+    args: ["--window-size=1600,1000"],
+    defaultViewport: { width: 1600, height: 1000 },
   });
   const report = [];
   /** Every transaction the page handed to the provider, as it answered. */
@@ -525,8 +571,6 @@ async function main() {
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(30_000);
-    // The light theme, whatever the system of the machine that runs this prefers.
-    await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "light" }]);
     await page.exposeFunction("__onesignE2eWallet", async (id, method, args) => {
       const wallet = wallets.find((each) => each.id === id);
       try {
@@ -553,6 +597,19 @@ async function main() {
         );
       }, state.account);
     }
+    // And the merchant's plans, as the browser that made them kept them.
+    if (state.business !== null) {
+      await page.evaluateOnNewDocument((business) => {
+        if (window.localStorage.getItem("onesign.business.v1") !== null) return;
+        window.localStorage.setItem("onesign.business.v1", business);
+      }, state.business);
+    }
+    // A copy of the account is a download: it goes to e2e/.state.
+    const cdp = await page.createCDPSession();
+    await cdp.send("Browser.setDownloadBehavior", {
+      behavior: "allow",
+      downloadPath: dirname(stateFile),
+    });
     page.on("response", async (response) => {
       const request = response.request();
       if (request.method() !== "POST" || !response.url().endsWith("/tx/submit")) return;
@@ -567,7 +624,7 @@ async function main() {
     page.on("pageerror", (error) => log(`  [page error] ${error.message}`));
 
     await page.goto(base, { waitUntil: "networkidle2" });
-    await seeText(page, "Preprod · En vivo", 60_000);
+    await seeText(page, "Red de prueba · En línea", 60_000);
 
     /** Run a step, unless it is not asked for; keep what it did. */
     const step = async (name, title, run) => {
@@ -581,6 +638,12 @@ async function main() {
         entry.ok = true;
       } catch (error) {
         entry.note = safe(error instanceof Error ? error.message : String(error));
+        // What the page showed when the step stopped.
+        const shown = await page
+          .evaluate(() => (document.querySelector("main") ?? document.body).innerText.replace(/\s+/g, " "))
+          .catch(() => "");
+        log(`    the page said: ${safe(shown).slice(0, 700)}`);
+        await shot(page, `failed-${name}`);
       }
       const sent = submissions.slice(before);
       entry.txs = sent.filter((each) => each.txHash !== null).map((each) => each.txHash);
@@ -602,377 +665,287 @@ async function main() {
 
     const accountAddress = () => state.account.address;
     const balance = () => holding(accountAddress(), TUSDM_UNIT);
+    /** The page's own modules, which the development server serves one by one. */
+    const ttestUnit = () =>
+      page.evaluate(async () => (await import("/src/config/network.ts")).TTEST.unit);
 
     // 0. A wallet on another network cannot send anything.
-    await step("network", "A wallet on mainnet is told to switch to Preprod", async () => {
+    await step("network", "A wallet on mainnet is told to switch to the test network", async () => {
       await connect(page, mainnet);
-      await seeText(page, "Esa wallet está en mainnet");
-      await click(page, "Depositar");
-      await seeText(page, "Cambiá tu wallet a Preprod");
+      await seeText(page, "Tu wallet está en otra red. Cambiala a Preprod.");
+      await goTo(page, "/");
+      await click(page, "Cargar saldo");
+      await seeText(page, "Cambiá tu wallet a Preprod.");
       const enabled = await page.evaluate(() =>
-        [...document.querySelectorAll("dialog[open] footer button")].some(
-          (each) => each.textContent.trim() === "Depositar" && !each.disabled,
+        [...document.querySelectorAll("dialog[open] button")].some(
+          (each) => each.textContent.trim().startsWith("Cargar") && !each.disabled,
         ),
       );
-      if (enabled) throw new Error("The Deposit button is enabled for a wallet on mainnet");
-      await click(page, "Cancelar");
-      return 'the button is disabled, with "Cambiá tu wallet a Preprod"';
+      if (enabled) throw new Error("A top-up is offered to a wallet on mainnet");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.querySelector("dialog[open]") === null);
+      return 'the top-up is disabled, with "Cambiá tu wallet a Preprod."';
     });
 
-    // 1. Create the account: two transactions, the second after the first.
-    await step("create", "USER creates an account", async () => {
-      await connect(page, user);
-      if (state.account !== null) return `kept from an earlier run: ${state.account.address}`;
-      await click(page, "Usar otra cuenta");
-      await click(page, "Crear cuenta");
-      const signedBefore = user.signed;
-      await click(page, "Crear cuenta");
-      await outcome(
-        page,
-        () =>
-          page.evaluate((demo) => {
-            const stored = JSON.parse(window.localStorage.getItem("onesign.accounts.v1") ?? "null");
-            const shown = stored?.selected?.wallet ?? null;
-            return shown !== null && shown !== demo;
-          }, DEMO_ADDRESS),
-        { timeout: 2 * TX_TIMEOUT, what: "creating the account" },
+    // 1. Task 3, first half: the merchant makes a plan and gets its link.
+    await step("plan", `MERCHANT C makes a plan: ${PLAN_PRICE} USDM every minute`, async () => {
+      if (state.plan !== null) return `kept from an earlier run: ${state.plan.url}`;
+      await connect(page, merchantC);
+      const clicks = counter();
+      await goTo(page, "/business");
+      clicks.add();
+      await clicks.click(page, "Nuevo plan");
+      await fill(page, "Nombre del plan", PLAN_NAME);
+      await fill(page, "Precio en dólares", PLAN_PRICE);
+      await clicks.click(page, "Cada minuto (demo)");
+      await clicks.click(page, "USDM de prueba");
+      await clicks.click(page, "Crear plan");
+      await seeText(page, "Link para compartir");
+      const url = await page.evaluate(
+        () => document.querySelector("dialog[open] p.font-mono")?.textContent.trim() ?? "",
       );
-      state.account = await page.evaluate(() => {
-        const stored = JSON.parse(window.localStorage.getItem("onesign.accounts.v1"));
-        return stored.accounts.find((each) => each.address === stored.selected.wallet);
-      });
+      if (!url.includes("/subscribe?plan=")) throw new Error(`The link shown is "${url}"`);
+      await shot(page, "plan-share");
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => document.querySelector("dialog[open]") === null);
+      state.plan = { name: PLAN_NAME, url };
+      state.business = await page.evaluate(() => window.localStorage.getItem("onesign.business.v1"));
       saveState(state);
-      await seeText(page, "Cuenta creada");
-      if ((await provider.fetchAddressUTxOs(accountAddress())).length === 0) {
-        throw new Error("The new wallet address holds nothing on chain");
-      }
-      return `account ${accountAddress()}, ${user.signed - signedBefore} signatures`;
+      // "Mi negocio", "Nuevo plan", the frequency, the money, "Crear plan";
+      // the link is on screen, and "Copiar link" would be the next.
+      return `${clicks.count} clicks to the link: ${url}`;
     });
 
-    // 2. Deposit.
-    await step("deposit", `USER deposits ${DEPOSIT_TUSDM} tUSDM`, async () => {
-      await connect(page, user);
-      await goTo(page, "/");
-      const before = await balance();
-      await click(page, "Depositar");
-      await fill(page, "Monto en tUSDM", DEPOSIT_TUSDM);
-      await click(page, "Depositar");
-      await outcome(page, async () => !(await dialogOpen(page)), { what: "the deposit" });
-      await seeText(page, "Depósito confirmado");
-      const after = await balance();
-      if (after - before !== tusdm(DEPOSIT_TUSDM)) {
-        throw new Error(`The account went from ${before} to ${after} base units`);
-      }
-      return `the account holds ${after / 1_000_000n} tUSDM`;
-    });
-
-    // 3. Subscribe to merchant C: its plan has the shortest period, a minute.
-    await step("subscribe", "USER subscribes to merchant C (10 tUSDM every minute)", async () => {
-      await connect(page, user);
-      await goTo(page, "/");
-      // The plan's card: the one with the button that subscribes.
-      const opened = await page
-        .waitForFunction(() => {
-          // A plan that is active says so and has no button to press.
-          const card = [...document.querySelectorAll("li[data-plan-stage]")].find(
-            (each) =>
-              each.querySelector("p")?.textContent.trim() === "Demo Analytics" &&
-              (each.dataset.planStage === "done" ||
-                [...each.querySelectorAll("button")].some((b) =>
-                  ["Suscribirme", "Continuar"].includes(b.textContent.trim()),
-                )),
-          );
-          return card ?? false;
-        })
-        .then((card) =>
-          card.asElement().evaluate((li) => {
-            if (li.dataset.planStage === "done") return false;
-            const open = [...li.querySelectorAll("button")].find((b) =>
-              ["Suscribirme", "Continuar"].includes(b.textContent.trim()),
-            );
-            if (open.disabled) return false;
-            open.click();
-            return true;
-          }),
+    // 2. Task 1: someone opens the link with no account, and ends subscribed.
+    await step("subscribe", "USER opens the link with no account and subscribes", async () => {
+      if (state.plan === null) throw new Error("No plan: run the plan step first");
+      await disconnect(page);
+      if (state.account === null) {
+        // The newcomer's browser knows no account: not even the sample one,
+        // which USER's key owns.
+        await page.evaluate(() =>
+          window.localStorage.setItem(
+            "onesign.accounts.v1",
+            JSON.stringify({ accounts: [], selected: { wallet: null, merchant: null } }),
+          ),
         );
-      // An earlier run finished it: the plan is active.
-      if (!opened) return "already subscribed";
-      await seeText(page, "Suscribirte a Demo Analytics");
+      }
+      await page.goto(state.plan.url, { waitUntil: "networkidle2" });
+      await seeText(page, PLAN_NAME);
+      const clicks = counter();
       const signedBefore = user.signed;
-      await page.evaluate(() => {
-        const begin = [...document.querySelectorAll("dialog[open] footer button")].find((each) =>
-          ["Empezar", "Continuar"].includes(each.textContent.trim()),
-        );
-        if (begin === undefined || begin.disabled) {
-          throw new Error(`Cannot start: ${document.querySelector("dialog[open] footer").innerText}`);
+      const done = () =>
+        page.evaluate((name) => document.body.innerText.includes(`¡Listo! Te suscribiste a ${name}`), PLAN_NAME);
+      if (!(await done()) && (await buttonOn(page, "Ver mis suscripciones", 3_000)) !== null) {
+        return "already subscribed";
+      }
+      await clicks.click(page, "Suscribirme");
+      shotWhen(page, "Confirmación", "subscribe-stepper", 30 * MINUTE);
+      // Whatever the page asks for next, as a person would: the wallet, the
+      // account, its copy, money, and the plan's button again.
+      const deadline = Date.now() + 8 * TX_TIMEOUT;
+      const did = [];
+      while (!(await done())) {
+        if (Date.now() > deadline) throw new Error(`Not subscribed in time; did ${did.join(", ")}`);
+        const failed = (await toasts(page)).find((toast) => toast.kind === "error");
+        if (failed !== undefined) throw new Error(`Subscribing failed: ${failed.text}`);
+        if (state.account === null) {
+          state.account = await page.evaluate(() => {
+            const stored = JSON.parse(window.localStorage.getItem("onesign.accounts.v1") ?? "null");
+            return stored?.accounts?.[0] ?? null;
+          });
+          if (state.account !== null) saveState(state);
         }
-        begin.click();
-      });
-      shotWhen(page, "Se aplica en", "subscribe-stepper");
-      await outcome(
-        page,
-        () => page.evaluate(() => document.body.innerText.includes("Suscripción activa")),
-        { timeout: 4 * TX_TIMEOUT, what: "subscribing" },
-      );
-      await click(page, "Cerrar");
-      return `${user.signed - signedBefore} signatures`;
+        const next = await page.evaluate((walletName) => {
+          const enabled = (text, starts = false) =>
+            [...document.querySelectorAll("main button")].some(
+              (each) =>
+                (starts ? each.textContent.trim().startsWith(text) : each.textContent.trim() === text) &&
+                !each.disabled &&
+                each.getClientRects().length > 0,
+            );
+          if (enabled(walletName)) return "wallet";
+          if (enabled("Crear mi cuenta")) return "create";
+          if (enabled("Guardar copia y seguir")) return "backup";
+          if (enabled("Cargar ", true) && document.body.innerText.includes("¿Cuánto querés cargar?")) return "fund";
+          if (enabled("Suscribirme")) return "subscribe";
+          return null;
+        }, user.name);
+        if (next === "wallet") await clicks.click(page, user.name);
+        else if (next === "create") await clicks.click(page, "Crear mi cuenta");
+        else if (next === "backup") await clicks.click(page, "Guardar copia y seguir");
+        else if (next === "fund") {
+          await fill(page, "¿Cuánto querés cargar?", DEPOSIT_TUSDM);
+          await clicks.click(page, { starts: "Cargar " });
+        } else if (next === "subscribe") await clicks.click(page, "Suscribirme");
+        if (next !== null) {
+          did.push(next);
+          log(`    ${next}`);
+          await wait(1_500);
+        } else {
+          await wait(1_000);
+        }
+      }
+      await shot(page, "subscribed");
+      if (state.account === null) throw new Error("The new account was not kept");
+      state.business = await page.evaluate(() => window.localStorage.getItem("onesign.business.v1"));
+      saveState(state);
+      const held = await balance();
+      return `${clicks.count} clicks (Suscribirme, ${did.join(", ")}), ${user.signed - signedBefore} signatures; the account holds ${held / 1_000_000n} tUSDM`;
     });
 
-    /** The merchant's view of the account, with merchant C connected. */
+    /** "Cobrar ahora" on the customer's card of the plan, once it can be pressed. */
+    const chargeButton = (timeout) =>
+      page
+        .waitForFunction(
+          (name) => {
+            const card = [...document.querySelectorAll("article")].find(
+              (each) =>
+                each.innerText.includes(name) &&
+                [...each.querySelectorAll("button")].some((b) => b.textContent.trim().startsWith("Cobrar ahora")),
+            );
+            const found = card
+              ? [...card.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("Cobrar ahora"))
+              : undefined;
+            return found !== undefined && !found.disabled ? found : false;
+          },
+          { timeout, polling: 500 },
+          PLAN_NAME,
+        )
+        .then((handle) => handle.asElement());
+
     const asMerchant = async () => {
       await connect(page, merchantC);
-      await goTo(page, "/merchant");
-      await page.waitForSelector("select");
-      await page.select("select", accountAddress());
+      await goTo(page, "/business");
+      await seeText(page, PLAN_NAME);
     };
 
-    /** Press "Charge" when the period allows it; true once a charge is confirmed. */
-    const chargeOnce = async (attempts = 8) => {
-      for (let attempt = 1; attempt <= attempts; attempt++) {
-        await clearToasts(page);
-        // The button is enabled only while a charge can land in the period.
-        await (await button(page, "Cobrar 10 tUSDM", { timeout: 6 * MINUTE })).hover();
-        await shot(page, "merchant");
-        shotWhen(page, "Confirmando…", "charge-confirming", TX_TIMEOUT);
-        await click(page, "Cobrar 10 tUSDM", { timeout: 6 * MINUTE });
-        try {
-          await outcome(
-            page,
-            async () => (await toasts(page)).some((toast) => toast.text.includes("Cobro confirmado")),
-            { what: "the charge" },
-          );
-          return attempt;
-        } catch (error) {
-          // A period of one minute is short for preprod: a charge that no
-          // block took before the period closed is tried again in the next.
-          const text = String(error.message);
-          if (!/no entró en un bloque|le queda muy poco|fuera de su ventana/.test(text)) throw error;
-          log(`    attempt ${attempt}: ${text}`);
-        }
-      }
-      throw new Error(`No charge landed in ${attempts} periods`);
-    };
+    const LATE = /venció|Ya no queda tiempo|Ya cobraste esta vez/;
 
-    // 4. The merchant charges. First it declines a signature.
-    await step("decline", "MERCHANT C declines a signature", async () => {
+    // 3. Task 3, second half: the merchant charges. First it declines a signature.
+    await step("decline", "MERCHANT C declines a confirmation", async () => {
       await asMerchant();
       let said;
       for (let attempt = 1; said === undefined; attempt++) {
         await clearToasts(page);
         merchantC.declineNext = true;
-        await click(page, "Cobrar 10 tUSDM", { timeout: 8 * MINUTE });
-        // The wallet is asked once the charge is built; a period that closes
-        // first is said so, and the next one is tried.
+        await (await chargeButton(8 * MINUTE)).click();
         const deadline = Date.now() + 3 * MINUTE;
         while (said === undefined && Date.now() < deadline) {
           const shown = await toasts(page);
-          said = shown.find((toast) => toast.text.includes("Cancelaste la firma"));
+          said = shown.find((toast) => toast.text.includes("Cancelaste la confirmación"));
           if (said === undefined && shown.some((toast) => toast.kind === "error")) break;
           await wait(500);
         }
-        if (said === undefined && attempt >= 5) throw new Error("The wallet was never asked to sign");
+        if (said === undefined && attempt >= 5) throw new Error("The wallet was never asked to confirm");
       }
-      if (said.kind === "error") throw new Error("A declined signature is shown as an error");
+      if (said.kind === "error") throw new Error("A declined confirmation is shown as an error");
       if (/Error|stack|at \w+ \(/.test(said.text)) throw new Error(`The toast shows internals: ${said.text}`);
+      merchantC.declineNext = false;
       return `the toast says: "${said.text}"`;
     });
 
-    await step("charge", "MERCHANT C charges a period", async () => {
+    await step("charge", `MERCHANT C charges ${PLAN_PRICE} USDM`, async () => {
       await asMerchant();
       const before = await balance();
-      const attempts = await chargeOnce();
-      const after = await balance();
-      if (before - after !== tusdm(10)) {
-        throw new Error(`The account went from ${before} to ${after} base units`);
-      }
-      return `the account went from ${before / 1_000_000n} to ${after / 1_000_000n} tUSDM (attempt ${attempts})`;
-    });
-
-    // 5. The attacks of the security view: real transactions the node refuses.
-    const cheat = async (id) => {
-      await clearToasts(page);
-      const sentBefore = submissions.length;
-      const selector = `[data-cheat-button="${id}"]`;
-      await page.waitForFunction(
-        (css) => document.querySelector(css) !== null && !document.querySelector(css).disabled,
-        { timeout: 8 * MINUTE, polling: 500 },
-        selector,
-      );
-      await page.click(selector);
-      await page.waitForSelector(`li[data-cheat="${id}"]`, { timeout: 2 * MINUTE });
-      const result = await page.evaluate((css) => {
-        const item = document.querySelector(css);
-        return {
-          verdict: item.getAttribute("data-verdict"),
-          text: item.innerText.replace(/\s+/g, " ").trim(),
-        };
-      }, `li[data-cheat="${id}"]`);
-      const toast = (await toasts(page)).find((each) => each.kind === "refused");
-      const sent = submissions.slice(sentBefore);
-      return { ...result, toast: toast?.text ?? null, sent };
-    };
-
-    await step("cheat", "MERCHANT C tries to cheat, and the node refuses", async () => {
-      await asMerchant();
-      await goTo(page, "/security");
-      const before = await balance();
-      const notes = [];
-      for (const id of ["charge25", "chargeElsewhere"]) {
-        const result = await cheat(id);
-        if (result.verdict !== "refused") throw new Error(`${id} was ${result.verdict}: ${result.text}`);
-        if (result.sent.length !== 1 || result.sent[0].status !== 400) {
-          throw new Error(`${id}: the provider answered ${JSON.stringify(result.sent.map((each) => each.status))}`);
-        }
-        if (result.toast === null) throw new Error(`${id}: no toast said that it was refused`);
-        log(`    ${id}: ${result.text}`);
-        log(`      toast: ${result.toast}`);
-        log(`      node: ${brief(result.sent[0].body).slice(0, 900)}`);
-        notes.push(`${id}: ${result.toast}`);
-      }
-      const after = await balance();
-      if (after !== before) throw new Error(`The account went from ${before} to ${after} base units`);
-      await page.evaluate(() =>
-        document.querySelector("[data-cheat-button]")?.scrollIntoView({ block: "start" }),
-      );
-      await wait(400);
-      await shot(page, "security-cheat");
-      return `${notes.join(" | ")} | the account still holds ${after / 1_000_000n} tUSDM`;
-    });
-
-    // The third attack needs a period that was just charged: a charge, and
-    // then the same charge again while the period lasts. With periods of one
-    // minute there is little of it left once the charge is in a block, so the
-    // page is on the security view by then, and the attack follows at once.
-    // It is tried in two periods, and said when neither left the time.
-    await step("cheat-twice", "MERCHANT C charges, then charges the same period again", async () => {
-      const twice = '[data-cheat-button="chargeTwice"]';
-      let note = "";
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        await asMerchant();
-        const before = await balance();
+      for (let attempt = 1; attempt <= 8; attempt++) {
         await clearToasts(page);
-        await click(page, "Cobrar 10 tUSDM", { timeout: 6 * MINUTE });
-        // The charge goes on while the page changes view.
-        await goTo(page, "/security");
+        const pressed = await chargeButton(6 * MINUTE);
+        await shot(page, "business");
+        await pressed.click();
         try {
           await outcome(
             page,
-            async () => (await toasts(page)).some((toast) => toast.text.includes("Cobro confirmado")),
+            async () => (await toasts(page)).some((toast) => toast.text.includes("Cobraste")),
             { what: "the charge" },
           );
+          const after = await balance();
+          if (before - after !== tusdm(PLAN_PRICE)) {
+            throw new Error(`The account went from ${before} to ${after} base units`);
+          }
+          return `the account went from ${before / 1_000_000n} to ${after / 1_000_000n} tUSDM (attempt ${attempt})`;
         } catch (error) {
+          // A period of one minute is short for preprod: a charge that no
+          // block took before the period closed is tried in the next one.
           const text = String(error.message);
-          if (!/no entró en un bloque|le queda muy poco|fuera de su ventana/.test(text)) throw error;
-          note = `attempt ${attempt}: ${text}`;
-          continue;
+          if (!LATE.test(text)) throw error;
+          log(`    attempt ${attempt}: ${text}`);
         }
-        const ready = await page
-          .waitForFunction(
-            (css) => document.querySelector(css) !== null && !document.querySelector(css).disabled,
-            { timeout: 6_000, polling: 200 },
-            twice,
-          )
-          .then(
-            () => true,
-            () => false,
-          );
-        if (!ready) {
-          const why = await page.evaluate(
-            (css) => document.querySelector(css)?.parentElement?.innerText ?? "",
-            twice,
-          );
-          note = `charged, but the period closed before the second charge could be tried: ${why.replace(/\s+/g, " ")}`;
-          log(`    attempt ${attempt}: ${note}`);
-          continue;
-        }
-        const result = await cheat("chargeTwice");
-        if (result.verdict !== "refused") throw new Error(`chargeTwice was ${result.verdict}: ${result.text}`);
-        const after = await balance();
-        if (before - after !== tusdm(10)) {
-          throw new Error(`The account went from ${before} to ${after} base units`);
-        }
-        log(`    chargeTwice: ${result.text}`);
-        log(`      node: ${brief(result.sent[0]?.body ?? "").slice(0, 900)}`);
-        return `${result.toast} | one charge only: ${before / 1_000_000n} → ${after / 1_000_000n} tUSDM`;
       }
-      return note;
+      throw new Error("No charge landed in 8 periods");
     });
 
-    // 6. Revoke. The permission dies with the first transaction.
-    await step("revoke", "USER revokes merchant C", async () => {
+    // 4. Task 2: the person cancels, in three clicks.
+    await step("cancel", "USER cancels the subscription", async () => {
       await connect(page, user);
-      await goTo(page, "/");
-      const row = await page
-        .waitForFunction(
-          () =>
-            [...document.querySelectorAll("li")].find((each) =>
-              [...each.querySelectorAll("button")].some((b) => b.textContent.trim() === "Revocar"),
-            ) ?? false,
-          { timeout: 30_000 },
-        )
-        .catch(() => null);
+      const clicks = counter();
+      await goTo(page, "/subscriptions");
+      clicks.add();
       const signedBefore = user.signed;
-      if (row !== null) {
-        await row.asElement().evaluate((li) => {
-          [...li.querySelectorAll("button")].find((b) => b.textContent.trim() === "Revocar").click();
-        });
-        await click(page, "Revocar");
-      } else {
-        // An earlier run revoked it: what is left is taken out of the members.
-        await click(page, "Sacarlo de los miembros");
-        await click(page, "Continuar");
+      const offered = await buttonOn(page, "Cancelar suscripción", 30_000);
+      if (offered !== null) {
+        await clicks.click(page, "Cancelar suscripción");
+        await clicks.click(page, "Sí, cancelar");
+        await outcome(
+          page,
+          async () => (await toasts(page)).some((toast) => toast.text.includes("ya no te puede cobrar")),
+          { what: "cancelling" },
+        );
       }
-      await seeText(page, "Revocado. El comercio ya no puede cobrar.", TX_TIMEOUT);
-      await shot(page, "revoke");
-      await outcome(
-        page,
-        () =>
-          page.evaluate(() =>
-            [...document.querySelectorAll("dialog[open] footer button")].some(
-              (each) => each.textContent.trim() === "Cerrar",
-            ),
-          ),
-        { timeout: 4 * TX_TIMEOUT, what: "taking the merchant out of the members" },
-      );
-      await click(page, "Cerrar");
-      return `"Revocado. El comercio ya no puede cobrar.", then out of the members: ${user.signed - signedBefore} signatures`;
+      await shot(page, "cancelled");
+      // What is left of the merchant in the account is optional to take out.
+      const leftover = await buttonOn(page, "Borrarlo del todo", 60_000);
+      let note = "";
+      if (leftover !== null) {
+        await clearToasts(page);
+        await click(page, "Borrarlo del todo");
+        await outcome(
+          page,
+          async () => (await toasts(page)).some((toast) => toast.text.includes("ya no figura en tu cuenta")),
+          { timeout: 4 * TX_TIMEOUT, what: "taking the merchant out of the account" },
+        );
+        note = ', then "Borrarlo del todo"';
+      }
+      return `${offered === null ? "already cancelled" : `${clicks.count} clicks`}${note}: ${user.signed - signedBefore} signatures`;
     });
 
-    // 7. After the revocation the merchant has nothing to charge.
-    await step("charge-after-revoke", "MERCHANT C tries to charge after the revocation", async () => {
+    // 5. After the cancellation the merchant has nothing to charge.
+    await step("charge-after-cancel", "MERCHANT C tries to charge after the cancellation", async () => {
       await asMerchant();
       const before = await balance();
-      // The merchant's view says why there is nothing to charge: this wallet
-      // holds no permission here, or the account gave none to anyone.
       const why = await page
         .waitForFunction(
-          () =>
-            [
-              "Esta wallet no tiene un permiso en esta cuenta",
-              "Esta cuenta todavía no le dio un permiso a nadie",
-            ].find((text) => document.body.innerText.includes(text)) ?? false,
-          { timeout: 30_000, polling: 500 },
+          (name) => {
+            // A customer's card: once its subscription is gone it no longer names the plan.
+            const card = [...document.querySelectorAll("article")].find(
+              (each) => each.innerText.includes("Cliente ") && !each.innerText.includes("Plan de ejemplo"),
+            );
+            if (card === undefined) return false;
+            return (
+              [
+                "Esta cuenta no tiene una suscripción tuya.",
+                "Canceló la suscripción",
+                "La suscripción terminó",
+              ].find((text) => card.innerText.includes(text)) ?? false
+            );
+          },
+          { timeout: 60_000, polling: 500 },
+          PLAN_NAME,
         )
         .then((found) => found.jsonValue());
-      // The button is there and cannot be pressed, with the reason next to it.
       const offered = await page.evaluate(() =>
-        [...document.querySelectorAll("button")].some(
-          (each) => each.textContent.includes("Cobrar") && !each.disabled,
+        [...document.querySelectorAll("article button")].some(
+          (each) => each.textContent.trim().startsWith("Cobrar ahora") && !each.disabled,
         ),
       );
       if (offered) throw new Error("The merchant is still offered a charge");
-      // The history says who took the permission away, once it is read.
-      await seeText(page, "El cliente revocó tu permiso", 30_000).catch(() => {});
-      await shot(page, "charge-after-revoke");
-      if (flags.preview) {
-        // The production bundle has no modules to call one by one.
-        return `no charge is offered: "${why}"`;
-      }
+      await shot(page, "charge-after-cancel");
+      if (flags.preview) return `no charge is offered: "${why}"`;
       // The charge itself, as the button would run it, with the page's own
       // modules and the merchant's wallet: what a screen that had not caught
-      // up with the revocation would come to. It refuses before building.
+      // up with the cancellation would come to. It refuses before building.
       const attempt = await page.evaluate(
-        async ({ address, wallet, settings }) => {
+        async ({ address, wallet, settings, name }) => {
           const [actions, tx, onesign, providers, wallets, errors, words] = await Promise.all([
             import("/src/lib/actions.ts"),
             import("/src/lib/tx.ts"),
@@ -984,6 +957,8 @@ async function main() {
           ]);
           const stored = JSON.parse(window.localStorage.getItem("onesign.accounts.v1"));
           const record = stored.accounts.find((each) => each.address === address);
+          const business = JSON.parse(window.localStorage.getItem("onesign.business.v1"));
+          const plan = business.plans.find((each) => each.name === name);
           const session = await tx.openTxSession({
             chain: onesign.openChain(providers.createProvider(settings)),
             wallet: await wallets.enableWallet(wallet),
@@ -991,7 +966,12 @@ async function main() {
             signal: new AbortController().signal,
           });
           try {
-            await actions.charge(session, record, () => Date.now());
+            await actions.charge(session, record, () => Date.now(), {
+              payee: plan.payee,
+              asset: onesign.assetOfUnit(plan.unit),
+              amount: BigInt(plan.amount),
+              periodMs: plan.periodMs,
+            });
             return { charged: true };
           } catch (error) {
             return {
@@ -1005,102 +985,63 @@ async function main() {
           address: accountAddress(),
           wallet: { id: merchantC.id, name: merchantC.name },
           settings: { kind: providerKind, apiKey },
+          name: PLAN_NAME,
         },
       );
       if (attempt.charged || attempt.code !== "NO_PERMISSION") {
-        throw new Error(`A charge after the revocation came to ${JSON.stringify(attempt)}`);
+        throw new Error(`A charge after the cancellation came to ${JSON.stringify(attempt)}`);
       }
       const after = await balance();
       if (after !== before) throw new Error(`The account went from ${before} to ${after} base units`);
       return `no charge is offered ("${why}"), and the charge itself refuses with ${attempt.code}: "${attempt.said}"; the account still holds ${after / 1_000_000n} tUSDM`;
     });
 
-    // 8. The owner pays a third party.
-    await step("pay", `USER pays ${PAYMENT_TUSDM} tUSDM to a third party`, async () => {
+    // 6. Test money from the faucet, into the wallet.
+    await step("faucet", "USER gets test money from the faucet", async () => {
+      await connect(page, user);
+      const unit = flags.preview ? null : await ttestUnit();
+      const before = unit === null ? 0n : await holding(user.address, unit);
+      await click(page, "Conseguir saldo de prueba");
+      await outcome(
+        page,
+        async () => (await toasts(page)).some((toast) => toast.text.includes("Listo: tenés $100 de prueba")),
+        { what: "the faucet" },
+      );
+      if (unit === null) return "the toast says the money arrived";
+      const after = await holding(user.address, unit);
+      if (after <= before) throw new Error(`The wallet went from ${before} to ${after} base units of tTEST`);
+      return `the wallet went from ${before} to ${after} base units of tTEST`;
+    });
+
+    // 7. The owner sends money to a third party; never to a OneSign account (OS-01).
+    await step("send", `USER sends ${PAYMENT_TUSDM} USDM to a third party`, async () => {
       await connect(page, user);
       await goTo(page, "/");
       const before = await balance();
-      await click(page, "Pagar a alguien");
-      await fill(page, "Dirección de destino", thirdPartyAddress);
-      await fill(page, "Monto en tUSDM", PAYMENT_TUSDM);
-      await click(page, "Pagar");
+      await page.waitForSelector('button[aria-label="Enviar"]');
+      await page.click('button[aria-label="Enviar"]');
+      await fill(page, "¿A quién? (dirección de su wallet)", accountAddress());
+      await seeText(page, "Esa es una cuenta OneSign.");
+      await fill(page, "¿A quién? (dirección de su wallet)", thirdPartyAddress);
+      await fill(page, "¿Cuánto?", PAYMENT_TUSDM);
+      await click(page, { starts: "Enviar " }, { within: "dialog[open]" });
       await outcome(page, async () => !(await dialogOpen(page)), { what: "the payment" });
-      await seeText(page, "Pago confirmado");
+      await outcome(
+        page,
+        async () => (await toasts(page)).some((toast) => toast.text.includes("Listo: enviaste")),
+        { what: "the payment" },
+      );
       const after = await balance();
       const received = await holding(thirdPartyAddress, TUSDM_UNIT);
       if (before - after !== tusdm(PAYMENT_TUSDM) || received !== tusdm(PAYMENT_TUSDM)) {
         throw new Error(`The account went from ${before} to ${after}; the third party holds ${received}`);
       }
       await clearToasts(page);
-      // The history is read again once the account is: wait for its new row.
-      await seeText(page, "Pago a ", 30_000).catch(() => {});
-      await shot(page, "wallet-after", { whole: true });
-      return `${thirdPartyAddress.slice(0, 24)}… received ${PAYMENT_TUSDM} tUSDM; the account holds ${after / 1_000_000n}`;
+      await goTo(page, "/activity");
+      await wait(2_000);
+      await shot(page, "activity", { whole: true });
+      return `a OneSign account is refused as a recipient; ${thirdPartyAddress.slice(0, 24)}… received ${PAYMENT_TUSDM}; the account holds ${after / 1_000_000n}`;
     });
-
-    // On request only (--only demo): merchant B charges the DEMO account of
-    // deployments/preprod.json once, and then tries the three attacks on it.
-    // Its plan has periods of five minutes, so a second charge of the period
-    // can always be tried. It takes one charge out of the demo account, which
-    // is why it is not part of a run that names no step.
-    if (only !== null && only.has("demo")) {
-      const merchantB = await testWallet("onesigne2emerchantb", "E2E MERCHANT B", "MNEMONIC_MERCHANT_B");
-      wallets.push(merchantB);
-      await step("demo", "MERCHANT B charges the demo account, then tries the three attacks", async () => {
-        // The wallet is injected when a document loads: load it again.
-        await page.evaluateOnNewDocument(injectWallets, [{ id: merchantB.id, name: merchantB.name }]);
-        await page.reload({ waitUntil: "networkidle2" });
-        await seeText(page, "Preprod · En vivo", 60_000);
-        await connect(page, merchantB);
-        await goTo(page, "/merchant");
-        await page.waitForSelector("select");
-        const listed = await page.evaluate((demo) => {
-          const stored = JSON.parse(window.localStorage.getItem("onesign.accounts.v1") ?? "null");
-          return stored?.accounts?.some((each) => each.address === demo) ?? false;
-        }, DEMO_ADDRESS);
-        if (!listed) {
-          // A browser that kept other accounts: the demo's is pasted in, as a person would.
-          await page.evaluate((text) => {
-            const area = document.querySelector("textarea");
-            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
-            setter.call(area, text);
-            area.dispatchEvent(new Event("input", { bubbles: true }));
-          }, JSON.stringify(deployed));
-          await click(page, "Leer cuenta");
-        }
-        await page.select("select", DEMO_ADDRESS);
-        const held = () => holding(DEMO_ADDRESS, TUSDM_UNIT);
-        const before = await held();
-        await clearToasts(page);
-        await click(page, "Cobrar 20 tUSDM", { timeout: 6 * MINUTE });
-        await outcome(
-          page,
-          async () => (await toasts(page)).some((toast) => toast.text.includes("Cobro confirmado")),
-          { what: "the charge of the demo account" },
-        );
-        const charged = await held();
-        if (before - charged !== tusdm(20)) {
-          throw new Error(`The demo account went from ${before} to ${charged} base units`);
-        }
-        await goTo(page, "/security");
-        const notes = [];
-        for (const id of ["chargeTwice", "charge25", "chargeElsewhere"]) {
-          const result = await cheat(id);
-          if (result.verdict !== "refused") throw new Error(`${id} was ${result.verdict}: ${result.text}`);
-          log(`    ${id}: ${result.text}`);
-          log(`      node: ${brief(result.sent[0]?.body ?? "").slice(0, 700)}`);
-          notes.push(`${id}: ${result.text}`);
-        }
-        const after = await held();
-        if (after !== charged) throw new Error(`The demo account went from ${charged} to ${after}`);
-        await page.evaluate(() =>
-          document.querySelector("[data-cheat-button]")?.scrollIntoView({ block: "start" }),
-        );
-        await wait(400);
-        await shot(page, "security-cheat-demo");
-        return `charged once (${before / 1_000_000n} → ${charged / 1_000_000n} tUSDM); ${notes.join(" | ")}`;
-      });
-    }
 
     // Every transaction the app said was confirmed is on chain.
     for (const entry of report) {

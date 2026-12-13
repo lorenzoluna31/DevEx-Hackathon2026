@@ -8,8 +8,7 @@ import { SAMPLE_INSTANCE } from "@/dev/fixtures";
 import { en } from "@/i18n/en";
 import { es } from "@/i18n/es";
 
-import { CheatNotReadyError } from "./actions";
-import { describeRefusal, humanizeError } from "./errors";
+import { describeRefusal, errorActionOf, humanizeError } from "./errors";
 import { AccountInputError } from "./onesign";
 import { scriptsOf } from "./refusal";
 import { TxAbortedError, TxExpiredError } from "./tx";
@@ -38,6 +37,8 @@ const CODES = Object.keys({
   TOO_EARLY_TO_APPLY: true,
   EXCESSIVE_FEE: true,
   INVALID_ARGUMENT: true,
+  TERMS_MISMATCH: true,
+  RECIPIENT_IS_SCRIPT: true,
 } satisfies Record<OneSignErrorCode, true>) as OneSignErrorCode[];
 
 describe("humanizeError", () => {
@@ -58,10 +59,10 @@ describe("humanizeError", () => {
       chargeableFrom: NOW + 272_000,
     });
     expect(humanizeError(error, es, NOW).message).toBe(
-      "Ya se cobró este período. El próximo empieza en 04:32.",
+      "Ya cobraste esta vez. El próximo cobro es en 04:32.",
     );
     expect(humanizeError(error, en, NOW).message).toBe(
-      "This period was already charged. The next one starts in 04:32.",
+      "You already charged this time. The next charge is in 04:32.",
     );
   });
 
@@ -71,7 +72,7 @@ describe("humanizeError", () => {
       chargeableFrom: null,
     });
     expect(humanizeError(error, es, NOW).message).toBe(
-      "Ya se cobró este período, y era el último.",
+      "Ya cobraste esta vez, y era la última.",
     );
   });
 
@@ -79,16 +80,16 @@ describe("humanizeError", () => {
     const notStarted = new OneSignError("PERMISSION_NOT_STARTED", "…", {
       chargeableFrom: NOW + 120_000,
     });
-    expect(humanizeError(notStarted, es, NOW).message).toContain("Empieza en 02:00");
+    expect(humanizeError(notStarted, es, NOW).message).toContain("empieza en 02:00");
 
     const tooEarly = new OneSignError("TOO_EARLY_TO_APPLY", "…", { applyAfter: NOW + 45_000 });
-    expect(humanizeError(tooEarly, es, NOW).message).toContain("Falta 00:45");
+    expect(humanizeError(tooEarly, es, NOW).message).toContain("falta 00:45");
   });
 
   it("rounds the ADA an account is short of up, never down", () => {
     const error = new OneSignError("INSUFFICIENT_WALLET_ADA", "…", { missing: 2_791_234n });
-    expect(humanizeError(error, es, NOW).message).toContain("2,80 tADA");
-    expect(humanizeError(error, en, NOW).message).toContain("2.80 tADA");
+    expect(humanizeError(error, es, NOW).message).toContain("2,80 ADA");
+    expect(humanizeError(error, en, NOW).message).toContain("2.80 ADA");
   });
 
   it("explains a pasted text that is not an account", () => {
@@ -103,7 +104,7 @@ describe("humanizeError", () => {
     expect(humanizeError(answered(429), es, NOW).code).toBe("providerRateLimited");
     expect(humanizeError(answered(500), es, NOW)).toEqual({
       code: "providerFailed",
-      message: "El proveedor respondió con un error (500).",
+      message: "La red de prueba respondió con un error (500). Probá de nuevo.",
     });
   });
 
@@ -161,10 +162,10 @@ describe("humanizeError: the wallet", () => {
     });
     expect(humanizeError(declined, es, NOW)).toEqual({
       code: "SIGN_DECLINED",
-      message: "Cancelaste la firma",
+      message: "Cancelaste la confirmación",
       quiet: true,
     });
-    expect(humanizeError(declined, en, NOW).message).toBe("You cancelled the signature");
+    expect(humanizeError(declined, en, NOW).message).toBe("You cancelled the confirmation");
   });
 
   it("reads a prompt that was closed as a cancelled signature too", () => {
@@ -172,7 +173,7 @@ describe("humanizeError: the wallet", () => {
       details: { reason: "error", walletCode: 2 },
       cause: { code: 2, info: "user closed the window" },
     });
-    expect(humanizeError(closed, es, NOW).message).toBe("Cancelaste la firma");
+    expect(humanizeError(closed, es, NOW).message).toBe("Cancelaste la confirmación");
   });
 
   it("tells a wallet that failed from a person who declined", () => {
@@ -201,7 +202,7 @@ describe("humanizeError: the wallet", () => {
         found: [{ role: "wallet", networkId: 1 }],
       },
     });
-    expect(humanizeError(mismatch, es, NOW).message).toBe("Cambiá tu wallet a Preprod");
+    expect(humanizeError(mismatch, es, NOW).message).toBe("Cambiá tu wallet a Preprod.");
   });
 
   it("says what the wallet is short of", () => {
@@ -218,7 +219,7 @@ describe("humanizeError: the wallet", () => {
         details: { unit, missing, required: missing, available: 0n, reason, pool },
       });
     expect(humanizeError(shortOf("lovelace", 2_791_234n), es, NOW).message).toBe(
-      "A tu wallet le faltan 2,80 tADA para esta transacción.",
+      "A tu wallet le faltan 2,80 ADA para esto.",
     );
     // A wallet with nothing on preprod is most often a wallet on another network.
     expect(humanizeError(shortOf("lovelace", 5_000_000n, "noUtxos"), es, NOW).message).toBe(
@@ -235,7 +236,7 @@ describe("humanizeError: the node", () => {
   it("names the contract that refused, with the node's words as a detail", () => {
     const human = humanizeError(rejected(failure(PULL)), es, NOW, { scripts });
     expect(human.code).toBe("REJECTED");
-    expect(human.message).toBe("pull_permissions rechazó la transacción. No se hizo ningún cambio.");
+    expect(human.message).toBe("La regla de cobros rechazó el movimiento. No se hizo ningún cambio.");
     expect(human.technical).toContain("ValidationTagMismatch");
     expect(human.technical).toContain(PULL);
   });
@@ -261,7 +262,7 @@ describe("humanizeError: the node", () => {
     const odd = rejected("ConwayUtxowFailure (UtxoFailure (ValueNotConservedUTxO (MaryValue 1) (MaryValue 2)))");
     const human = humanizeError(odd, es, NOW);
     expect(human.message).toBe(
-      "El ledger rechazó la transacción (ValueNotConservedUTxO). No se hizo ningún cambio.",
+      "La red rechazó el movimiento (ValueNotConservedUTxO). No se hizo ningún cambio.",
     );
     expect(human.message).not.toContain("MaryValue");
     expect(human.technical).toContain("MaryValue");
@@ -273,7 +274,7 @@ describe("humanizeError: the node", () => {
       expect(describeRefusal({ by: "ledger", rule: null }, t)).toBe(t.errors.rejected);
       expect(
         describeRefusal({ by: "scripts", scripts: ["pullPermissions", "smartWallet"], unknown: [] }, t),
-      ).toContain("pull_permissions + Smart Wallet");
+      ).toContain(`${t.errors.refusers.pullPermissions} + ${t.errors.refusers.smartWallet}`);
     }
   });
 
@@ -314,12 +315,29 @@ describe("humanizeError: the node", () => {
   });
 });
 
-describe("humanizeError: the attacks of the security view", () => {
-  it("says why an attack has nothing to try yet", () => {
-    expect(humanizeError(new CheatNotReadyError("notChargedYet"), es, NOW)).toEqual({
-      code: "notChargedYet",
-      message: es.security.cheat.blockers.notChargedYet,
-    });
+describe("errorActionOf: what an error offers to do", () => {
+  it("offers to add money when the account is short", () => {
+    expect(errorActionOf("INSUFFICIENT_WALLET_FUNDS")).toBe("topUp");
+    expect(errorActionOf("INSUFFICIENT_WALLET_ADA")).toBe("topUp");
+  });
+
+  it("offers to connect a wallet, and to try again what may pass the second time", () => {
+    expect(errorActionOf("gate:connect")).toBe("connect");
+    expect(errorActionOf("NETWORK_MISMATCH")).toBe("connect");
+    for (const code of ["providerUnreachable", "SUBMIT_FAILED", "txExpired", "unknown"]) {
+      expect(errorActionOf(code), code).toBe("retry");
+    }
+  });
+
+  it("offers nothing for a refusal that would come again, or a confirmation declined", () => {
+    for (const code of ["TERMS_MISMATCH", "PERIOD_ALREADY_CHARGED", "REJECTED", "SIGN_DECLINED", "txNotConfirmed"]) {
+      expect(errorActionOf(code), code).toBeNull();
+    }
+  });
+
+  it("has words for every action, in both languages", () => {
+    for (const t of [es, en]) {
+      for (const action of ["topUp", "connect", "retry"] as const) expect(t.errorActions[action].length).toBeGreaterThan(3);
+    }
   });
 });
-

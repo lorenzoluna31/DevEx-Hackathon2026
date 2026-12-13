@@ -1,6 +1,8 @@
-# OneSign — security audit
+# OneSign — internal security review
 
-An independent review of OneSign as it stands at the tag `v1.1-hackathon`: the two validators and their use of the ContractsLibrary Smart Wallet and Settings, the off-chain library and its CLI, the web app, and the repository with its dependencies. The auditor did not write the code and changed none of it. This document lists what was found, what was checked and holds, and how the claims of [security.md](security.md) stand against their tests.
+An internal review by the OneSign team.
+
+A review of OneSign as it stood at the tag `v1.1-hackathon` (commit `562d162`): the two validators and their use of the ContractsLibrary Smart Wallet and Settings, the off-chain library and its CLI, the web app, and the repository with its dependencies. It was written by the team that wrote the code, and the review itself changed no code at that commit; fixes came later, in their own commits. This document lists what was found, what was checked and holds, how the claims of [security.md](security.md) stand against their tests, and where each finding stands now.
 
 ## 1. Scope
 
@@ -16,7 +18,7 @@ An independent review of OneSign as it stands at the tag `v1.1-hackathon`: the t
 
 **Versions.** Aiken v1.1.24; `aiken-lang/stdlib` v4.0.0; `input-output-hk/contracts-library-aiken` v0.2.0; `aiken-lang/fuzz` v3.0.0; `@contracts-library/meshjs` 0.2.0; `@meshsdk/core` 2.0.1; Node 24.22; Vitest 2.1.9 (off-chain) and 5.1.2 (frontend); Vite 8.4.2.
 
-**Method.** One auditor per area: A, the validators and the library under them; B, the off-chain code; C, the frontend; D, the repository and the supply chain. A fifth read the battery of attacks against security.md. Every finding was then handed to a second reviewer whose task was to refute it with the code; what this report states is what survived, with the severity the two readings support. Three informational notes were read once only: OS-31, OS-32, and the second paragraph of OS-14. Proofs of concept are regression tests: files named `audit_…`, which pass while the protection they test holds. Where an attack or a fault works, no failing test was committed; the finding gives its reproduction instead.
+**Method.** One reviewer per area: A, the validators and the library under them; B, the off-chain code; C, the frontend; D, the repository and the supply chain. A fifth read the battery of attacks against security.md. Every finding was then handed to a second reviewer whose task was to refute it with the code; what this report states is what survived, with the severity the two readings support. Three informational notes were read once only: OS-31, OS-32, and the second paragraph of OS-14. Proofs of concept are regression tests: files named `audit_…`, which pass while the protection they test holds. Where an attack or a fault works, no failing test was committed; the finding gives its reproduction instead.
 
 **Severity.**
 
@@ -52,49 +54,49 @@ What was found is around the contract. The app and the CLI lead a person to send
 | Low | 22 |
 | Info | 14 |
 
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| OS-01 | Medium | CONFIRMED | A plain transfer to a Smart Wallet address is lost for good, and the app hands that address out |
-| OS-02 | Medium | CONFIRMED | A merchant's charge is built for whatever permission names its key: payee, asset and amount are never compared with what it sold |
-| OS-03 | Medium | CONFIRMED | A pasted record's `tusdm` field decides which asset the app calls "tUSDM" |
-| OS-04 | Medium | CONFIRMED | The only copy of an account's parameters is one entry of the browser's storage |
-| OS-05 | Medium | CONFIRMED | The provider's API key is part of the JavaScript the browser downloads |
-| OS-06 | Low | CONFIRMED | A puller that is not a member can charge as soon as any member co-signs |
-| OS-07 | Low | CONFIRMED | An account cannot be left with the app or the CLI |
-| OS-08 | Low | CONFIRMED | The protection of limitation L1 was never run against the compiled wallet |
-| OS-09 | Low | CONFIRMED | An `end` beyond 2^53 is written, and the library can then no longer read the account |
-| OS-10 | Low | CONFIRMED | A payee given as a stake address is accepted, and another address is written |
-| OS-11 | Low | CONFIRMED | The next list of members is built on the pending one as the provider states it |
-| OS-12 | Low | CONFIRMED | The fee and the collateral of a transaction are whatever the provider's parameters make them |
-| OS-13 | Low | CONFIRMED | A wallet funded to the lovelace asked for stops being chargeable at period 24 |
-| OS-14 | Low | CONFIRMED | Known limitation L2 needs no view of the mempool, and reaches further than stated |
-| OS-15 | Low | CONFIRMED | Nothing in the development CLI refuses mainnet |
-| OS-16 | Low | CONFIRMED | Hashes and asset names are not checked for form, in either direction |
-| OS-17 | Low | CONFIRMED | A partial failure of the provider reads as a closed account, and its word is taken for an address |
-| OS-18 | Low | PLAUSIBLE | The app takes a person's identity from the wallet's change address alone |
-| OS-19 | Low | CONFIRMED | What is read back from the browser's storage is trusted |
-| OS-20 | Low | CONFIRMED | An amount typed with a thousands separator is read as a decimal |
-| OS-21 | Low | CONFIRMED | Outputs sent to a Smart Wallet address stay there for ever and cost the app on every confirmation |
-| OS-22 | Low | CONFIRMED | The check of a pasted record binds less than its comments and tests say |
-| OS-23 | Low | CONFIRMED | Places where what is shown and what is done can differ |
-| OS-24 | Low | CONFIRMED | The validators are built from dependencies pinned by a tag that can move |
-| OS-25 | Low | CONFIRMED | Dependencies with published advisories: none is reachable, two sit next to the keys |
-| OS-26 | Low | CONFIRMED | The files that hold secrets are ignored by their exact names, and the tracked `.env` is read first by the CLI that signs |
-| OS-27 | Low | CONFIRMED | The recipes install with scripts enabled and the audit hidden, and the CLI can run on a stale blueprint |
-| OS-28 | Info | CONFIRMED | The attack of row 14a is refused five times over, and first by another permission's `end` |
-| OS-29 | Info | CONFIRMED | `buildLaunchSettings` checks nothing of the account it starts, and the CLI keeps no record between its two transactions |
-| OS-30 | Info | CONFIRMED | Whoever can spend the wallet can deregister and re-register `owner_deposit`'s stake credential |
-| OS-31 | Info | CONFIRMED | What a period means, for the person who signs a permission |
-| OS-32 | Info | PLAUSIBLE | What the owner can break for good, and what the script leaves to the off-chain code |
-| OS-33 | Info | CONFIRMED | `verify-deployment` proves less than the README and its own last line say |
-| OS-34 | Info | CONFIRMED | What the tests and security.md say, and what they show |
-| OS-35 | Info | CONFIRMED | The owner's transactions carry no end of validity |
-| OS-36 | Info | CONFIRMED | In the CLI, revoking a merchant whose membership is still pending ends in an error |
-| OS-37 | Info | PLAUSIBLE | Handling of the secrets file |
-| OS-38 | Info | CONFIRMED | Statements of the documentation that the code does not bear out |
-| OS-39 | Info | CONFIRMED | No content security policy, and the page is trusted with what the wallet is asked to sign |
-| OS-40 | Info | CONFIRMED | Frontend notes |
-| OS-41 | Info | CONFIRMED | Repository notes |
+| ID | Severity | Status | State | Finding |
+|---|---|---|---|---|
+| OS-01 | Medium | CONFIRMED | Open | A plain transfer to a Smart Wallet address is lost for good, and the app hands that address out |
+| OS-02 | Medium | CONFIRMED | Open | A merchant's charge is built for whatever permission names its key: payee, asset and amount are never compared with what it sold |
+| OS-03 | Medium | CONFIRMED | Open | A pasted record's `tusdm` field decides which asset the app calls "tUSDM" |
+| OS-04 | Medium | CONFIRMED | Open | The only copy of an account's parameters is one entry of the browser's storage |
+| OS-05 | Medium | CONFIRMED | Open | The provider's API key is part of the JavaScript the browser downloads |
+| OS-06 | Low | CONFIRMED | Open | A puller that is not a member can charge as soon as any member co-signs |
+| OS-07 | Low | CONFIRMED | Fixed in 5c5192b | An account cannot be left with the app or the CLI |
+| OS-08 | Low | CONFIRMED | Fixed in efc3210 and 5c5192b | The protection of limitation L1 was never run against the compiled wallet |
+| OS-09 | Low | CONFIRMED | Fixed in 5c5192b | An `end` beyond 2^53 is written, and the library can then no longer read the account |
+| OS-10 | Low | CONFIRMED | Fixed in 5c5192b | A payee given as a stake address is accepted, and another address is written |
+| OS-11 | Low | CONFIRMED | Fixed in 5c5192b | The next list of members is built on the pending one as the provider states it |
+| OS-12 | Low | CONFIRMED | Fixed in 5c5192b | The fee and the collateral of a transaction are whatever the provider's parameters make them |
+| OS-13 | Low | CONFIRMED | Fixed in 5c5192b | A wallet funded to the lovelace asked for stops being chargeable at period 24 |
+| OS-14 | Low | CONFIRMED | Acknowledged | Known limitation L2 needs no view of the mempool, and reaches further than stated |
+| OS-15 | Low | CONFIRMED | Fixed in 5c5192b | Nothing in the development CLI refuses mainnet |
+| OS-16 | Low | CONFIRMED | Fixed in 5c5192b | Hashes and asset names are not checked for form, in either direction |
+| OS-17 | Low | CONFIRMED | Fixed in 5c5192b | A partial failure of the provider reads as a closed account, and its word is taken for an address |
+| OS-18 | Low | PLAUSIBLE | Fixed in 5c5192b | The app takes a person's identity from the wallet's change address alone |
+| OS-19 | Low | CONFIRMED | Fixed in 5c5192b | What is read back from the browser's storage is trusted |
+| OS-20 | Low | CONFIRMED | Fixed in 5c5192b | An amount typed with a thousands separator is read as a decimal |
+| OS-21 | Low | CONFIRMED | Fixed in 5c5192b | Outputs sent to a Smart Wallet address stay there for ever and cost the app on every confirmation |
+| OS-22 | Low | CONFIRMED | Fixed in 5c5192b | The check of a pasted record binds less than its comments and tests say |
+| OS-23 | Low | CONFIRMED | Fixed in 5c5192b | Places where what is shown and what is done can differ |
+| OS-24 | Low | CONFIRMED | Fixed in 5c5192b | The validators are built from dependencies pinned by a tag that can move |
+| OS-25 | Low | CONFIRMED | Fixed in 5c5192b | Dependencies with published advisories: none is reachable, two sit next to the keys |
+| OS-26 | Low | CONFIRMED | Fixed in 5c5192b | The files that hold secrets are ignored by their exact names, and the tracked `.env` is read first by the CLI that signs |
+| OS-27 | Low | CONFIRMED | Fixed in 5c5192b | The recipes install with scripts enabled and the audit hidden, and the CLI can run on a stale blueprint |
+| OS-28 | Info | CONFIRMED | Acknowledged | The attack of row 14a is refused five times over, and first by another permission's `end` |
+| OS-29 | Info | CONFIRMED | Acknowledged | `buildLaunchSettings` checks nothing of the account it starts, and the CLI keeps no record between its two transactions |
+| OS-30 | Info | CONFIRMED | Acknowledged | Whoever can spend the wallet can deregister and re-register `owner_deposit`'s stake credential |
+| OS-31 | Info | CONFIRMED | Acknowledged | What a period means, for the person who signs a permission |
+| OS-32 | Info | PLAUSIBLE | Acknowledged | What the owner can break for good, and what the script leaves to the off-chain code |
+| OS-33 | Info | CONFIRMED | Acknowledged | `verify-deployment` proves less than the README and its own last line say |
+| OS-34 | Info | CONFIRMED | Acknowledged | What the tests and security.md say, and what they show |
+| OS-35 | Info | CONFIRMED | Acknowledged | The owner's transactions carry no end of validity |
+| OS-36 | Info | CONFIRMED | Acknowledged | In the CLI, revoking a merchant whose membership is still pending ends in an error |
+| OS-37 | Info | PLAUSIBLE | Acknowledged | Handling of the secrets file |
+| OS-38 | Info | CONFIRMED | Acknowledged | Statements of the documentation that the code does not bear out |
+| OS-39 | Info | CONFIRMED | Open | No content security policy, and the page is trusted with what the wallet is asked to sign |
+| OS-40 | Info | CONFIRMED | Acknowledged | Frontend notes |
+| OS-41 | Info | CONFIRMED | Acknowledged | Repository notes |
 
 ## 3. Trust assumptions
 
@@ -151,7 +153,7 @@ The app and the CLI read the chain, take the protocol parameters and submit thro
 
 ## 4. Findings
 
-Ordered by severity. Locations are `file:line` at the audited commit; a path that starts with `@` or names ContractsLibrary is in a dependency. Every finding is open: this audit changed no code.
+Ordered by severity. Locations are `file:line` at the audited commit; a path that starts with `@` or names ContractsLibrary is in a dependency. Each finding carries a **State** line: `Open`; `Fixed in <commit>`, with what changed; or `Acknowledged`, with why it is accepted for the preprod demo. The rest of each finding describes the code at the reviewed commit.
 
 ### OS-01 — A plain transfer to a Smart Wallet address is lost for good, and the app hands that address out
 
@@ -267,7 +269,7 @@ Deviation D2 says that "a permission whose puller is not yet a member cannot be 
 
 ### OS-07 — An account cannot be left with the app or the CLI
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `off-chain/src/tx/exit.ts` adds `buildCloseWallet` and `buildCloseSettings` (members back to `[owner]` first, the Settings only after the wallet); the CLI has `close-account` and the app a "Close account" dialog (`AccountPanel.tsx`); the CLI's `pay` and the app's "Pay someone" can move ADA; and the two sentences of design.md now describe that exit.
 - **Location:** `off-chain/src/index.ts` (no builder closes or removes); `off-chain/src/cli.ts:580-600`; `frontend/src/lib/actions.ts:205-222`; `frontend/src/components/TransferDialogs.tsx:119-127`; `docs/design.md:42`, `547-549`
 
 **Description.** No builder, command or screen closes the wallet, removes a delegate or closes the Settings. `docs/design.md` says that "the dApp never removes the script without first removing the merchants" and that "the dApp still removes the script in order"; no code removes it at all. `buildOwnerPay` can move ADA, but the app and the CLI pass it the token only, while the app's deposit takes any amount of ADA.
@@ -280,7 +282,7 @@ Deviation D2 says that "a permission whose puller is not yet a member cannot be 
 
 ### OS-08 — The protection of limitation L1 was never run against the compiled wallet
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open (the gap is closed on the audit branch by `off-chain/src/audit_exit.test.ts`)
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in efc3210 and 5c5192b: `off-chain/src/audit_exit.test.ts` (efc3210) is on `master` and runs the removal and the `Close` against the compiled wallet; 5c5192b adds attacks 13b (removal while a merchant is a member) and 13c (removal without the certificate) to the devnet battery.
 - **Location:** `docs/security.md:149`; `off-chain/src/attacks.integration.test.ts:705-743`; `on-chain/validators/pull_permissions.ak:192-199`
 
 **Description.** L1 is the one place where a mistake would let a merchant take a whole wallet: `pull_permissions` out of the wallet while a merchant is a member. What prevents it is two rules together: the wallet core demands a deregistration certificate when a script leaves, and `pull_permissions` refuses that certificate unless the owner is the sole member and no change is pending. Attack 13 covers a third thing, a deregistration outside the wallet. No test of the project evaluates or submits the owner's removal while a merchant is a member or a change is pending, nor a removal without the certificate. The two conjuncts on `members` and `next` are covered by unit tests of the handler on synthetic transactions alone: deleting either line changes no outcome of the battery.
@@ -295,7 +297,7 @@ Deviation D2 says that "a permission whose puller is not yet a member cannot be 
 
 ### OS-09 — An `end` beyond 2^53 is written, and the library can then no longer read the account
 
-- **Severity:** Low · **Status:** CONFIRMED (the mechanics); no shipped path reaches it · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED (the mechanics); no shipped path reaches it · **State:** Fixed in 5c5192b: `checkNewPermission` refuses an `end` that is not a safe integer, and `settingsParams` and `account-create` bound the delay to a year. `decodeAccountState` can also skip an unreadable entry (`allowUnreadablePermissions`) and `buildRevoke` takes an index, though neither the app nor the CLI uses those two yet.
 - **Location:** `off-chain/src/tx/owner.ts:208`, `220`; `off-chain/src/codec.ts:144-149`, `229-232`; `off-chain/src/state.ts:139`; `off-chain/src/cli.ts:351`; `on-chain/lib/onesign/logic.ak:125-128`
 
 **Description.** `buildAddPermission` checks that `periodMs` and `start` are integers that JavaScript holds exactly; it compares `end` with `start` and nothing more, and the validator puts no upper bound on it. The decoder refuses a time it cannot hold exactly, and the state is decoded as a whole: one permission that fails makes the read of the account fail. So a permission with `end: 2 ** 60` is built and accepted by the scripts, and from then on `fetchAccountState` throws `UNEXPECTED_DATUM` for that account. The app shows "The account could not be read", and neither the app nor the CLI can revoke, deposit or pay, since each reads the state first.
@@ -310,7 +312,7 @@ The CLI reaches a like state by itself: `account-create` takes any integer as th
 
 ### OS-10 — A payee given as a stake address is accepted, and another address is written
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `assertPaymentAddress` (`off-chain/src/codec.ts`), called by `checkNewPermission`, refuses a payee that is not a base or enterprise address of the network, or that does not encode back to the same string.
 - **Location:** `off-chain/src/tx/owner.ts:195-236`, `281`; `off-chain/src/codec.ts:185`; `@contracts-library/meshjs/src/common.ts:36-68`
 
 **Description.** `checkNewPermission` does not look at the kind of address a payee is. The library's `addressToData` reads the credential of a reward address as a payment credential, so a payee given as `stake_test1…` is written as the enterprise address of that stake key. The permission the builder returns still shows the string that was passed in; every later read shows the address that was written.
@@ -323,7 +325,7 @@ The CLI reaches a like state by itself: `account-create` takes any integer as th
 
 ### OS-11 — The next list of members is built on the pending one as the provider states it
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `buildProposeMembers` refuses a key that is not the owner, a member in force or the puller of a permission; the app shows the current and the proposed lists in the propose step of both dialogs (`MembersPreview`) and flags an unknown key; the CLI prints the list before it signs.
 - **Location:** `off-chain/src/tx/members.ts:36-44`, `77-116`; `off-chain/src/state.ts:161-168`; `frontend/src/components/PermissionsCard.tsx:63-68`; ContractsLibrary `settings/spend.ak:44-54`
 
 **Description.** A new proposal replaces a pending one, so `membersWith` starts the next list from the pending list, which it reads in the Settings UTxO as the provider returned it. `buildProposeMembers` checks that the owner is in the list, that no key is there twice and that the list is not the one in force. The Settings validator does not look at the old `next`, and the new datum does not depend on it. A provider that serves the true Settings UTxO with an invented pending list `[owner, X]` therefore has the owner sign `[owner, X, merchant]`, in a transaction that is valid on the true chain: built on the lie and on the truth it is the same transaction, byte for byte. A lie about the list in force does not work: the scripts refuse it.
@@ -336,7 +338,7 @@ The CLI reaches a like state by itself: `account-create` takes any integer as th
 
 ### OS-12 — The fee and the collateral of a transaction are whatever the provider's parameters make them
 
-- **Severity:** Low · **Status:** CONFIRMED (such transactions are built); PLAUSIBLE (the loss of a collateral) · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED (such transactions are built); PLAUSIBLE (the loss of a collateral) · **State:** Fixed in 5c5192b: `buildUnsigned` refuses a fee over 5 ADA or a collateral over 10 ADA (`EXCESSIVE_FEE`), `frontend/src/lib/tx.ts` checks the same caps before the wallet is asked, the CLI prints both before it signs, and security.md lists the provider. The caps are one default for every operation.
 - **Location:** `off-chain/src/node.ts:185-192`; `off-chain/src/tx/common.ts:59-60`, `75-91`; `off-chain/src/cli.ts:227-240`; `frontend/src/lib/tx.ts:283-292`
 
 **Description.** The builder takes the protocol parameters from the provider and MeshJS checks their types only. Every builder returns the fee before anything is signed, and neither caller uses it: the CLI signs, submits and prints the fee afterwards, and the app never reads it. In the browser the wallet's own prompt is the only place a person sees the fee.
@@ -349,7 +351,7 @@ The CLI reaches a like state by itself: `account-create` takes any integer as th
 
 ### OS-13 — A wallet funded to the lovelace asked for stops being chargeable at period 24
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `buildAddPermission` and `buildOwnerPay` require the ADA of the datum with every permission at its largest period (`maxPeriodPermissionsData` in `off-chain/src/tx/owner.ts`), and the app computes `pullAdaShortfall` and blocks the merchant's charge with the amount missing.
 - **Location:** `off-chain/src/tx/common.ts:145-161`; `off-chain/src/tx/pull.ts:193-195`; `off-chain/src/tx/owner.ts:366-368`; `off-chain/src/state.ts:144`; `frontend/src/components/MerchantView.tsx:62-64`
 
 **Description.** A charge cannot add ADA to the wallet, and the number of the period it writes takes one more byte from period 24 on, and another from 256. A deposit with its ADA field left empty adds the ADA of the largest datum. One with a figure typed in does not, and when a permission is then refused for lack of ADA, the error names the exact shortfall of today's datum ("Deposit at least 292920 lovelace first"). A wallet funded with exactly that has no room for the extra byte: from period 24 every charge is refused by the builder for 4,310 lovelace, while the state still says the permission can be charged and the button of the merchant view stays enabled. `buildOwnerPay` leaves the same floor when it pays ADA out, which neither the app nor the CLI does.
@@ -362,7 +364,7 @@ The CLI reaches a like state by itself: `account-create` takes any integer as th
 
 ### OS-14 — Known limitation L2 needs no view of the mempool, and reaches further than stated
 
-- **Severity:** Low · **Status:** CONFIRMED (the prediction); PLAUSIBLE (the block, which the project's own devnet test shows) · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED (the prediction); PLAUSIBLE (the block, which the project's own devnet test shows) · **State:** Acknowledged: 5c5192b picks the seed at random among the payer's ADA-only UTxOs (`pickSeed`, Web Crypto), has the CLI submit the launch and the mint back to back, and says both in L2. The app still waits for the launch to be in a block, and a payer with one or a few such UTxOs leaves few seeds to guess. Accepted for the preprod demo: no funds are at risk, each block costs the stranger 2 ADA per credential, and the app and the CLI retry from another seed.
 - **Location:** `off-chain/src/tx/account.ts:61-77`, `321-323`; `off-chain/src/cli.ts:364-396`; `frontend/src/lib/actions.ts:454-484`; `docs/design.md:551-589`
 
 **Description.** L2: whoever registers a delegate's stake credential before the wallet is minted blocks the mint, at the cost of a stake deposit. The document reads as if the stranger had to learn a hash in time. It does not have to watch the mempool. Once the Settings is launched, everything the mint will register follows from public data and two guesses: the seed of the wallet is picked by a public rule (the largest UTxO of the payer that holds only ADA), the owner and the Settings are on chain, and the two remaining parameters are the defaults of the CLI and constants in the app. Both the CLI and the app wait for the launch to be in a block before they send the mint. An onlooker can compute the hashes of the mint and of each retry, and register them first.
@@ -377,7 +379,7 @@ The same certificate also closes the way back for a script that left a wallet: o
 
 ### OS-15 — Nothing in the development CLI refuses mainnet
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `loadEnv` refuses mainnet unless `ONESIGN_ALLOW_MAINNET=1`, checks the name with `Object.hasOwn`, and `wallets` and `balances` take the configured network (`off-chain/src/node.ts`, `off-chain/src/cli.ts`).
 - **Location:** `off-chain/src/node.ts:85-104`; `off-chain/src/network.ts:8`; `off-chain/src/cli.ts:104-126`, `650`; `off-chain/src/wallets.ts:140`
 
 **Description.** With `CARDANO_NETWORK=mainnet` the CLI opens a session on mainnet and signs with the mnemonics of its test wallets. It takes a deliberate step: the committed root `.env` names preprod. The network is checked with `in`, which also accepts `constructor` and `toString` and then fails further on. With no network set it is `preview`. `just wallets` and `just balances` assume a test network and preprod whatever the variable says. `docs/design.md`, section 7, puts mainnet out of scope.
@@ -390,7 +392,7 @@ The same certificate also closes the way back for a script that left a wallet: o
 
 ### OS-16 — Hashes and asset names are not checked for form, in either direction
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `isHash28Hex` and `isAssetNameHex` (`off-chain/src/codec.ts`) are checked when encoding (`checkNewPermission`, `permissionToData`, `buildProposeMembers`) and when decoding (permissions, members, delegate keys).
 - **Location:** `off-chain/src/tx/owner.ts:223-226`; `off-chain/src/codec.ts:66-68`, `94-97`, `219-225`; `off-chain/src/tx/members.ts:84-93`; `@meshsdk/common/dist/index.js:1588-1592`
 
 **Description.** A policy id, an asset name and a member are taken as any string, and MeshJS encodes a string that is not hex as its UTF-8 bytes. `buildAddPermission` builds a permission for the policy `not-a-policy`, for an asset name of 33 bytes, and for a policy of 27 bytes with the missing byte moved into the name; `buildProposeMembers` takes a bech32 address, a hash of 27 bytes, or the owner twice in different case. The puller of a new permission is checked. The decoder checks no length either, and a unit is the two strings joined: the permission with the byte moved reads as one in tUSDM.
@@ -403,7 +405,7 @@ The same certificate also closes the way back for a script that left a wallet: o
 
 ### OS-17 — A partial failure of the provider reads as a closed account, and its word is taken for an address
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `decodeAccountState` checks the address and the single NFT of both UTxOs and refuses a `now` that is not positive; `findNftUtxo` asks again and reports a failed query as an error, not as a closed account; `chainTime` refuses a time that is not positive. `waitForTx` still takes one sighting as a confirmation (its `minConfirmations` is unused).
 - **Location:** `off-chain/src/state.ts:106-171`, `178-185`, `188-199`, `227-232`; `off-chain/src/wait.ts:71-76`; `@meshsdk/provider/dist/index.js:1273-1316`
 
 **Description.**
@@ -421,7 +423,7 @@ The same certificate also closes the way back for a script that left a wallet: o
 
 ### OS-18 — The app takes a person's identity from the wallet's change address alone
 
-- **Severity:** Low · **Status:** PLAUSIBLE (no wallet extension was driven) · **State:** Open
+- **Severity:** Low · **Status:** PLAUSIBLE (no wallet extension was driven) · **State:** Fixed in 5c5192b: the owner gate, the merchant's permissions and the resume of a creation use the payment keys of the change, used and unused addresses (`keyHashes` in `frontend/src/lib/wallet.ts`, `frontend/src/lib/tx.ts`, `useTx.tsx`, `MerchantView.tsx`).
 - **Location:** `frontend/src/lib/wallet.ts:52-71`; `frontend/src/lib/tx.ts:242-246`, `262`; `frontend/src/hooks/useTx.tsx:198-199`; `frontend/src/hooks/useWallet.tsx:123-149`; `frontend/src/components/MerchantView.tsx:53`, `402`; `frontend/src/lib/actions.ts:121`
 
 **Description.** The owner of a new account is the key of `getChangeAddress()` at that moment. Every later action of an owner, and the recognition of a merchant, is gated on the key of the same call, which the app repeats every 20 seconds and after each transaction. CIP-30 promises only "an address owned by the wallet". A wallet that returns a fresh change address each time would create an account and then be told "This account belongs to another wallet", although it holds the owner's key and would sign.
@@ -434,7 +436,7 @@ The same certificate also closes the way back for a script that left a wallet: o
 
 ### OS-19 — What is read back from the browser's storage is trusted
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `frontend/src/lib/accounts.ts` keeps a stored account only with valid parameters, the derived wallet address (when the blueprint is bundled) and a well-formed token; a pending record's hashes and integers are checked, and resuming drops it unless its Settings is on chain (`settingsLaunched` in `actions.ts`). Which token a stored record names is OS-03.
 - **Location:** `frontend/src/lib/accounts.ts:32-53`, `154-173`; `frontend/src/lib/actions.ts:190-199`, `419-431`
 
 **Description.** A stored account needs a string `address` and an object `params` to be accepted: the address is not derived again and the token is not validated as it is on a paste. A stored pending account is checked for the types of its fields only, and any transaction hash the provider knows keeps it alive.
@@ -447,7 +449,7 @@ The same certificate also closes the way back for a script that left a wallet: o
 
 ### OS-20 — An amount typed with a thousands separator is read as a decimal
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `parseAmount` refuses a figure shaped like `1,000` and, given the interface language, the other decimal mark; both dialogs show the amount as read.
 - **Location:** `frontend/src/lib/format.ts:74-80`; `frontend/src/components/TransferDialogs.tsx:50-51`, `117`, `144`, `221`
 
 **Description.** The hints of the two dialogs print grouped figures ("1,000"), and the parser reads `1,000` and `1.000` as one. The result is always less than was meant, never more. The dialog does not show the amount as read; the toast does, before the wallet is asked ("Depositing 1 tUSDM").
@@ -460,7 +462,7 @@ The same certificate also closes the way back for a script that left a wallet: o
 
 ### OS-21 — Outputs sent to a Smart Wallet address stay there for ever and cost the app on every confirmation
 
-- **Severity:** Low · **Status:** CONFIRMED (the mechanics); PLAUSIBLE (the effect on a provider's limits) · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED (the mechanics); PLAUSIBLE (the effect on a provider's limits) · **State:** Fixed in 5c5192b: the operations of the app and the CLI on an account wait at its script addresses with the NFT as the asset filter, and the history is read by the wallet NFT (`assets/<unit>/transactions` in `frontend/src/lib/history.ts`).
 - **Location:** `frontend/src/lib/history.ts:200-229`; `frontend/src/config/network.ts:17`; `frontend/src/lib/charges.ts:60-66`; `frontend/src/lib/tx.ts:147-150`; `off-chain/src/wait.ts:60-83`; `@meshsdk/provider/dist/index.js:1273-1300`, `1737-1773`
 
 **Description.** Anyone can send an output to an account's address, and it can never be spent (OS-01). The state and the balance of the account are not touched: they are read by the NFT. Two other readings are by address:
@@ -476,7 +478,7 @@ The same certificate also closes the way back for a script that left a wallet: o
 
 ### OS-22 — The check of a pasted record binds less than its comments and tests say
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `parseAccountRecord` compares the Settings address and policy and both delegates' script hashes and reward addresses of a deployment record with the derived ones, so another `maxPermissions` or `minPeriodMs`, or another build's validators, is refused and the demo account is absent; the two comments are corrected. A record that states no scripts is still compared with nothing.
 - **Location:** `frontend/src/lib/onesign.ts:185-188`, `222-228`; `frontend/src/lib/demo.ts:11-14`; `frontend/src/i18n/en.ts:137`; `frontend/src/lib/accounts.test.ts:145-153`; `off-chain/src/account.ts:205-212`
 
 **Description.** A record is accepted when the wallet address derived from its parameters is the one it states. That address depends on the owner, the two seeds and the delay. It does not depend on `minPeriodMs`, on `maxPermissions` or on OneSign's two validators: the wallet script comes from the library's package.
@@ -494,7 +496,7 @@ What protects funds holds: `decodeAccountState` refuses a wallet whose spender o
 
 ### OS-23 — Places where what is shown and what is done can differ
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: a plan is matched to a permission by all its terms (`permissionMatchesPlan`), with a warning and no "Continue" when they differ; the subscribe dialog shows the amount, period and token on chain; the toast reports the amount charged.
 - **Location:** `frontend/src/components/PlanCard.tsx:203`, `252-254`; `frontend/src/lib/flows.ts:83-93`; `frontend/src/components/PermissionsCard.tsx:263-271`; `frontend/src/components/MerchantView.tsx:407-421`
 
 **Description.**
@@ -511,7 +513,7 @@ What protects funds holds: `decodeAccountState` refuses a wallet whose spender o
 
 ### OS-24 — The validators are built from dependencies pinned by a tag that can move
 
-- **Severity:** Low · **Status:** CONFIRMED (the mechanics); the consequence needs an upstream change · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED (the mechanics); the consequence needs an upstream change · **State:** Fixed in 5c5192b: `on-chain/aiken.toml` and `aiken.lock` pin the three dependencies by commit, and the root `just build` runs `verify-deployment`. `aiken build -D` was not adopted.
 - **Location:** `on-chain/aiken.toml:3`, `13-31`; `on-chain/aiken.lock:19-37`; `on-chain/Justfile:11-13`; `.gitignore:8-9`
 
 **Description.** `aiken-lang/stdlib` v4.0.0 and `contracts-library-aiken` v0.2.0 are compiled into both validators. They are fetched from GitHub by tag; the lock holds no commit and no hash, Aiken keeps `<owner>-<repo>-<tag>.zip` in a cache it never checks again, and GitHub reports all three tags as not immutable. The blueprint is not committed: every clone builds its own. The compiler version of `aiken.toml` is advisory: another Aiken builds with a warning, and the recipe copies the blueprint all the same.
@@ -524,7 +526,7 @@ What protects funds holds: `decodeAccountState` refuses a wallet whose spender o
 
 ### OS-25 — Dependencies with published advisories: none is reachable, two sit next to the keys
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `off-chain` is on Vitest 5.1.2, both packages override `undici` to 7.30.5 (`@fastify/busboy` left the lock), and `crypto` is out of the polyfills and aliased to a Web Crypto shim (`frontend/src/shims/crypto.ts`).
 - **Location:** `off-chain/package.json:42-46`; `off-chain/package-lock.json:704`, `3222`, `3404`, `3447`, `3960`; `frontend/package-lock.json:272`, `2837`, `5258`; `frontend/vite.config.ts:58-61`; `off-chain/src/testing/devnet.ts:23-25`
 
 **Description.** `npm audit` reports 13 entries in each package.
@@ -545,7 +547,7 @@ The frontend's own toolchain (`vite` 8.4.2, `vitest` 5.1.2) has no advisory.
 
 ### OS-26 — The files that hold secrets are ignored by their exact names, and the tracked `.env` is read first by the CLI that signs
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: `.gitignore` ignores `.env.*`, `off-chain/.env*` and `frontend/.env*` but the examples, and `loadEnv` refuses a provider key or a mnemonic found in the tracked root `.env`.
 - **Location:** `.gitignore:15-20`; `off-chain/src/node.ts:80-83`; `off-chain/src/cli.ts:612-614`, `642`; `frontend/e2e/preprod.mjs:94-96`
 
 **Description.** Git ignores `off-chain/.env`, `off-chain/account.json` and `.env.local`. A copy or a variant is not ignored: `off-chain/.env.bak`, `off-chain/.env.preprod`, `off-chain/.env~`, a root `.env.bak`. `loadEnv` reads the tracked root `.env` first, then `.env.local`, then `off-chain/.env`, and the first value found wins. A mnemonic or a provider key typed into the tracked file therefore works, silently, and is one `git add -A` from the history. The check that `just wallets` makes before it writes a mnemonic has no counterpart on reading. `just wallets` and `just balances` read `off-chain/.env` alone, so with a mnemonic in the root file the address they show is not the wallet that signs.
@@ -558,7 +560,7 @@ The frontend's own toolchain (`vite` 8.4.2, `vitest` 5.1.2) has no advisory.
 
 ### OS-27 — The recipes install with scripts enabled and the audit hidden, and the CLI can run on a stale blueprint
 
-- **Severity:** Low · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Low · **Status:** CONFIRMED · **State:** Fixed in 5c5192b: both `_install` recipes run `npm ci` without `--no-audit`, the CLI recipes run `npx --no-install tsx`, and every one of them depends on `_bundle`. Install scripts still run on a clone: esbuild needs its `postinstall`.
 - **Location:** `off-chain/Justfile:29-30`, `57-135`; `frontend/Justfile:11-12`; `off-chain/package-lock.json:1954`, `2189`, `2324`, `3921`
 
 **Description.**
@@ -576,7 +578,7 @@ The frontend's own toolchain (`vite` 8.4.2, `vitest` 5.1.2) has no advisory.
 
 ### OS-28 — The attack of row 14a is refused five times over, and first by another permission's `end`
 
-- **Severity:** Info · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED · **State:** Acknowledged: row 14a and its unit test are unchanged. Every cell of the row is true; only its evidence is weaker than stated.
 - **Location:** `off-chain/src/attacks.integration.test.ts:1246-1284`; `docs/security.md:38`, `97`, `135`; `on-chain/validators/pull_permissions.test.ak:1122-1132`
 
 **Description.** security.md says that each attack differs from an accepted transaction in one detail, which is how a refusal points at one rule. Row 14a does not. After B is revoked, wallet A's list is `[C]`, and the attack sends B's old charge with `Pull { index: 0 }`, which now names C's permission. By the time the window of test 14 opens, C's plan has ended: its `end` is four periods after the start of the plans, and the tests before it have used at least that many. So `charge_period` answers `None` and the handler stops before it looks at who signed. It is the check, on the same data, that refuses C's own charge in test 15. Had C's plan still been running, the same transaction would break four rules at once: rule 2 (B is not C's puller), rule 6 (the datum it writes), rule 7 (20 taken where C's amount is 10) and rule 8 (paid to B's treasury).
@@ -591,7 +593,7 @@ The unit test that security.md names for the row, `pull_rejects_a_puller_whose_p
 
 ### OS-29 — `buildLaunchSettings` checks nothing of the account it starts, and the CLI keeps no record between its two transactions
 
-- **Severity:** Info · **Status:** CONFIRMED (the builder); PLAUSIBLE (the CLI, read in the code) · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED (the builder); PLAUSIBLE (the CLI, read in the code) · **State:** Acknowledged: 5c5192b bounds `applyDelayMs` in `settingsParams`; `buildLaunchSettings` still does not check `maxPermissions`, and the CLI still writes `account.json` after the mint. No shipped path launches a Settings whose mint is refused.
 - **Location:** `off-chain/src/tx/account.ts:109-154`; `off-chain/src/account.ts:136`, `196-197`; `off-chain/src/cli.ts:345-402`; `off-chain/src/node.ts:251-253`
 
 **Description.** The checks of `minPeriodMs` and `maxPermissions` are in `instantiate`, which the mint runs. `buildCreateAccount`, which the CLI calls, builds both transactions before either is sent, and the app passes constants, so no shipped path launches a Settings whose mint will be refused. A caller of the documented two-step path can: `buildLaunchSettings` alone builds a launch for `maxPermissions` 0 or 2.5, and with 500 it locks 130 ADA in the Settings. `applyDelayMs` is taken as any integer. The CLI writes `account.json` only after the mint is confirmed, and overwrites an existing file without a word: an interruption between its two transactions leaves a Settings whose parameters are only in the terminal.
@@ -604,7 +606,7 @@ The unit test that security.md names for the row, `pull_rejects_a_puller_whose_p
 
 ### OS-30 — Whoever can spend the wallet can deregister and re-register `owner_deposit`'s stake credential
 
-- **Severity:** Info · **Status:** CONFIRMED on the scripts; the ledger's accounting is by its rules, not run · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED on the scripts; the ledger's accounting is by its rules, not run · **State:** Acknowledged: a property of the library's reference delegate, with no gain at today's stake deposit; the validators stay as deployed on preprod.
 - **Location:** `on-chain/validators/owner_deposit.ak:43-52`; ContractsLibrary `smart_wallet/withdrawal.ak:343-347`, `smart_wallet/checks.ak:187-192`
 
 **Description.** `owner_deposit.publish` is the library's `reference_publish`, which approves an `UnregisterCredential` when the script leaves the wallet or when the same transaction registers it again. In a transaction that spends the wallet and keeps the script listed, a merchant's charge for one, the pair `[Unregister, Register]` is approved with no signature of the owner. `pull_permissions` refuses that pair for itself (`audit_deregistration_followed_by_a_registration_is_refused`).
@@ -617,7 +619,7 @@ The unit test that security.md names for the row, `pull_rejects_a_puller_whose_p
 
 ### OS-31 — What a period means, for the person who signs a permission
 
-- **Severity:** Info · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED · **State:** Acknowledged: how the validator counts periods; nothing beyond `amount` is taken in a period.
 - **Location:** `on-chain/lib/onesign/logic.ak:43-72`, `121-124`
 
 **Description.** Periods are fixed buckets counted from `start`, and each can be charged once at any moment inside it. So two charges can be seconds apart, at the end of one period and the start of the next; a `start` up to ten minutes before the upper bound of the transaction that adds the permission moves the first boundary by as much; and the last period before an `end` is charged in full even when `end` cuts it short. None of this lets a merchant take more than `amount` per bucket.
@@ -630,7 +632,7 @@ The unit test that security.md names for the row, `pull_rejects_a_puller_whose_p
 
 ### OS-32 — What the owner can break for good, and what the script leaves to the off-chain code
 
-- **Severity:** Info · **Status:** PLAUSIBLE (read in the code, not run) · **State:** Open
+- **Severity:** Info · **Status:** PLAUSIBLE (read in the code, not run) · **State:** Acknowledged: only the owner or a wrong deployment can bring these about; the validators stay as deployed on preprod.
 - **Location:** ContractsLibrary `settings/spend.ak:106-132`; `on-chain/validators/pull_permissions.ak:47-55`; `on-chain/lib/onesign/logic.ak:118-134`; `off-chain/src/account.ts:196-197`
 
 **Description.**
@@ -648,7 +650,7 @@ The unit test that security.md names for the row, `pull_rejects_a_puller_whose_p
 
 ### OS-33 — `verify-deployment` proves less than the README and its own last line say
 
-- **Severity:** Info · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED · **State:** Acknowledged: the README and the CLI still say more than the check does; the check uses no network by design.
 - **Location:** `README.md:74`; `off-chain/src/cli.ts:810`; `off-chain/src/deployment.ts:256-338`
 
 **Description.** The check derives the scripts again from the recorded parameters and compares 14 values with the record; changing any of them fails it (`audit_deployment.test.ts`). It reads no chain. Yet the README says it "checks that the scripts on chain are the ones this repository builds", and the command ends with "this source is what is deployed". Four parts of the record pass whatever they hold: the permissions are not compared with anything; the tUSDM policy is compared with one derived from the record's own key hash; a transaction is compared with its own explorer link; and a `transactions` that is not a list is skipped.
@@ -661,7 +663,7 @@ The unit test that security.md names for the row, `pull_rejects_a_puller_whose_p
 
 ### OS-34 — What the tests and security.md say, and what they show
 
-- **Severity:** Info · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED · **State:** Acknowledged: these bear on how far the tests and security.md can be relied on, not on the contract; the L1 row of security.md now names the battery's 13b and 13c.
 - **Location:** `docs/security.md:25-26`, `49-51`, `130`, `140-141`; `off-chain/src/attacks.integration.test.ts:278`; `off-chain/src/state.test.ts:183-201`; `devnet/scripts/devnet-test.sh:25-35`
 
 **Description.**
@@ -681,7 +683,7 @@ The unit test that security.md names for the row, `pull_rejects_a_puller_whose_p
 
 ### OS-35 — The owner's transactions carry no end of validity
 
-- **Severity:** Info · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED · **State:** Acknowledged: these transactions are signed and submitted by the owner's own client, and any other spend of the same UTxO voids them.
 - **Location:** `off-chain/src/tx/owner.ts:73-85`, `327-331`, `370-380`; `off-chain/src/tx/account.ts:140-151`, `348-361`; `off-chain/src/tx/members.ts:153-159`
 
 **Description.** A revocation, a payment, a deposit, the two creation transactions and an apply are valid for as long as their inputs are unspent. One that was signed and not submitted, or that a provider held back, can land later: a payment the person gave up on, or a mint after the app reported a timeout (OS-04).
@@ -694,7 +696,7 @@ The unit test that security.md names for the row, `pull_rejects_a_puller_whose_p
 
 ### OS-36 — In the CLI, revoking a merchant whose membership is still pending ends in an error
 
-- **Severity:** Info · **Status:** CONFIRMED (the builders, without a network); the CLI itself was not run · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED (the builders, without a network); the CLI itself was not run · **State:** Acknowledged: the CLI's `revoke` is unchanged; it is a development tool, and the app handles the case.
 - **Location:** `off-chain/src/tx/members.ts:93-99`; `off-chain/src/cli.ts:464-471`, `563-577`; ContractsLibrary `settings/spend.ak:52-54`
 
 **Description.** The Settings refuses a proposal equal to the list in force, so a pending change cannot be withdrawn. With `[owner]` in force and `[owner, B]` pending, the CLI's `revoke` removes the permission and then asks to propose `[owner]`, which is refused with `MEMBERS_UNCHANGED`. The app handles the case: it stops after the revocation, shows the stale change with an "Apply" button and then lists the member for removal.
@@ -709,7 +711,7 @@ A later subscription starts its proposal from the stale list, which carries B ba
 
 ### OS-37 — Handling of the secrets file
 
-- **Severity:** Info · **Status:** PLAUSIBLE (read in the code, not run) · **State:** Open
+- **Severity:** Info · **Status:** PLAUSIBLE (read in the code, not run) · **State:** Acknowledged: the file holds throwaway preprod mnemonics, written only where git ignores it.
 - **Location:** `off-chain/src/wallets.ts:92-119`; `off-chain/src/node.ts:80`, `244`; `off-chain/src/cli.ts:605`; `off-chain/src/network.ts:12-13`
 
 **Description.**
@@ -728,7 +730,7 @@ A later subscription starts its proposal from the stale list, which carries B ba
 
 ### OS-38 — Statements of the documentation that the code does not bear out
 
-- **Severity:** Info · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED · **State:** Acknowledged: these sentences are unchanged; none changes what the contract enforces.
 - **Location:** given with each item
 
 **Description.**
@@ -761,7 +763,7 @@ A later subscription starts its proposal from the stale list, which carries B ba
 
 ### OS-40 — Frontend notes
 
-- **Severity:** Info · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED · **State:** Acknowledged: 5c5192b checks the parameters of a stored account (`accounts.ts`) and a pasted `applyDelayMs` through `settingsParams`; the other notes stand, and none has an effect on funds.
 - **Location:** given with each item
 
 **Description.**
@@ -781,7 +783,7 @@ A later subscription starts its proposal from the stale list, which carries B ba
 
 ### OS-41 — Repository notes
 
-- **Severity:** Info · **Status:** CONFIRMED · **State:** Open
+- **Severity:** Info · **Status:** CONFIRMED · **State:** Acknowledged: notes on the repository, with no effect on funds.
 - **Location:** given with each item
 
 **Description.**
@@ -800,7 +802,7 @@ A later subscription starts its proposal from the stale list, which carries B ba
 
 ## 5. Verified, and holds
 
-Each line names the test or the code that holds it. Tests named `audit_…` are new in this audit and are on the branch `auditoria`:
+Each line names the test or the code that holds it. Tests named `audit_…` were added by this review on the branch `auditoria`, which is now merged into `master`:
 
 | File | Tests |
 |---|---|

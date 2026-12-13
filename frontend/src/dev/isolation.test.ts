@@ -18,7 +18,7 @@ const outsideDev = Object.entries(sources).filter(
 describe("the sample data", () => {
   it("is read by this test from the app's sources", () => {
     expect(outsideDev.length).toBeGreaterThan(30);
-    expect(outsideDev.map(([path]) => path)).toContain("../components/WalletView.tsx");
+    expect(outsideDev.map(([path]) => path)).toContain("../components/pages/HomePage.tsx");
   });
 
   it("is imported by no view, hook or library of the app", () => {

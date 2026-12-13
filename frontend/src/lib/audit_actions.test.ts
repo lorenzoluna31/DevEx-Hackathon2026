@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { instantiate, instantiateSettings, WALLET_TOKEN_NAME } from "@off-chain/account.js";
 import { hasBundledBlueprint } from "@off-chain/blueprint.js";
+import { isOneSignError } from "@off-chain/errors.js";
 import { type AccountState, decodeAccountState } from "@off-chain/state.js";
 import { type Actor, newActor, offlineBuilder, payerOf, settle, T0 } from "@off-chain/testing/offline.js";
 import { buildUnsigned, paymentKeyHash, type UnsignedTx } from "@off-chain/tx/common.js";
@@ -216,7 +217,12 @@ describe.runIf(hasBundledBlueprint())("audit: what the operations refuse by them
     now = Math.max(now, permission.start + 5_000);
     const before = state();
     const paidBefore = holding(merchant, token.unit);
-    const result = await charge(sessionOf(merchant).session, record, () => now);
+    const result = await charge(sessionOf(merchant).session, record, () => now, {
+      payee: plan.payee,
+      asset: token,
+      amount: plan.amount,
+      periodMs: plan.periodMs,
+    });
     const after = state();
 
     expect(result.amount).toBe(plan.amount);
@@ -230,7 +236,14 @@ describe.runIf(hasBundledBlueprint())("audit: what the operations refuse by them
   it("a charge by a wallet that is not the puller stops before anything is built", async () => {
     const landed = confirmed.length;
     const { session, sent } = sessionOf(stranger);
-    await expect(charge(session, record, () => now)).rejects.toMatchObject({ code: "NO_PERMISSION" });
+    await expect(
+      charge(session, record, () => now, {
+        payee: plan.payee,
+        asset: token,
+        amount: plan.amount,
+        periodMs: plan.periodMs,
+      }),
+    ).rejects.toMatchObject({ code: "NO_PERMISSION" });
     expect(sent.signed).toBe(0);
     expect(confirmed).toHaveLength(landed);
   });
@@ -249,11 +262,12 @@ describe.runIf(hasBundledBlueprint())("audit: what the operations refuse by them
   });
 
   it("paying the account's own Smart Wallet address is refused before the wallet is asked to sign", async () => {
-    // Such an output would hold no NFT and could never be spent again.
+    // Such an output would hold no NFT and could never be spent again. Since
+    // OS-01 it is refused before anything is built: the address is a script's.
     const before = held();
     const { session, sent } = sessionOf(owner);
-    await expect(pay(session, record, record.address, 10n * ONE_TUSDM)).rejects.toSatisfy((error) =>
-      TxBuildError.is(error, "EVALUATION_FAILED"),
+    await expect(pay(session, record, record.address, 10n * ONE_TUSDM)).rejects.toSatisfy(
+      (error) => isOneSignError(error) && error.code === "RECIPIENT_IS_SCRIPT",
     );
     expect(sent.signed).toBe(0);
     expect(held()).toBe(before);

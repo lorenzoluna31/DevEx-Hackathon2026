@@ -1,6 +1,6 @@
 import { BrowserWallet, deserializeAddress } from "@meshsdk/core";
 
-import { TUSDM } from "@/config/network";
+import { TTEST, TUSDM } from "@/config/network";
 import type { ConnectedWallet, InstalledWallet } from "@/types";
 
 // The person's own wallet, through CIP-30 (MeshJS `BrowserWallet`): Lace,
@@ -76,6 +76,7 @@ export async function readWallet(session: WalletSession): Promise<ConnectedWalle
     keyHashes,
     lovelace: held("lovelace"),
     tusdm: held(TUSDM.unit),
+    ttest: held(TTEST.unit),
     networkId,
   };
 }

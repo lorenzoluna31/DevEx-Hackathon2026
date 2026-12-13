@@ -13,6 +13,12 @@ export type TokenInfo = {
   symbol: string;
   /** How many decimals a whole token has. */
   decimals: number;
+  /**
+   * What the app knows it to be, from its network configuration alone
+   * (`config/network.ts`): test ADA, one of the two test dollars, or a token
+   * it does not know, which is never shown as money.
+   */
+  kind: "ada" | "usdm" | "test" | "unknown";
 };
 
 /** An amount of one token, in its base units. */
@@ -174,9 +180,21 @@ export type ConnectedWallet = {
   lovelace: bigint;
   /** The tUSDM of the demo it holds, in base units. */
   tusdm: bigint;
+  /** The tTEST of the faucet it holds, in base units. */
+  ttest: bigint;
   /** 0 on a test network, 1 on mainnet. */
   networkId: number;
 };
 
-/** The views of the app. `playground` exists in development only. */
-export type Route = "wallet" | "merchant" | "security" | "playground";
+/**
+ * The pages of the app. `playground` exists in development only; `subscribe`
+ * is the page a plan's link opens, and `start` the onboarding.
+ */
+export type Route =
+  | "home"
+  | "subscriptions"
+  | "activity"
+  | "business"
+  | "subscribe"
+  | "start"
+  | "playground";

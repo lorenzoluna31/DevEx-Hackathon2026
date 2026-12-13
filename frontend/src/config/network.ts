@@ -1,4 +1,5 @@
 import { explorerTxUrl as explorerTxUrlOn } from "@off-chain/deployment.js";
+import { FAUCET_ASSET_NAME, FAUCET_DECIMALS, faucetPolicyId } from "@off-chain/tx/faucet.js";
 import { tusdm } from "@off-chain/tx/tusdm.js";
 
 // The one network this app talks to, and what is fixed about the demo on it.
@@ -37,3 +38,18 @@ export const TUSDM_TEAM_KEY_HASH = "0741151db3c50c02ed3f228319c34724510e47683868
 
 /** tUSDM as deployed on preprod: its policy, its asset name and its unit. */
 export const TUSDM = tusdm(TUSDM_TEAM_KEY_HASH);
+
+/**
+ * tTEST: the test dollars of the faucet. Its policy is a native script with no
+ * condition (`off-chain/src/tx/faucet.ts`), so anyone can mint it: it is what a
+ * person who just arrived pays with. The app offers its button on preprod only.
+ */
+export const TTEST = {
+  policyId: faucetPolicyId(),
+  assetName: FAUCET_ASSET_NAME,
+  unit: faucetPolicyId() + FAUCET_ASSET_NAME,
+  decimals: FAUCET_DECIMALS,
+} as const;
+
+/** Whether the faucet button is offered: on a test network only. */
+export const FAUCET_ENABLED: boolean = NETWORK === "preprod";

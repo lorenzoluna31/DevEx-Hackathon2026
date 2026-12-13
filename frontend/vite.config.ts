@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -48,9 +49,82 @@ function bundledBlueprint(): Plugin {
   };
 }
 
+/**
+ * The Content-Security-Policy of the production build. The page talks to its
+ * own origin and to the provider of `src/lib/provider.ts`, nothing else.
+ * `inlineScripts` and `inlineStyles` are the hash sources of the inline
+ * `<script>` and `<style>` elements of the built index.html.
+ */
+function contentSecurityPolicy(inlineScripts: string[], inlineStyles: string[]): string {
+  return [
+    "default-src 'self'",
+    // 'wasm-unsafe-eval': the Cardano libraries under MeshJS compile
+    // WebAssembly (the serialization library). It allows WebAssembly.compile
+    // and instantiate only, not eval() or new Function().
+    ["script-src 'self' 'wasm-unsafe-eval'", ...inlineScripts].join(" "),
+    [
+      "connect-src 'self'",
+      // Demeter's Blockfrost-compatible API for preprod: the key is the first
+      // label of the host (`demeterUrl` in off-chain/src/network.ts).
+      "https://*.cardano-preprod.blockfrost-m1.demeter.run",
+      // Blockfrost for a preprod project id (MeshJS's BlockfrostProvider).
+      "https://cardano-preprod.blockfrost.io",
+    ].join(" "),
+    "img-src 'self' data:",
+    ["style-src 'self'", ...inlineStyles].join(" "),
+    "font-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    // frame-ancestors is ignored in a <meta> policy: it needs an HTTP header
+    // from whatever serves the build.
+  ].join("; ");
+}
+
+/** The CSP hash sources of the bodies of the inline `<tag>` elements of `html`. */
+function inlineHashes(html: string, tag: "script" | "style"): string[] {
+  const element = new RegExp(`<${tag}(\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "gi");
+  const hashes = new Set<string>();
+  for (const [, attrs = "", body = ""] of html.matchAll(element)) {
+    if (/\ssrc\s*=/i.test(attrs) || body === "") continue;
+    hashes.add(`'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`);
+  }
+  return [...hashes];
+}
+
+/**
+ * Writes the policy into the built index.html, as its first element. Inline
+ * scripts and styles of the page (the theme script of index.html) are allowed
+ * by their hash, so editing one updates the policy. The dev server has none:
+ * its client and React's refresh preamble are inline.
+ */
+function contentSecurityPolicyMeta(): Plugin {
+  return {
+    name: "onesign:content-security-policy",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler: (html) => {
+        const policy = contentSecurityPolicy(
+          inlineHashes(html, "script"),
+          inlineHashes(html, "style"),
+        );
+        return [
+          {
+            tag: "meta",
+            attrs: { "http-equiv": "Content-Security-Policy", content: policy },
+            injectTo: "head-prepend",
+          },
+        ];
+      },
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     bundledBlueprint(),
+    contentSecurityPolicyMeta(),
     // MeshJS and the Cardano libraries under it import Node built-ins
     // (crypto, stream, events) and expect the Buffer and process globals.
     // The unit tests run in Node, which has the real ones.

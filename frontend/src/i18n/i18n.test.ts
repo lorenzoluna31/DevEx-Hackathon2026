@@ -35,43 +35,44 @@ describe("the dictionaries", () => {
   it("speak Spanish by default, with the labels the interface was specified with", () => {
     expect(DEFAULT_LOCALE).toBe("es");
     const t = MESSAGES.es;
-    expect([t.nav.wallet, t.nav.merchant, t.nav.security]).toEqual([
-      "Mi wallet",
-      "Comercio",
-      "Seguridad",
+    expect([t.nav.home, t.nav.subscriptions, t.nav.activity, t.nav.business]).toEqual([
+      "Inicio",
+      "Suscripciones",
+      "Actividad",
+      "Mi negocio",
     ]);
-    expect(t.header.connect).toBe("Conectar wallet");
-    // In Spanish all the way: the pill of the network and the account's state.
-    expect(t.header.network.live).toBe("Preprod · En vivo");
-    expect(t.account.active).toBe("Activa");
-    expect(MESSAGES.en.header.network.live).toBe("Preprod · Live");
-    expect(MESSAGES.en.account.active).toBe("Active");
-    expect(t.noAccount.create).toBe("Crear cuenta");
-    expect(t.balance.deposit).toBe("Depositar");
-    expect(t.balance.pay).toBe("Pagar a alguien");
-    expect(t.permissions.revoke).toBe("Revocar");
-    expect(t.permissions.pending.apply).toBe("Aplicar");
-    expect(t.permissions.pending.appliesIn("00:42")).toBe("Se aplica en 00:42");
-    expect(t.plans.subscribe).toBe("Suscribirme");
-    expect(t.merchant.permission.charge("20 tUSDM")).toBe("Cobrar 20 tUSDM");
-    expect(t.merchant.permission.chargeableNow.toLowerCase()).toBe("cobrable ahora");
-    expect(t.merchant.permission.nextIn("03:12").toLowerCase()).toBe("próximo en 03:12");
-    expect(t.security.cheat.title).toBe("Intentá hacer trampa");
-    expect(t.revoke.revoked).toBe("Revocado. El comercio ya no puede cobrar.");
-    expect(t.errors.signDeclined).toBe("Cancelaste la firma");
-    expect(t.tx.gate.wrongNetwork).toBe("Cambiá tu wallet a Preprod");
-    expect(t.tx.phase.confirming).toBe("Confirmando…");
-    expect(t.chart.lost).toBe(
-      "Los períodos sin cobrar se pierden: el comercio no puede cobrarlos después.",
+    expect(t.welcome.title).toBe("Suscripciones que nunca te cobran de más.");
+    expect(t.welcome.subtitle).toBe("Cancelás cuando quieras.");
+    expect(t.home.balanceLabel).toBe("Saldo disponible");
+    expect(t.home.topUp).toBe("Cargar saldo");
+    expect(t.home.send).toBe("Enviar");
+    expect(t.home.emptyCard).toBe("Sumá tu primera suscripción");
+    expect(t.subscriptions.cancel).toBe("Cancelar suscripción");
+    expect(t.subscribe.button).toBe("Suscribirme");
+    expect(t.subscribe.never).toBe("Nunca te va a cobrar más que esto.");
+    expect(t.business.customers.charge("$20,00")).toBe("Cobrar ahora · $20,00");
+    expect(t.business.customers.notInPlan).toBe("Este cliente no está en ninguno de tus planes.");
+    expect(t.testnet.banner).toBe("Red de prueba: el dinero no es real.");
+    expect(t.testnet.faucet).toBe("Conseguir saldo de prueba");
+    expect(t.wallet.wrongNetwork).toBe("Tu wallet está en otra red. Cambiala a Preprod.");
+    expect(t.send.isAccount).toBe(
+      "Esa es una cuenta OneSign. Para cargarle saldo, el dueño usa Cargar saldo.",
     );
+    expect(t.account.backupHint).toBe(
+      "Guardá esta copia: sin ella no podés manejar tu cuenta desde otro navegador.",
+    );
+    expect(t.onboarding.confirmOf(1, 3)).toBe("Confirmación 1 de 3");
+    expect(t.format.per.month).toBe("por mes");
+    expect(MESSAGES.en.home.topUp).toBe("Add money");
+    expect(MESSAGES.en.welcome.title).toBe("Subscriptions that never overcharge you.");
   });
 
   it("write a length of time in each language", () => {
     const fiveMinutes = [{ count: 5, unit: "minute" }] as const;
-    expect(MESSAGES.es.format.every(fiveMinutes)).toBe("cada 5 min");
-    expect(MESSAGES.en.format.every(fiveMinutes)).toBe("every 5 min");
+    expect(MESSAGES.es.format.every(fiveMinutes)).toBe("cada 5 minutos");
+    expect(MESSAGES.en.format.every(fiveMinutes)).toBe("every 5 minutes");
     expect(MESSAGES.es.format.duration([{ count: 1, unit: "day" }])).toBe("1 día");
     expect(MESSAGES.es.format.duration([{ count: 2, unit: "week" }])).toBe("2 semanas");
-    expect(MESSAGES.en.format.ago([{ count: 12, unit: "second" }])).toBe("12 s ago");
+    expect(MESSAGES.en.format.ago([{ count: 12, unit: "second" }])).toBe("12 seconds ago");
   });
 });

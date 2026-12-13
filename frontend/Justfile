@@ -19,6 +19,98 @@ build: _install
 test: _install
     @npm run --silent test
 
+# The production bundle for serving to the public, into dist/. It refuses to
+# build while VITE_PROVIDER_API_KEY has a value where Vite would read it (the
+# environment, then .env.production.local, .env.production, .env.local, .env):
+# Vite writes that key into the JavaScript, and anyone who opens a served page
+# can copy it and use up its quota (OS-05 in docs/audit.md). A blank variable
+# in the environment wins over the files, as it does for Vite itself:
+#
+#     VITE_PROVIDER_API_KEY= just build-public
+#
+# After the build it checks that no key of those files is anywhere in dist/,
+# and deletes dist/ if one is. It never prints a key. Without a key the app
+# starts and says that it has no provider. `build`, `dev` and `start` still
+# use the key of ./.env or ./.env.local, for a build that stays on this machine.
+build-public: _install
+    #!/usr/bin/env node
+    const { spawnSync } = require("node:child_process");
+    const { existsSync, readFileSync, readdirSync, rmSync, statSync } = require("node:fs");
+    const { createRequire } = require("node:module");
+    const { join } = require("node:path");
+    const { pathToFileURL } = require("node:url");
+
+    const NAME = "VITE_PROVIDER_API_KEY";
+    // Vite's files for `vite build` (mode production), highest priority first.
+    const FILES = [".env.production.local", ".env.production", ".env.local", ".env"];
+
+    // The value a dotenv file gives NAME ("" when it gives none).
+    function valueIn(file) {
+      if (!existsSync(file)) return "";
+      let value = "";
+      for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+        const match = line.match(/^\s*(?:export\s+)?([A-Za-z0-9_.-]+)\s*=\s*(.*)$/);
+        if (match === null || match[1] !== NAME) continue;
+        const raw = match[2].trim();
+        const quoted = raw.match(/^(["'`])(.*)\1/);
+        value = (quoted !== null ? quoted[2] : raw.replace(/\s+#.*$/, "")).trim();
+      }
+      return value;
+    }
+
+    function filesUnder(dir) {
+      return readdirSync(dir).flatMap((name) => {
+        const path = join(dir, name);
+        return statSync(path).isDirectory() ? filesUnder(path) : [path];
+      });
+    }
+
+    function refuse(lines) {
+      console.error("");
+      for (const line of lines) console.error(line);
+      console.error("");
+      process.exit(1);
+    }
+
+    (async () => {
+      const vite = createRequire(join(process.cwd(), "package.json")).resolve("vite");
+      const { loadEnv } = await import(pathToFileURL(vite).href);
+      // What the build would put in the bundle, read the way Vite reads it.
+      const key = (loadEnv("production", process.cwd(), "VITE_")[NAME] ?? "").trim();
+      if (key !== "") {
+        const where = [
+          ...((process.env[NAME] ?? "").trim() !== "" ? ["the environment"] : []),
+          ...FILES.filter((file) => valueIn(file) !== "").map((file) => `frontend/${file}`),
+        ];
+        refuse([
+          "{{BOLD + RED}}✗ build-public: " + NAME + " has a value (in " + where.join(", ") + ").{{NORMAL}}",
+          "  Vite writes it into the JavaScript of the page, and anyone who opens a served",
+          "  page can read it and use up its quota (OS-05 in docs/audit.md). Build for the",
+          "  public without it, with a blank variable, which wins over the files:",
+          "",
+          "      VITE_PROVIDER_API_KEY= just -f frontend/Justfile build-public",
+        ]);
+      }
+
+      const build = spawnSync("npm", ["run", "--silent", "build"], { stdio: "inherit" });
+      if (build.status !== 0) process.exit(build.status ?? 1);
+
+      // The bundle must hold none of the keys the files carry.
+      const keys = FILES.map(valueIn).filter((value) => value !== "");
+      const leaked = filesUnder("dist").filter((file) => {
+        const text = readFileSync(file, "latin1");
+        return keys.some((value) => text.includes(value));
+      });
+      if (leaked.length > 0) {
+        rmSync("dist", { recursive: true, force: true });
+        refuse([
+          "{{BOLD + RED}}✗ build-public: a provider key of frontend/.env* is in the build (" + leaked.join(", ") + ").{{NORMAL}}",
+          "  dist/ was deleted. Nothing was printed of the key.",
+        ]);
+      }
+      console.log("{{BOLD + GREEN}}✓ dist/ is ready to serve: it carries no provider key.{{NORMAL}}");
+    })();
+
 # The development server, with the /playground page: http://localhost:5173
 dev: _install
     npm run dev

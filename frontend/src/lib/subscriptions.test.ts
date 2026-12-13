@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+
+import { sampleAccount, sampleHistory, T0 } from "@/dev/fixtures";
+
+import { monthStart, paidSince, spendByMerchant, subscriptionsOf } from "./subscriptions";
+
+// Subscriptions as the person sees them: what each merchant charged, when it
+// charges next, and how far the present period has gone.
+
+describe("subscriptionsOf", () => {
+  const account = sampleAccount(T0);
+  const history = sampleHistory(T0);
+  const subscriptions = subscriptionsOf(account, history, T0);
+
+  it("lists one per permission, the running ones first", () => {
+    expect(subscriptions).toHaveLength(account.permissions.length);
+    const order = ["active", "upcoming", "activating", "ended"];
+    const ranks = subscriptions.map((each) => order.indexOf(each.state));
+    expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
+  });
+
+  it("says when the next charge opens, or that one is due now, never both", () => {
+    for (const each of subscriptions) {
+      if (each.dueNow) expect(each.nextChargeAt).toBeNull();
+      if (each.nextChargeAt !== null) expect(each.nextChargeAt).toBeGreaterThan(T0);
+      expect(each.progress).toBeGreaterThanOrEqual(0);
+      expect(each.progress).toBeLessThan(1);
+    }
+  });
+
+  it("adds up what each merchant charged, from the history", () => {
+    for (const each of subscriptions) {
+      const charged = history
+        .filter((entry) => entry.kind === "charge" && entry.puller === each.permission.puller)
+        .flatMap((entry) => entry.deltas)
+        .filter((delta) => delta.token.unit === each.permission.token.unit)
+        .reduce((sum, delta) => sum - delta.quantity, 0n);
+      expect(each.paidTotal).toBe(charged);
+    }
+    expect(subscriptions.some((each) => each.paidTotal > 0n)).toBe(true);
+  });
+});
+
+describe("what was paid", () => {
+  const history = sampleHistory(T0);
+
+  it("counts the dollars of charges since a moment, and nothing else", () => {
+    const all = paidSince(history, 0);
+    expect(all).toBeGreaterThan(0n);
+    expect(paidSince(history, T0 + 60_000)).toBe(0n);
+    // A deposit is not a payment.
+    expect(paidSince(history.filter((entry) => entry.kind !== "charge"), 0)).toBe(0n);
+  });
+
+  it("gives each merchant its share, largest first, and sums to the whole", () => {
+    const shares = spendByMerchant(history);
+    expect(shares.length).toBeGreaterThan(0);
+    for (let index = 1; index < shares.length; index++) {
+      expect(shares[index - 1]!.total >= shares[index]!.total).toBe(true);
+    }
+    expect(shares.reduce((sum, share) => sum + share.total, 0n)).toBe(paidSince(history, 0));
+  });
+
+  it("starts a month on its first day, at midnight", () => {
+    const start = new Date(monthStart(T0));
+    expect([start.getDate(), start.getHours(), start.getMinutes()]).toEqual([1, 0, 0]);
+    expect(monthStart(T0)).toBeLessThanOrEqual(T0);
+  });
+});

@@ -1,18 +1,10 @@
 import {
-  type Budget,
-  type PartEntry,
-  pubKeyAddress,
-  serializeAddressObj,
-  TxError,
-} from "@meshsdk/core";
-
-import {
   type AccountParams,
   DEFAULT_MAX_PERMISSIONS,
   instantiateSettings,
   type OutRef,
 } from "@off-chain/account.js";
-import { type AssetId, NEVER_CHARGED, type Permission, unitOf } from "@off-chain/codec.js";
+import { type AssetId, type Permission, unitOf } from "@off-chain/codec.js";
 import { isOneSignError, OneSignError } from "@off-chain/errors.js";
 import { type AccountState, findSettingsUtxo, type PermissionState } from "@off-chain/state.js";
 import { periodStart, type PullWindow, requirePullWindow } from "@off-chain/time.js";
@@ -21,7 +13,6 @@ import {
   buildMintWallet,
   mintRefusedAsRegistered,
 } from "@off-chain/tx/account.js";
-import { buildUnsigned } from "@off-chain/tx/common.js";
 import { buildCloseSettings, buildCloseWallet } from "@off-chain/tx/exit.js";
 import {
   buildApplyMembers,
@@ -37,16 +28,15 @@ import {
   lovelaceToDeposit,
   permissionOf,
 } from "@off-chain/tx/owner.js";
-import { buildPull, pullParts } from "@off-chain/tx/pull.js";
+import { buildFaucetMint } from "@off-chain/tx/faucet.js";
+import { buildPull, type PullTerms, termsMismatch } from "@off-chain/tx/pull.js";
 import type { Value } from "@off-chain/value.js";
 
-import type { CheatId } from "@/config/attacks";
 import { NETWORK_ID, TUSDM } from "@/config/network";
 import type { AccountRecord, PendingAccount } from "@/types";
 
 import { planStart, type RevokeStage, revokeStage, type SubscribeStage, subscribeStage } from "./flows";
-import { blindBuilder, toAccountView } from "./onesign";
-import { clip, errorText, type NodeRefusal, nodeRefusal, scriptsOf } from "./refusal";
+import { toAccountView } from "./onesign";
 import { confirmTx, type TxSession } from "./tx";
 
 // Every transaction the app sends, each as a function over a session
@@ -77,7 +67,16 @@ export const NEW_ACCOUNT = {
   maxPermissions: DEFAULT_MAX_PERMISSIONS,
 } as const;
 
-const tokenOf = (record: AccountRecord): AssetId => record.tusdm ?? TUSDM;
+/**
+ * The test dollars a transaction moves when the caller names none: those of
+ * the account's own record (a devnet test names its own token), or tUSDM.
+ */
+const defaultAsset = (record: AccountRecord): AssetId => record.tusdm ?? TUSDM;
+
+const assetOf = (record: AccountRecord, unit: string | undefined): AssetId =>
+  unit === undefined
+    ? defaultAsset(record)
+    : { policyId: unit.slice(0, 56), assetName: unit.slice(56) };
 
 // ------------------------------------------------------------------ charge
 
@@ -113,6 +112,8 @@ async function inPresentPeriod(
     ttlMs?: number;
     minWindowMs?: number;
     asIf?(permission: PermissionState): Permission;
+    /** What the merchant sold: a permission with other terms is refused first (OS-02). */
+    expected?: PullTerms;
   } = {},
 ): Promise<{ state: AccountState; permission: PermissionState; window: PullWindow }> {
   const asIf = options.asIf ?? ((permission) => permission);
@@ -121,6 +122,13 @@ async function inPresentPeriod(
     const state = await tx.state(record);
     const matching = state.permissions.find((p) => tx.keyHashes.includes(p.puller));
     const permission = matching ?? permissionOf(state, tx.keyHash);
+    const mismatch = options.expected === undefined ? null : termsMismatch(permission, options.expected);
+    if (mismatch !== null) {
+      throw new OneSignError("TERMS_MISMATCH", `The permission's ${mismatch.field} is not the one sold`, {
+        ...mismatch,
+        puller: permission.puller,
+      });
+    }
     const range = {
       ttlMs: options.ttlMs,
       minWindowMs: options.minWindowMs ?? minPullWindowMs(permission.periodMs),
@@ -158,16 +166,22 @@ async function inPresentPeriod(
  * clocks (`inPresentPeriod`): a period that has just opened on screen opens on
  * chain with its first block, which is waited for.
  *
+ * The merchant names what it sold (`expected`): a permission whose payee,
+ * token, amount or period differ is refused before anything is signed
+ * (TERMS_MISMATCH, OS-02).
+ *
  * @param now The present as the screen shows it, POSIX ms.
  */
 export async function charge(
   tx: TxSession,
   record: AccountRecord,
   now: () => number,
+  expected: PullTerms,
 ): Promise<ChargeResult> {
-  const { state, permission } = await inPresentPeriod(tx, record, now);
+  const { state, permission } = await inPresentPeriod(tx, record, now, { expected });
   const built = await buildPull(tx.chain.builder, {
     state,
+    expected,
     payer: await tx.payer(),
     puller: permission.puller,
     minWindowMs: minPullWindowMs(permission.periodMs),
@@ -191,11 +205,12 @@ export async function charge(
 export async function deposit(
   tx: TxSession,
   record: AccountRecord,
-  amounts: { tusdm: bigint; lovelace: bigint | null },
+  amounts: { tusdm: bigint; lovelace: bigint | null; unit?: string },
 ): Promise<string> {
   tx.progress({ phase: "preparing", txHash: null });
   const state = await tx.state(record);
-  const tokens: Value = amounts.tusdm > 0n ? { [unitOf(tokenOf(record))]: amounts.tusdm } : {};
+  const tokens: Value =
+    amounts.tusdm > 0n ? { [unitOf(assetOf(record, amounts.unit))]: amounts.tusdm } : {};
   const lovelace =
     amounts.lovelace ?? (await lovelaceToDeposit(tx.chain.builder, state, tokens));
   if (lovelace === 0n && amounts.tusdm === 0n) {
@@ -214,12 +229,15 @@ export async function deposit(
   });
 }
 
-/** The owner pays `amount` (tUSDM and/or ADA) from the account to `recipient`. */
+/**
+ * The owner pays `amount` (test dollars and/or ADA) from the account to
+ * `recipient`. `unit` names the test dollars; tUSDM when it is left out.
+ */
 export async function pay(
   tx: TxSession,
   record: AccountRecord,
   recipient: string,
-  amount: bigint | { tusdm: bigint; lovelace?: bigint },
+  amount: bigint | { tusdm: bigint; lovelace?: bigint; unit?: string },
 ): Promise<string> {
   tx.progress({ phase: "preparing", txHash: null });
   const state = await tx.state(record);
@@ -229,7 +247,9 @@ export async function pay(
     throw new OneSignError("INVALID_ARGUMENT", "There is nothing to pay");
   }
   const value: Value = {
-    ...(tusdmQty > 0n ? { [unitOf(tokenOf(record))]: tusdmQty } : {}),
+    ...(tusdmQty > 0n
+      ? { [unitOf(assetOf(record, typeof amount === "bigint" ? undefined : amount.unit))]: tusdmQty }
+      : {}),
     ...(lovelaceQty > 0n ? { lovelace: lovelaceQty } : {}),
   };
   const built = await buildOwnerPay(tx.chain.builder, {
@@ -318,6 +338,8 @@ export type PlanTerms = {
   payee: string;
   amount: bigint;
   periodMs: number;
+  /** The test dollars it charges in; tUSDM when it is left out. */
+  asset?: AssetId;
 };
 
 export type FlowEvents<Stage> = {
@@ -359,7 +381,7 @@ export async function subscribe(
             payee: plan.payee,
             amount: plan.amount,
             periodMs: plan.periodMs,
-            asset: tokenOf(record),
+            asset: plan.asset ?? defaultAsset(record),
             start: planStart(
               Math.max(state.now, now()),
               state.instance.params.applyDelayMs,
@@ -564,222 +586,17 @@ export async function createAccount(
   }
 }
 
-// ----------------------------------------------------------------- attacks
+// ------------------------------------------------------------------ faucet
 
 /**
- * Execution units stated for each script of an attack, which is built without
- * evaluating: several times what a charge uses, as the battery of attacks on
- * the devnet states them, so that no script fails for lack of them.
+ * Mint test dollars (tTEST) to the connected wallet: a policy with no
+ * condition, offered on preprod only (`FAUCET_ENABLED`).
+ *
+ * @returns The transaction's hash and how much it minted, in base units.
  */
-const ROOMY: Budget = { mem: 3_000_000, steps: 1_500_000_000 };
-
-/** How long an attack stays valid, in ms; never past the end of the period. */
-const CHEAT_TTL_MS = 120_000;
-
-/**
- * The least of a period that must be left to send an attack, in ms. An attack
- * is not meant to land: it only has to reach the node while the period lasts,
- * so it needs far less than a charge does. A second charge of a period can
- * then be tried in what is left of it after the first one landed.
- */
-export const CHEAT_MIN_WINDOW_MS = 5_000;
-
-/** Why an attack cannot be tried right now. */
-export type CheatBlocker =
-  /** "Charge twice" needs the current period to be charged already. */
-  | "notChargedYet"
-  /** The wallet holds no more than the permission's amount: nothing more to take. */
-  | "nothingMoreToTake"
-  /** No other address is at hand than the one the permission pays. */
-  | "noOtherAddress";
-
-export class CheatNotReadyError extends Error {
-  readonly blocker: CheatBlocker;
-
-  constructor(blocker: CheatBlocker) {
-    super(`The attack cannot be tried now: ${blocker}`);
-    this.name = "CheatNotReadyError";
-    this.blocker = blocker;
-  }
-}
-
-/** What "charge 25 with a permission of 20" takes: a quarter more than the amount. */
-export function overchargeOf(amount: bigint): bigint {
-  const extra = amount / 4n;
-  return amount + (extra > 0n ? extra : 1n);
-}
-
-/** The address of a payment key alone, without a stake part. */
-export function keyAddress(keyHash: string): string {
-  return serializeAddressObj(pubKeyAddress(keyHash), NETWORK_ID);
-}
-
-/**
- * An address other than the one a permission pays, to redirect a charge to:
- * the first of `candidates` that is not the payee.
- */
-export function otherAddressThan(payee: string, candidates: readonly string[]): string | null {
-  return candidates.find((candidate) => candidate !== payee) ?? null;
-}
-
-/** What an attack tried: what to take and where to, against what is allowed. */
-export type CheatAttempt = {
-  amount: bigint;
-  payee: string;
-  period: number;
-  /** The permission's own amount. */
-  limit: bigint;
-};
-
-/**
- * The parts of one of the three attacks: `pullParts` of the off-chain
- * library, with one thing changed.
- *
- * - `chargeTwice`: a second charge of a period that was charged already;
- * - `charge25`: a charge of more than the permission's amount;
- * - `chargeElsewhere`: a charge paid to another address than the payee.
- *
- * The parts are assembled from the real state, with what the attack lies
- * about. The permission list written back is always the honest one
- * (`permissionsJson`), with the period recorded: only the payment, and what
- * leaves the wallet, are forged.
- *
- * @param window The range a charge of the current period would carry.
- * @param others Addresses the charge could be redirected to, in order.
- * @throws CheatNotReadyError when the attack has nothing to try yet
- */
-export function cheatParts(
-  state: AccountState,
-  permission: PermissionState,
-  window: Pick<PullWindow, "period" | "validFrom" | "validUntil">,
-  id: CheatId,
-  others: readonly string[],
-): { parts: PartEntry[]; tried: CheatAttempt } {
-  const held = state.tokens[unitOf(permission.asset)] ?? 0n;
-  let amount = permission.amount;
-  let payee = permission.payee;
-  if (id === "chargeTwice") {
-    if (permission.lastPeriod !== window.period) throw new CheatNotReadyError("notChargedYet");
-  } else if (id === "charge25") {
-    amount = overchargeOf(permission.amount);
-    if (amount > held) amount = held;
-    if (amount <= permission.amount) throw new CheatNotReadyError("nothingMoreToTake");
-  } else {
-    const other = otherAddressThan(permission.payee, others);
-    if (other === null) throw new CheatNotReadyError("noOtherAddress");
-    payee = other;
-  }
-  const forged: AccountState = {
-    ...state,
-    permissions: state.permissions.map((each) =>
-      each.index === permission.index ? { ...each, amount, payee } : each,
-    ),
-  };
-  const parts = pullParts(forged, {
-    index: permission.index,
-    period: window.period,
-    validFrom: window.validFrom,
-    validUntil: window.validUntil,
-    budgets: { wallet: ROOMY, pullPermissions: ROOMY },
-  });
-  return { parts, tried: { amount, payee, period: window.period, limit: permission.amount } };
-}
-
-/** What an attack of the security view came to. */
-export type CheatResult = {
-  id: CheatId;
-  /**
-   * `refused`: the node turned the transaction down, and by what. `accepted`
-   * must never happen: it would be a hole in the contract.
-   */
-  verdict: "refused" | "accepted";
-  txHash: string;
-  /** Who refused it, as far as the node's answer says. */
-  refusal: NodeRefusal | null;
-  /** The node's own words, shortened. */
-  technical: string;
-  /** What the wallet held of the permission's token before and after. */
-  before: bigint;
-  after: bigint;
-  /** Whether the wallet UTxO is the very one it was. */
-  untouched: boolean;
-  /** The unit of the permission's token. */
-  unit: string;
-  tried: CheatAttempt;
-};
-
-/**
- * Send one of the three attacks of the security view (`cheatParts`), signed
- * by the merchant whose wallet is connected: a real transaction, built without
- * running its scripts so that the builder cannot refuse it and the node has
- * to.
- *
- * The node evaluates the scripts when it is handed the transaction and
- * refuses it there: nothing reaches a block, and no fee or collateral is
- * taken.
- *
- * It is sent at a moment when the chain is in the present period, with the
- * range a charge of that period would carry, whether or not the period was
- * charged already: what refuses it is then a script, not the clock.
- *
- * @param now The present as the screen shows it, POSIX ms.
- * @throws CheatNotReadyError when the attack has nothing to try yet;
- *   OneSignError when the permission has not started, has ended, or too
- *   little of the period is left
- */
-export async function cheat(
-  tx: TxSession,
-  record: AccountRecord,
-  id: CheatId,
-  now: () => number,
-): Promise<CheatResult> {
-  const { state, permission, window } = await inPresentPeriod(tx, record, now, {
-    ttlMs: CHEAT_TTL_MS,
-    minWindowMs: CHEAT_MIN_WINDOW_MS,
-    asIf: (each) => ({ ...each, lastPeriod: NEVER_CHARGED }),
-  });
-  const unit = unitOf(permission.asset);
-  const { parts, tried } = cheatParts(state, permission, window, id, [
-    tx.address,
-    keyAddress(tx.keyHash),
-    keyAddress(state.instance.params.owner),
-  ]);
-
-  const built = await buildUnsigned(blindBuilder(tx.chain), parts, await tx.payer());
-  await tx.sign(built);
-
-  const result = (
-    rest: Pick<CheatResult, "verdict" | "refusal" | "technical">,
-    after: AccountState,
-  ): CheatResult => ({
-    id,
-    txHash: built.txHash,
-    before: state.tokens[unit] ?? 0n,
-    after: after.tokens[unit] ?? 0n,
-    untouched:
-      after.walletUtxo.input.txHash === state.walletUtxo.input.txHash &&
-      after.walletUtxo.input.outputIndex === state.walletUtxo.input.outputIndex,
-    unit,
-    tried,
-    ...rest,
-  });
-
-  try {
-    await tx.submit(built);
-  } catch (error) {
-    if (!TxError.is(error, "REJECTED")) throw error;
-    const text = errorText(error);
-    tx.progress({ phase: "preparing", txHash: built.txHash });
-    return result(
-      {
-        verdict: "refused",
-        refusal: nodeRefusal(text, scriptsOf(state.instance)),
-        technical: clip(text),
-      },
-      await tx.state(record),
-    );
-  }
-  // The node took it. It is followed to the end, to say what it did.
-  await tx.confirm(built, { seenAt: [state.instance.wallet.address] });
-  return result({ verdict: "accepted", refusal: null, technical: "" }, await tx.state(record));
+export async function faucet(tx: TxSession): Promise<{ txHash: string; quantity: bigint }> {
+  tx.progress({ phase: "preparing", txHash: null });
+  const built = await buildFaucetMint(tx.chain.builder, { payer: await tx.payer() });
+  const txHash = await tx.send(built, { seenAt: [tx.address] });
+  return { txHash, quantity: built.quantity };
 }

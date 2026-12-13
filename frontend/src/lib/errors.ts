@@ -5,7 +5,6 @@ import { TxNotConfirmedError } from "@off-chain/wait.js";
 
 import type { Messages } from "@/i18n/es";
 
-import { CheatNotReadyError } from "./actions";
 import { formatAmount, formatCountdown } from "./format";
 import { ProviderBehindError } from "./landed";
 import { AccountInputError, tokenOf } from "./onesign";
@@ -20,6 +19,37 @@ import { TxAbortedError, TxExpiredError } from "./tx";
 // what happened and what to do, in the language of the interface, and never a
 // stack. What the node or the provider wrote is kept beside it, for a detail
 // that can be unfolded.
+
+/**
+ * What a person can do about an error, as a button next to it: add money to
+ * the account, connect the wallet, or try the same thing again. Null when
+ * there is nothing to do but read it (a refusal that would come again, a
+ * confirmation the person declined).
+ */
+export type ErrorAction = "topUp" | "connect" | "retry";
+
+const RETRYABLE = new Set([
+  "providerUnreachable",
+  "providerRateLimited",
+  "providerFailed",
+  "providerBehind",
+  "PROVIDER_FAILED",
+  "SUBMIT_FAILED",
+  "UTXO_NOT_FOUND",
+  "WALLET_FAILED",
+  "walletFailed",
+  "SIGNER_FAILED",
+  "txExpired",
+  "EXCESSIVE_FEE",
+  "CREDENTIAL_ALREADY_REGISTERED",
+  "unknown",
+]);
+
+export function errorActionOf(code: string): ErrorAction | null {
+  if (code === "INSUFFICIENT_WALLET_ADA" || code === "INSUFFICIENT_WALLET_FUNDS") return "topUp";
+  if (code === "gate:connect" || code === "NETWORK_MISMATCH") return "connect";
+  return RETRYABLE.has(code) ? "retry" : null;
+}
 
 export type HumanError = {
   message: string;
@@ -95,7 +125,7 @@ export function describeRefusal(refusal: NodeRefusal | null, t: Messages): strin
   const e = t.errors;
   if (refusal === null) return e.rejected;
   if (refusal.by === "scripts") {
-    const names = refusal.scripts.map((name) => t.security.refusers[name]);
+    const names = refusal.scripts.map((name) => t.errors.refusers[name]);
     return names.length === 0 ? e.rejectedByScript : e.rejectedBy(names.join(" + "));
   }
   switch (refusal.rule) {
@@ -173,10 +203,17 @@ function txError(raw: AnyTxError, t: Messages, context: ErrorContext): HumanErro
       unit === "lovelace"
         ? adaRoundedUp(missing, t.locale)
         : formatAmount(missing, token.decimals, { locale: t.locale });
-    return {
-      code: "INSUFFICIENT_FUNDS",
-      message: e.walletShort(amount === null ? null : `${amount} ${token.symbol}`),
-    };
+    // Said as money, as the rest of the app says it: ADA, dollars, or a token
+    // the app does not know.
+    const said =
+      amount === null
+        ? null
+        : token.kind === "ada"
+          ? `${amount} ADA`
+          : token.kind === "unknown"
+            ? `${amount} ${t.money.unknownToken}`
+            : `$${amount}`;
+    return { code: "INSUFFICIENT_FUNDS", message: e.walletShort(said) };
   }
   if (TxError.is(raw, "INSUFFICIENT_COLLATERAL")) {
     return { code: "INSUFFICIENT_COLLATERAL", message: e.noCollateral };
@@ -186,7 +223,7 @@ function txError(raw: AnyTxError, t: Messages, context: ErrorContext): HumanErro
     const names = [...new Set(hashes)]
       .map((hash) => (hash === undefined ? undefined : context.scripts?.get(hash)))
       .filter((name): name is ScriptName => name !== undefined)
-      .map((name) => t.security.refusers[name]);
+      .map((name) => t.errors.refusers[name]);
     return {
       code: "EVALUATION_FAILED",
       message: names.length === 0 ? e.wouldBeRefused : e.wouldBeRefusedBy(names.join(" + ")),
@@ -219,9 +256,6 @@ export function humanizeError(
 ): HumanError {
   if (error instanceof AccountInputError) {
     return { message: t.accountForm.problems[error.problem], code: error.problem };
-  }
-  if (error instanceof CheatNotReadyError) {
-    return { message: t.security.cheat.blockers[error.blocker], code: error.blocker };
   }
   if (error instanceof TxAbortedError) {
     return { message: t.errors.aborted, code: "aborted", quiet: true };

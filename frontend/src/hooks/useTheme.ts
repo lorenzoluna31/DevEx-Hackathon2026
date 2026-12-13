@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-// Light or dark. The choice is kept in the browser; until one is made the
-// app follows the system. The theme is an attribute of the document, which
+// Dark or light. The choice is kept in the browser; until one is made the
+// app is dark. The theme is an attribute of the document, which
 // the stylesheet reads: `index.html` sets it before the first paint.
 
 export type Theme = "light" | "dark";
@@ -9,8 +9,6 @@ export type Theme = "light" | "dark";
 const STORAGE_KEY = "onesign.theme";
 const listeners = new Set<() => void>();
 
-const systemTheme = (): Theme =>
-  window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 
 function storedTheme(): Theme | null {
   try {
@@ -22,7 +20,7 @@ function storedTheme(): Theme | null {
   }
 }
 
-const currentTheme = (): Theme => storedTheme() ?? systemTheme();
+const currentTheme = (): Theme => storedTheme() ?? "dark";
 
 function apply(theme: Theme): void {
   document.documentElement.dataset.theme = theme;
@@ -30,16 +28,8 @@ function apply(theme: Theme): void {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  // A system that changes its theme is followed while no choice was made.
-  const system = window.matchMedia("(prefers-color-scheme: dark)");
-  const follow = () => {
-    apply(currentTheme());
-    listener();
-  };
-  system.addEventListener("change", follow);
   return () => {
     listeners.delete(listener);
-    system.removeEventListener("change", follow);
   };
 }
 

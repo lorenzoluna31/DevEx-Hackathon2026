@@ -1,31 +1,23 @@
-import { toMeshUtxo, TxBuildError, type TxBuilder, type UTxO } from "@meshsdk/core";
+import { toMeshUtxo, type TxBuilder, type UTxO } from "@meshsdk/core";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { hasBundledBlueprint } from "@off-chain/blueprint.js";
 import { isOneSignError } from "@off-chain/errors.js";
 import { type AccountState, decodeAccountState } from "@off-chain/state.js";
 import { type Actor, newActor, offlineBuilder, payerOf, settle, T0 } from "@off-chain/testing/offline.js";
-import { pullWindow } from "@off-chain/time.js";
-import { buildUnsigned, paymentKeyHash, type UnsignedTx } from "@off-chain/tx/common.js";
+import { paymentKeyHash, type UnsignedTx } from "@off-chain/tx/common.js";
 import { permissionOf } from "@off-chain/tx/owner.js";
-import { pullParts } from "@off-chain/tx/pull.js";
 import { buildMintTusdm, ONE_TUSDM, type Tusdm, tusdm } from "@off-chain/tx/tusdm.js";
 
-import { CHEATS } from "@/config/attacks";
 import type { AccountRecord, PendingAccount } from "@/types";
 
 import {
   applyPending,
   charge,
-  CheatNotReadyError,
-  cheatParts,
   createAccount,
   deposit,
-  keyAddress,
   minPullWindowMs,
   NEW_ACCOUNT,
-  otherAddressThan,
-  overchargeOf,
   pay,
   type PlanTerms,
   revoke,
@@ -62,25 +54,6 @@ describe("small things the operations decide", () => {
   it("creates accounts with the parameters of the demo's", () => {
     expect(NEW_ACCOUNT).toEqual({ applyDelayMs: 60_000, minPeriodMs: 60_000, maxPermissions: 3 });
   });
-
-  it("charges a quarter more than the permission to overcharge: 25 for 20", () => {
-    expect(overchargeOf(20n * ONE_TUSDM)).toBe(25n * ONE_TUSDM);
-    expect(overchargeOf(10n * ONE_TUSDM)).toBe(12_500_000n);
-    // Never the amount itself, however small.
-    expect(overchargeOf(3n)).toBe(4n);
-  });
-
-  it("redirects a charge to the first address at hand that is not the payee", () => {
-    expect(otherAddressThan("payee", ["payee", "other", "third"])).toBe("other");
-    expect(otherAddressThan("payee", ["mine", "payee"])).toBe("mine");
-    expect(otherAddressThan("payee", ["payee"])).toBeNull();
-  });
-
-  it("makes the address of a key alone, on a test network", () => {
-    const address = keyAddress("ab".repeat(28));
-    expect(address.startsWith("addr_test1v")).toBe(true);
-    expect(paymentKeyHash(address)).toBe("ab".repeat(28));
-  });
 });
 
 describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", () => {
@@ -106,6 +79,8 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     return decodeAccountState(instanceOf(record.params), { walletUtxo, settingsUtxo, now }, builder);
   };
   const held = (): bigint => state().tokens[token.unit] ?? 0n;
+  /** What the merchant sold: the plan's terms, for a charge. */
+  const sold = () => ({ payee: plan.payee, asset: token, amount: plan.amount, periodMs: plan.periodMs });
 
   /** Put a transaction on the chain: who holds what afterwards, and a block later. */
   function land(tx: UnsignedTx): void {
@@ -302,7 +277,7 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     // The latest block is three seconds before the start; the screen is past it.
     now = permission.start - 3_000;
     const { session, phases } = sessionOf(merchant);
-    const result = await charge(session, record, () => permission.start + 2_000);
+    const result = await charge(session, record, () => permission.start + 2_000, sold());
 
     expect(phases).toContain("waitingChain");
     expect(result).toMatchObject({ period: 0, amount: PLAN_AMOUNT });
@@ -312,7 +287,7 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
 
   it("refuses a second charge of the period before building anything", async () => {
     const sent = confirmed.length;
-    await expect(charge(sessionOf(merchant).session, record, () => now)).rejects.toSatisfy(
+    await expect(charge(sessionOf(merchant).session, record, () => now, sold())).rejects.toSatisfy(
       (error) => isOneSignError(error, "PERIOD_ALREADY_CHARGED"),
     );
     expect(confirmed).toHaveLength(sent);
@@ -320,102 +295,22 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
   });
 
   it("refuses a charge by a wallet that holds no permission", async () => {
-    await expect(charge(sessionOf(thirdParty).session, record, () => now)).rejects.toSatisfy(
+    await expect(charge(sessionOf(thirdParty).session, record, () => now, sold())).rejects.toSatisfy(
       (error) => isOneSignError(error, "NO_PERMISSION"),
     );
   });
 
-  describe("the three attacks of the security view", () => {
-    /** The script the builder's own evaluator blames for refusing `parts`. */
-    async function refusedBy(parts: Parameters<typeof buildUnsigned>[1]): Promise<string> {
-      try {
-        await buildUnsigned(builder, parts, payerOf(merchant));
-      } catch (error) {
-        if (!TxBuildError.is(error, "EVALUATION_FAILED")) throw error;
-        return /script: ([0-9a-f]{56})/.exec(error.message)?.[1] ?? "?";
-      }
-      return "accepted";
+  it("refuses to charge a subscription whose terms are not the ones sold (OS-02)", async () => {
+    const landed = confirmed.length;
+    const { session } = sessionOf(merchant);
+    for (const terms of [
+      { ...sold(), amount: plan.amount + 1n },
+      { ...sold(), periodMs: plan.periodMs * 2 },
+      { ...sold(), payee: owner.address },
+    ]) {
+      await expect(charge(session, record, () => now, terms)).rejects.toMatchObject({ code: "TERMS_MISMATCH" });
     }
-    const others = () => [merchant.address, keyAddress(plan.puller)];
-    /** The range a charge of the current period would carry, charged or not. */
-    const windowNow = (current: AccountState) => {
-      const window = pullWindow(
-        { ...permissionOf(current, plan.puller), lastPeriod: -1 },
-        current.now,
-        builder,
-      );
-      if (!window.chargeable) throw new Error(`No window: ${window.reason}`);
-      return window;
-    };
-
-    it("are refused by pull_permissions, each for the one thing it changes", async () => {
-      // Period 0 was charged: the second charge is the attack itself.
-      const charged = state();
-      const pull = instanceOf(record.params).pullPermissions.scriptHash;
-      const twice = cheatParts(
-        charged,
-        permissionOf(charged, plan.puller),
-        windowNow(charged),
-        "chargeTwice",
-        others(),
-      );
-      expect(twice.tried).toEqual({ amount: PLAN_AMOUNT, payee: plan.payee, period: 0, limit: PLAN_AMOUNT });
-      expect(await refusedBy(twice.parts)).toBe(pull);
-
-      // The next period is open: an honest charge of it builds, and each of
-      // the other two attacks departs from it in one thing.
-      now = permissionOf(charged, plan.puller).start + PERIOD_MS + 5_000;
-      const open = state();
-      const permission = permissionOf(open, plan.puller);
-      const window = windowNow(open);
-      expect(window.period).toBe(1);
-      const honest = pullParts(open, { index: permission.index, ...window });
-      expect(await refusedBy(honest)).toBe("accepted");
-
-      const more = cheatParts(open, permission, window, "charge25", others());
-      expect(more.tried).toMatchObject({ amount: 25n * ONE_TUSDM, limit: PLAN_AMOUNT, payee: plan.payee });
-      expect(await refusedBy(more.parts)).toBe(pull);
-
-      const elsewhere = cheatParts(open, permission, window, "chargeElsewhere", others());
-      // The plan pays the merchant's own address: the other one is its key's.
-      expect(elsewhere.tried).toMatchObject({ amount: PLAN_AMOUNT, payee: keyAddress(plan.puller) });
-      expect(elsewhere.tried.payee).not.toBe(plan.payee);
-      expect(await refusedBy(elsewhere.parts)).toBe(pull);
-
-      // Nothing of this moved the wallet.
-      expect(held()).toBe(80n * ONE_TUSDM);
-    });
-
-    it("say so when there is nothing to try", () => {
-      const open = state();
-      const permission = permissionOf(open, plan.puller);
-      const window = windowNow(open);
-      const blockerOf = (attempt: () => unknown) => {
-        try {
-          attempt();
-        } catch (error) {
-          if (error instanceof CheatNotReadyError) return error.blocker;
-          throw error;
-        }
-        return null;
-      };
-      // Period 1 was not charged: there is no charge to repeat.
-      expect(blockerOf(() => cheatParts(open, permission, window, "chargeTwice", others()))).toBe(
-        "notChargedYet",
-      );
-      expect(
-        blockerOf(() => cheatParts(open, permission, window, "chargeElsewhere", [plan.payee])),
-      ).toBe("noOtherAddress");
-      // A wallet that holds exactly one charge has nothing more to take.
-      const lean = { ...open, tokens: { [token.unit]: PLAN_AMOUNT } };
-      expect(blockerOf(() => cheatParts(lean, permission, window, "charge25", others()))).toBe(
-        "nothingMoreToTake",
-      );
-    });
-
-    it("are the three of the security view", () => {
-      expect(CHEATS.map((each) => each.id)).toEqual(["chargeTwice", "charge25", "chargeElsewhere"]);
-    });
+    expect(confirmed).toHaveLength(landed);
   });
 
   it("charges the period the screen is in, not one the chain has yet to leave", async () => {
@@ -427,7 +322,7 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     now = permission.start + PERIOD_MS + 20_000;
     const screen = permission.start + 2 * PERIOD_MS + 4_000;
     const { session, phases } = sessionOf(merchant);
-    const result = await charge(session, record, () => screen);
+    const result = await charge(session, record, () => screen, sold());
 
     // It waited for the chain to open period 2, and charged that one.
     expect(phases).toContain("waitingChain");
@@ -444,7 +339,7 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     now = permission.start + 3 * PERIOD_MS + 5_000;
     const screen = permission.start + 3 * PERIOD_MS + 50_000;
     const sent = confirmed.length;
-    await expect(charge(sessionOf(merchant).session, record, () => screen)).rejects.toSatisfy(
+    await expect(charge(sessionOf(merchant).session, record, () => screen, sold())).rejects.toSatisfy(
       (error) =>
         isOneSignError(error, "PERIOD_ENDING") &&
         error.details.chargeableFrom === permission.start + 4 * PERIOD_MS,
@@ -472,7 +367,7 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     // The permission is gone at once, and the merchant cannot charge...
     expect(state().permissions).toEqual([]);
     expect(state().members).toContain(plan.puller);
-    await expect(charge(sessionOf(merchant).session, record, () => now)).rejects.toSatisfy(
+    await expect(charge(sessionOf(merchant).session, record, () => now, sold())).rejects.toSatisfy(
       (error) => isOneSignError(error, "NO_PERMISSION"),
     );
 

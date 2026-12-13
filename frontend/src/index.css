@@ -1,63 +1,67 @@
 @import "tailwindcss";
 
-/* IBM Plex Sans, served with the app: the Latin subset of its variable font,
-   which holds every weight the interface uses and its tabular figures. */
+/* Plus Jakarta Sans, served with the app from a file of this repository
+   (public/fonts, SIL Open Font License): the Latin subset of its variable
+   font, which holds every weight the interface uses and its tabular figures.
+   Nothing is fetched from a font service. */
 @font-face {
-  font-family: "IBM Plex Sans Variable";
+  font-family: "Plus Jakarta Sans Variable";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 700;
-  src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2")
-    format("woff2-variations");
+  font-weight: 200 800;
+  src: url("/fonts/PlusJakartaSans-latin-wght.woff2") format("woff2-variations");
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* What stands in until that file arrives: Arial, which sets text as wide as
-   Plex Sans to within a hundredth, given Plex's own ascent and descent. The
-   lines break in the same places and sit on the same baseline, so nothing
-   moves when the typeface comes in. */
+/* What stands in until that file arrives: Arial, with metrics brought close to
+   Plus Jakarta's, so that the lines barely move when the typeface comes in. */
 @font-face {
   font-family: "OneSign Fallback";
   src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans");
-  ascent-override: 102.5%;
-  descent-override: 27.5%;
+  size-adjust: 104%;
+  ascent-override: 98%;
+  descent-override: 21%;
   line-gap-override: 0%;
 }
 
 @theme {
   --font-sans:
-    "IBM Plex Sans Variable", "OneSign Fallback", ui-sans-serif, system-ui, -apple-system,
+    "Plus Jakarta Sans Variable", "OneSign Fallback", ui-sans-serif, system-ui, -apple-system,
     "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
-  /* --- Colour. One brand colour; the rest is neutral or says something. --- */
+  /* --- Colour. The light theme; the dark one, the default, is below. --- */
 
   /* Where things sit. */
-  --color-canvas: #f4f6f9;
+  --color-canvas: #f3f5fb;
   --color-surface: #ffffff;
-  --color-sunken: #f6f8fa;
-  --color-line: #e2e7ee;
-  --color-line-strong: #c4ccd8;
+  --color-sunken: #f1f3f9;
+  --color-line: #e3e7f0;
+  --color-line-strong: #c9d0de;
   /* The edge of a field: what tells it from the page has to be seen. */
   --color-line-control: #7f8b9d;
 
   /* What is read. */
-  --color-ink: #0b1220;
-  --color-ink-2: #3b4758;
-  --color-ink-3: #5a6878;
+  --color-ink: #0b1020;
+  --color-ink-2: #3b4558;
+  --color-ink-3: #5a6478;
 
-  /* The brand: Cardano blue. It is the main action and the place you are. */
+  /* The brand: Cardano blue, the main action and the place you are. */
   --color-brand: #0033ad;
   --color-brand-strong: #002a8f;
   --color-brand-deep: #002071;
-  --color-brand-soft: #eef3ff;
+  --color-brand-soft: #edf2ff;
   --color-brand-line: #c5d3f5;
   --color-brand-on-dark: #a9c0ff;
   /* The brand's blue where it is read or drawn on a surface: a link, a mark. */
   --color-brand-ink: #0033ad;
-  /* Where the account panel's gradient ends: the one pink of the app. */
+  /* The other end of OneSign's gradient: a deep pink. */
+  --color-accent: #be185d;
+  --color-accent-ink: #be185d;
+  --color-accent-soft: #fdeef5;
+  /* Kept for the name the contrast tests know it by. */
   --color-account-end: #be185d;
 
   /* What a state means: it went well, it waits, it failed or takes away. */
@@ -82,28 +86,28 @@
   --color-off-ink: #6b7888;
 
   /* A toast: the darkest surface of the page, in either theme. */
-  --color-toast: #0b1220;
+  --color-toast: #0b1020;
 
   /* --- Type. Size, leading, tracking and weight travel together. --- */
-  --text-display: 3.25rem;
+  --text-display: 3rem;
   --text-display--line-height: 1;
-  --text-display--letter-spacing: -0.022em;
-  --text-display--font-weight: 600;
+  --text-display--letter-spacing: -0.03em;
+  --text-display--font-weight: 700;
 
   --text-figure: 1.75rem;
   --text-figure--line-height: 1.15;
-  --text-figure--letter-spacing: -0.014em;
-  --text-figure--font-weight: 600;
+  --text-figure--letter-spacing: -0.02em;
+  --text-figure--font-weight: 700;
 
-  --text-title: 1.5rem;
-  --text-title--line-height: 1.25;
-  --text-title--letter-spacing: -0.012em;
-  --text-title--font-weight: 600;
+  --text-title: 1.75rem;
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.02em;
+  --text-title--font-weight: 700;
 
-  --text-heading: 1.0625rem;
-  --text-heading--line-height: 1.4;
-  --text-heading--letter-spacing: -0.004em;
-  --text-heading--font-weight: 600;
+  --text-heading: 1.125rem;
+  --text-heading--line-height: 1.35;
+  --text-heading--letter-spacing: -0.01em;
+  --text-heading--font-weight: 700;
 
   --text-body: 0.9375rem;
   --text-body--line-height: 1.55;
@@ -114,25 +118,23 @@
   --text-caption: 0.75rem;
   --text-caption--line-height: 1.4;
 
-  /* --- Shape and depth. --- */
-  --radius-control: 0.625rem;
-  --radius-card: 0.875rem;
-  --radius-panel: 1.125rem;
+  /* --- Shape and depth: very round corners, almost no borders. --- */
+  --radius-control: 0.875rem;
+  --radius-card: 1.5rem;
+  --radius-panel: 1.75rem;
 
-  /* A card rests on the page; a menu floats; a dialog is above everything. */
-  --shadow-card: 0 1px 2px rgb(11 18 32 / 0.04);
-  --shadow-raised: 0 1px 2px rgb(11 18 32 / 0.06), 0 6px 16px -4px rgb(11 18 32 / 0.1);
-  --shadow-overlay: 0 24px 56px -16px rgb(11 18 32 / 0.32), 0 4px 12px rgb(11 18 32 / 0.08);
+  --shadow-card: 0 1px 2px rgb(11 16 32 / 0.04), 0 8px 24px -12px rgb(11 16 32 / 0.08);
+  --shadow-raised: 0 2px 4px rgb(11 16 32 / 0.06), 0 18px 40px -16px rgb(11 16 32 / 0.22);
+  --shadow-overlay: 0 24px 56px -16px rgb(11 16 32 / 0.32), 0 4px 12px rgb(11 16 32 / 0.08);
 
-  /* --- Motion: fast for a press, standard for what opens. --- */
+  /* --- Motion: between 150 and 250 ms, one easing curve. --- */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
-  /* A dialog and a toast answer an action: they show where they came from. */
-  --animate-dialog-in: dialog-in 180ms var(--ease-standard) both;
+  --animate-dialog-in: dialog-in 200ms var(--ease-standard) both;
   @keyframes dialog-in {
     from {
       opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(8px) scale(0.99);
     }
     to {
       opacity: 1;
@@ -145,6 +147,19 @@
     from {
       opacity: 0;
       transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* What appears after an action: a success screen, a new card. */
+  --animate-rise: rise 240ms var(--ease-standard) both;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
     }
     to {
       opacity: 1;
@@ -165,29 +180,43 @@
       transform: scale(2.6);
     }
   }
+
+  /* A skeleton: the outline of what is being read, breathing. */
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.55;
+    }
+  }
 }
 
-/* The dark theme: the same names over a night blue. Cardano's blue stays the
-   colour of the account and of the main action, where white is read on it;
-   where the brand is read or drawn on a dark surface it is a lighter blue. */
+/* The dark theme, the default: the same names over a night blue. Cardano's
+   blue stays the colour of the main action, where white is read on it; where
+   the brand is read or drawn on a dark surface it is a lighter blue. */
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --color-canvas: #070c18;
-  --color-surface: #0e1526;
-  --color-sunken: #131c31;
-  --color-line: #222d45;
-  --color-line-strong: #34415e;
+  --color-canvas: #080b14;
+  --color-surface: #111726;
+  --color-sunken: #171e30;
+  --color-line: #232c42;
+  --color-line-strong: #35415e;
   --color-line-control: #6f7f9e;
 
-  --color-ink: #eef2f9;
-  --color-ink-2: #b9c3d6;
-  --color-ink-3: #8d9ab3;
+  --color-ink: #f2f5fb;
+  --color-ink-2: #bac3d6;
+  --color-ink-3: #8e99b2;
 
   --color-brand-strong: #1444c4;
-  --color-brand-soft: #111f45;
-  --color-brand-line: #26397a;
+  --color-brand-soft: #121f45;
+  --color-brand-line: #283b7c;
   --color-brand-ink: #9db8ff;
+  --color-accent-ink: #f9a8d4;
+  --color-accent-soft: #2e1222;
 
   --color-ok: #5fd39a;
   --color-ok-soft: #0e2a1f;
@@ -204,8 +233,8 @@
 
   --color-toast: #1b2745;
 
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
-  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 16px -4px rgb(0 0 0 / 0.5);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 10px 28px -14px rgb(0 0 0 / 0.6);
+  --shadow-raised: 0 2px 4px rgb(0 0 0 / 0.4), 0 22px 44px -18px rgb(0 0 0 / 0.75);
   --shadow-overlay: 0 24px 56px -16px rgb(0 0 0 / 0.7), 0 4px 12px rgb(0 0 0 / 0.4);
 }
 
@@ -225,6 +254,7 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    font-feature-settings: "ss01" on;
   }
 
   /* Whatever takes the keyboard's focus shows it. */
@@ -256,6 +286,34 @@
   summary::-webkit-details-marker {
     display: none;
   }
+
+  /* Whoever asks for less motion gets none. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* The soft, diffuse gradient of OneSign, from Cardano blue to pink: a few
+   blurred blobs over the canvas, never loud. */
+@utility mesh {
+  background-color: var(--color-surface);
+  background-image:
+    radial-gradient(60% 80% at 8% 12%, rgb(0 51 173 / 0.32), transparent 70%),
+    radial-gradient(55% 70% at 92% 18%, rgb(190 24 93 / 0.22), transparent 70%),
+    radial-gradient(70% 90% at 70% 110%, rgb(0 51 173 / 0.2), transparent 70%),
+    radial-gradient(50% 60% at 20% 100%, rgb(190 24 93 / 0.14), transparent 70%);
+}
+
+/* The gradient of a progress bar and of the main highlights. */
+@utility brand-gradient {
+  background-image: linear-gradient(90deg, #3d6cf0 0%, #7c4ddb 55%, #e0569a 100%);
 }
 
 /* A period that went by uncharged: an empty cell, struck through. */

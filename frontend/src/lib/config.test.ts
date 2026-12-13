@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import DEPLOYED from "../../../deployments/preprod.json";
 
-import { ATTACK_IDS, ATTACKS, CHEATS } from "@/config/attacks";
 import {
   explorerAddressUrl,
   explorerTxUrl,
@@ -11,8 +10,6 @@ import {
   TUSDM_TEAM_KEY_HASH,
 } from "@/config/network";
 import { planById, planOfMerchant, PLANS } from "@/config/plans";
-import { en } from "@/i18n/en";
-import { es } from "@/i18n/es";
 
 import { demeterUrl } from "@off-chain/network.js";
 
@@ -65,32 +62,6 @@ describe("the test token", () => {
     expect(TUSDM_TEAM_KEY_HASH).toBe(DEPLOYED.tusdm.teamKeyHash);
     expect(TUSDM.policyId).toBe(DEPLOYED.tusdm.policyId);
     expect(TUSDM.assetName).toBe(DEPLOYED.tusdm.assetName);
-  });
-});
-
-describe("the attacks of the security view", () => {
-  it("lists the fifteen attacks of docs/security.md, in order", () => {
-    expect(ATTACKS.map((attack) => attack.number)).toEqual(
-      Array.from({ length: 15 }, (_, index) => index + 1),
-    );
-    expect(ATTACKS.map((attack) => attack.id)).toEqual([...ATTACK_IDS]);
-  });
-
-  it("names the ledger rule wherever the ledger refused", () => {
-    for (const attack of ATTACKS) {
-      expect(attack.refusedBy.length, attack.id).toBeGreaterThan(0);
-      expect(attack.ledgerRule !== undefined, attack.id).toBe(attack.refusedBy.includes("ledger"));
-    }
-  });
-
-  it("has words for every attack and every cheat, in both languages", () => {
-    for (const t of [es, en]) {
-      for (const { id } of ATTACKS) {
-        expect(t.security.attacks[id].attack.length, id).toBeGreaterThan(10);
-        expect(t.security.attacks[id].rule.length, id).toBeGreaterThan(10);
-      }
-      for (const { id } of CHEATS) expect(t.security.cheat.buttons[id].length).toBeGreaterThan(5);
-    }
   });
 });
 
@@ -147,20 +118,28 @@ describe("the provider key", () => {
 });
 
 describe("routes", () => {
-  it("maps each path to its view", () => {
-    expect(routeOf("/", true)).toBe("wallet");
-    expect(routeOf("/merchant", true)).toBe("merchant");
-    expect(routeOf("/security/", true)).toBe("security");
-    expect(routeOf("/nowhere", true)).toBe("wallet");
+  it("maps each path to its page", () => {
+    expect(routeOf("/", true)).toBe("home");
+    expect(routeOf("/subscriptions", true)).toBe("subscriptions");
+    expect(routeOf("/activity/", true)).toBe("activity");
+    expect(routeOf("/business", true)).toBe("business");
+    expect(routeOf("/subscribe", true)).toBe("subscribe");
+    expect(routeOf("/start", true)).toBe("start");
+    expect(routeOf("/nowhere", true)).toBe("home");
+  });
+
+  it("sends the paths of earlier versions somewhere that exists", () => {
+    expect(routeOf("/merchant", true)).toBe("business");
+    expect(routeOf("/security", true)).toBe("home");
   });
 
   it("has a playground in development only", () => {
     expect(routeOf("/playground", true)).toBe("playground");
-    expect(routeOf("/playground", false)).toBe("wallet");
+    expect(routeOf("/playground", false)).toBe("home");
   });
 
-  it("gives each view a path that leads back to it", () => {
-    for (const route of ["wallet", "merchant", "security", "playground"] as const) {
+  it("gives each page a path that leads back to it", () => {
+    for (const route of ["home", "subscriptions", "activity", "business", "subscribe", "start", "playground"] as const) {
       expect(routeOf(pathOf(route), true)).toBe(route);
     }
   });

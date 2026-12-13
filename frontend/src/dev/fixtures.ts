@@ -21,9 +21,10 @@ import {
 } from "@off-chain/codec.js";
 import { type AccountSnapshot, decodeAccountState } from "@off-chain/state.js";
 
+import { TUSDM } from "@/config/network";
 import { PLANS } from "@/config/plans";
 import type { RawTxEnd, RawTxUtxos, WalletIdentity } from "@/lib/history";
-import { networkClock, toAccountView } from "@/lib/onesign";
+import { networkClock, toAccountView, tusdmToken } from "@/lib/onesign";
 import type { AccountView, ConnectedWallet, HistoryEntry, TokenInfo } from "@/types";
 
 // Sample data, for designing and for testing only.
@@ -56,14 +57,13 @@ const SETTINGS_HASH = hash28("5e");
 const WALLET_TOKEN_NAME = "4f6e655369676e"; // "OneSign"
 const SETTINGS_TOKEN_NAME = "73657474696e6773"; // "settings"
 
-/** A sample test token: the same name and decimals as tUSDM, another policy. */
-export const SAMPLE_TUSDM: AssetId = { policyId: hash28("d4"), assetName: "745553444d" };
+/**
+ * The sample's test dollars: tUSDM as deployed on preprod. Only the tokens the
+ * network configuration names are money (OS-03), so the sample uses that one.
+ */
+export const SAMPLE_TUSDM: AssetId = { policyId: TUSDM.policyId, assetName: TUSDM.assetName };
 export const SAMPLE_TUSDM_UNIT = SAMPLE_TUSDM.policyId + SAMPLE_TUSDM.assetName;
-export const SAMPLE_TUSDM_TOKEN: TokenInfo = {
-  unit: SAMPLE_TUSDM_UNIT,
-  symbol: "tUSDM",
-  decimals: 6,
-};
+export const SAMPLE_TUSDM_TOKEN: TokenInfo = tusdmToken();
 const ONE = 1_000_000n;
 
 export const WALLET_ADDRESS = serializeAddressObj(scriptAddress(WALLET_HASH), 0);
@@ -271,7 +271,7 @@ export function emptyAccount(now: number): AccountView {
 
 const tusdm = (quantity: bigint) => ({ token: SAMPLE_TUSDM_TOKEN, quantity });
 const ada = (quantity: bigint) => ({
-  token: { unit: "lovelace", symbol: "tADA", decimals: 6 },
+  token: { unit: "lovelace", symbol: "tADA", decimals: 6, kind: "ada" as const },
   quantity,
 });
 
@@ -336,6 +336,7 @@ export function sampleWallet(keyHash: string = OWNER): ConnectedWallet {
     keyHashes: [keyHash],
     lovelace: 1_234_560_000n,
     tusdm: 900n * ONE,
+    ttest: 0n,
     networkId: 0,
   };
 }

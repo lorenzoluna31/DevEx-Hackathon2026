@@ -5,7 +5,7 @@ import { decodeAccountState } from "@off-chain/state.js";
 
 import DEPLOYED from "../../../deployments/preprod.json";
 
-import { TUSDM } from "@/config/network";
+import { TTEST, TUSDM } from "@/config/network";
 import {
   MERCHANT_B,
   MERCHANT_C,
@@ -106,11 +106,11 @@ describe("toAccountView", () => {
     expect(account.permissions[0]).not.toHaveProperty("charge");
   });
 
-  it("does not take a token for tUSDM because of its name", () => {
+  it("reads the configured tUSDM whatever the record names (OS-03)", () => {
     const state = decodeAccountState(SAMPLE_INSTANCE, sampleSnapshot(T0), networkClock());
     const withoutRecord = toAccountView(state);
-    expect(withoutRecord.tusdm).toBe(0n);
-    expect(withoutRecord.tokens[0]?.token.decimals).toBe(0);
+    expect(withoutRecord.tokens[0]?.token).toEqual(SAMPLE_TUSDM_TOKEN);
+    expect(withoutRecord.tokens[0]?.token.kind).toBe("usdm");
   });
 });
 
@@ -161,23 +161,22 @@ describe("chargeStatus", () => {
 });
 
 describe("tokenOf", () => {
-  it("knows test ADA and the tUSDM of preprod", () => {
+  it("knows test ADA, the tUSDM of preprod and the faucet's tTEST", () => {
     expect(tokenOf("lovelace")).toBe(TADA);
-    expect(tokenOf(TUSDM.unit)).toEqual({ unit: TUSDM.unit, symbol: "tUSDM", decimals: 6 });
+    expect(tokenOf(TUSDM.unit)).toEqual({ unit: TUSDM.unit, symbol: "tUSDM", decimals: 6, kind: "usdm" });
+    expect(tokenOf(TTEST.unit)).toMatchObject({ symbol: "tTEST", decimals: 6, kind: "test" });
   });
 
-  it("knows the test token an account's record names", () => {
+  it("takes its names from the network configuration alone, never from a record (OS-03)", () => {
+    const fake = { policyId: "d4".repeat(28), assetName: "745553444d" };
+    const unit = fake.policyId + fake.assetName;
+    expect(tokenOf(unit, fake)).toEqual({ unit, symbol: "d4d4d4d4…444d", decimals: 0, kind: "unknown" });
     expect(tokenOf(SAMPLE_TUSDM_UNIT, SAMPLE_TUSDM)).toEqual(SAMPLE_TUSDM_TOKEN);
   });
 
-  it("counts a token it does not know in base units, under its own name and policy", () => {
-    expect(tokenOf(SAMPLE_TUSDM_UNIT)).toEqual({
-      unit: SAMPLE_TUSDM_UNIT,
-      symbol: "tUSDM (d4d4d4…)",
-      decimals: 0,
-    });
+  it("counts a token it does not know in base units, as an unknown token", () => {
     const unnamed = `${"ab".repeat(28)}00ff`;
-    expect(tokenOf(unnamed)).toEqual({ unit: unnamed, symbol: "abababab…00ff", decimals: 0 });
+    expect(tokenOf(unnamed)).toEqual({ unit: unnamed, symbol: "abababab…00ff", decimals: 0, kind: "unknown" });
   });
 });
 

@@ -7,7 +7,7 @@ import { type AccountState, fetchAccountState, pullAdaShortfall } from "@off-cha
 import { periodEnd, pullWindow, type PullWindowOptions, type SlotClock } from "@off-chain/time.js";
 import { TUSDM_DECIMALS } from "@off-chain/tx/tusdm.js";
 
-import { NETWORK, NETWORK_ID, TUSDM } from "@/config/network";
+import { NETWORK, NETWORK_ID, TTEST, TUSDM } from "@/config/network";
 import { planOfMerchant } from "@/config/plans";
 import type { AccountRecord, AccountView, ChargeView, TokenInfo } from "@/types";
 
@@ -23,39 +23,43 @@ import type { ChainReader } from "./provider";
 // ------------------------------------------------------------------ tokens
 
 /** Test ADA, as preprod has it. */
-export const TADA: TokenInfo = { unit: "lovelace", symbol: "tADA", decimals: 6 };
+export const TADA: TokenInfo = { unit: "lovelace", symbol: "tADA", decimals: 6, kind: "ada" };
 
 /** tUSDM under `asset`, or the one deployed on preprod. */
 export function tusdmToken(asset: AssetId = TUSDM): TokenInfo {
-  return { unit: unitOf(asset), symbol: "tUSDM", decimals: TUSDM_DECIMALS };
+  return { unit: unitOf(asset), symbol: "tUSDM", decimals: TUSDM_DECIMALS, kind: "usdm" };
 }
 
-/** The asset name of a unit as text, when it is printable ASCII. */
-function assetNameText(unit: string): string | null {
-  const hex = unit.slice(56);
-  if (hex.length === 0 || hex.length % 2 !== 0 || hex.length > 64) return null;
-  let text = "";
-  for (let i = 0; i < hex.length; i += 2) {
-    const code = Number.parseInt(hex.slice(i, i + 2), 16);
-    if (Number.isNaN(code) || code < 0x20 || code > 0x7e) return null;
-    text += String.fromCharCode(code);
-  }
-  return text;
+/** tTEST, the test dollars of the faucet. */
+export const TTEST_TOKEN: TokenInfo = {
+  unit: TTEST.unit,
+  symbol: "tTEST",
+  decimals: TTEST.decimals,
+  kind: "test",
+};
+
+/** The test dollars the app knows, as the network configuration names them. */
+export const DOLLARS: readonly TokenInfo[] = [tusdmToken(), TTEST_TOKEN];
+
+/** The asset of a known unit: what a transaction names. */
+export function assetOfUnit(unit: string): AssetId {
+  return { policyId: unit.slice(0, 56), assetName: unit.slice(56) };
 }
 
 /**
- * How a unit is shown. A token the app does not know is counted in base
- * units, with no decimals assumed, and under its name together with the start
- * of its policy: anyone can mint a token called "tUSDM", and it must not pass
- * for the one of the demo.
+ * How a unit is shown. Only what the network configuration names is known
+ * (`config/network.ts`): test ADA, tUSDM and tTEST. Anything else, a token
+ * called "tUSDM" by an account record or minted by a stranger included, is an
+ * unknown token, counted in base units and never shown as money (OS-03).
+ *
+ * The second argument is accepted for the callers of the library that pass an
+ * account's own test token, and ignored: a record does not name tokens.
  */
-export function tokenOf(unit: string, tusdm: AssetId | null = null): TokenInfo {
+export function tokenOf(unit: string, _fromRecord: AssetId | null = null): TokenInfo {
   if (unit === TADA.unit) return TADA;
-  if (tusdm !== null && unit === unitOf(tusdm)) return tusdmToken(tusdm);
   if (unit === TUSDM.unit) return tusdmToken();
-  const name = assetNameText(unit);
-  const symbol = name === null ? shorten(unit, 8, 4) : `${name} (${unit.slice(0, 6)}…)`;
-  return { unit, symbol, decimals: 0 };
+  if (unit === TTEST.unit) return TTEST_TOKEN;
+  return { unit, symbol: shorten(unit, 8, 4), decimals: 0, kind: "unknown" };
 }
 
 // ------------------------------------------------------------------- chain
@@ -72,24 +76,6 @@ export type Chain = {
 
 export function openChain(reader: ChainReader): Chain {
   return { reader, builder: new TxBuilder({ network: NETWORK, provider: reader }) };
-}
-
-const blindBuilders = new WeakMap<Chain, TxBuilder>();
-
-/**
- * A builder that runs no script: what it builds is left for the node to
- * accept or refuse. Every redeemer has to state its execution units, which
- * are taken unchecked. It is what the security view sends its attacks with,
- * as the battery of attacks on the devnet does: the ordinary builder would
- * refuse them before the node could.
- */
-export function blindBuilder(chain: Chain): TxBuilder {
-  let blind = blindBuilders.get(chain);
-  if (blind === undefined) {
-    blind = new TxBuilder({ network: NETWORK, provider: chain.reader, evaluator: null });
-    blindBuilders.set(chain, blind);
-  }
-  return blind;
 }
 
 let clock: SlotClock | undefined;
@@ -357,7 +343,7 @@ export function toAccountView(state: AccountState, tusdm: AssetId | null = null)
   const tusdmUnit = unitOf(tusdm ?? TUSDM);
 
   const tokens = Object.entries(state.tokens)
-    .map(([unit, quantity]) => ({ token: tokenOf(unit, tusdm), quantity }))
+    .map(([unit, quantity]) => ({ token: tokenOf(unit), quantity }))
     // tUSDM first: it is the money of the demo.
     .sort((a, b) => Number(b.token.unit === tusdmUnit) - Number(a.token.unit === tusdmUnit));
 
@@ -373,7 +359,7 @@ export function toAccountView(state: AccountState, tusdm: AssetId | null = null)
     // ask again every second (`chargeStatus`).
     permissions: state.permissions.map(({ charge: _atReadTime, ...permission }) => ({
       ...permission,
-      token: tokenOf(unitOf(permission.asset), tusdm),
+      token: tokenOf(unitOf(permission.asset)),
       planId: planOfMerchant(permission.puller)?.id ?? null,
     })),
     maxPermissions: instance.params.maxPermissions,

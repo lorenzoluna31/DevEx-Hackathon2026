@@ -96,25 +96,37 @@ describe("audit: what the app's own code never does", () => {
     expect(using(/window\.open\s*\(|\.postMessage\s*\(|addEventListener\(\s*["']message["']/)).toEqual([]);
   });
 
-  it("reads nothing from the query string, the fragment, the referrer or a cookie", () => {
-    expect(
-      using(/location\.(search|hash|href)|URLSearchParams|searchParams|document\.referrer|document\.cookie|window\.name/),
-    ).toEqual([]);
+  it("reads the query string in two modules alone, and never the fragment, the referrer or a cookie", () => {
+    // The router hands a page its query (`?plan=`, `?customer=`, `?focus=`),
+    // and planLink reads the code out of a link someone pasted. Whatever they
+    // read is decoded and checked in planLink before anything is shown or
+    // signed: a plan by planProblem, a customer by parseAccountRecord.
+    expect(using(/location\.(search|href)|URLSearchParams|searchParams/)).toEqual([
+      "../lib/planLink.ts",
+      "../lib/router.ts",
+    ]);
+    expect(using(/location\.hash|document\.referrer|document\.cookie|window\.name/)).toEqual([]);
   });
 
-  it("keeps things in localStorage alone, from four modules, under five keys", () => {
+  it("keeps things in localStorage alone, from seven modules, under eight keys", () => {
     expect(using(/sessionStorage|indexedDB|caches\.open/)).toEqual([]);
     expect(using(/localStorage/)).toEqual([
+      "../hooks/useHiddenBalance.ts",
       "../hooks/useTheme.ts",
       "../hooks/useWallet.tsx",
       "../i18n/index.tsx",
       "../lib/accounts.ts",
+      "../lib/backup.ts",
+      "../lib/business.ts",
     ]);
     const keys = shipped
-      .flatMap(([, source]) => [...source.matchAll(/["'](onesign\.[a-z0-9.]+)["']/g)])
+      .flatMap(([, source]) => [...source.matchAll(/["'](onesign\.[A-Za-z0-9.]+)["']/g)])
       .map((match) => match[1] as string);
     expect([...new Set(keys)].sort()).toEqual([
       "onesign.accounts.v1",
+      "onesign.backups.v1",
+      "onesign.balance.hidden",
+      "onesign.business.v1",
       "onesign.creating.v1",
       "onesign.locale",
       "onesign.theme",

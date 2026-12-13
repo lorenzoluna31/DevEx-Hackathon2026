@@ -10,7 +10,7 @@ import {
 
 import { useToasts } from "@/components/Toasts";
 import { useI18n } from "@/i18n";
-import { type HumanError, humanizeError } from "@/lib/errors";
+import { type ErrorAction, errorActionOf, type HumanError, humanizeError } from "@/lib/errors";
 import { instanceOf } from "@/lib/onesign";
 import { scriptsOf } from "@/lib/refusal";
 import { openTxSession, TxAbortedError, type TxPhase, type TxSession } from "@/lib/tx";
@@ -72,6 +72,12 @@ export type TxApi = {
    * disabled button; null when one can.
    */
   gate(need?: GateNeed): string | null;
+  /**
+   * Who opens what an error's button asks for (the top-up dialog, the
+   * wallet's): the dialogs, which live under this provider. Trying again is
+   * done here.
+   */
+  setActionHandler(handler: ((action: Exclude<ErrorAction, "retry">) => void) | null): void;
 };
 
 const Context = createContext<TxApi>({
@@ -79,6 +85,7 @@ const Context = createContext<TxApi>({
   busy: false,
   confirmed: 0,
   run: () => Promise.resolve({ ok: false, error: { code: "unknown", message: "" } }),
+  setActionHandler: () => {},
   gate: () => null,
 });
 
@@ -90,6 +97,15 @@ export function TxProvider({ children }: { children: ReactNode }) {
   const [activity, setActivity] = useState<TxActivity | null>(null);
   const [confirmed, setConfirmed] = useState(0);
   const running = useRef(false);
+  const handler = useRef<((action: Exclude<ErrorAction, "retry">) => void) | null>(null);
+  const setActionHandler = useCallback(
+    (next: ((action: Exclude<ErrorAction, "retry">) => void) | null) => {
+      handler.current = next;
+    },
+    [],
+  );
+  // The same operation once more, for an error's "Try again".
+  const again = useRef<(() => void) | null>(null);
   // The words and the clock as they are when something happens, not as they
   // were when `run` was made.
   const live = useRef({ t, skew });
@@ -105,10 +121,18 @@ export function TxProvider({ children }: { children: ReactNode }) {
           : chain === null
             ? words().tx.gate.noProvider
             : words().tx.gate.connect;
-        toasts.push({ kind: "info", title: message });
-        return { ok: false, error: { code: "gate", message } };
+        const connect = !running.current && chain !== null;
+        toasts.push({
+          kind: "info",
+          title: message,
+          action: connect
+            ? { label: words().errorActions.connect, run: () => handler.current?.("connect") }
+            : undefined,
+        });
+        return { ok: false, error: { code: connect ? "gate:connect" : "gate", message } };
       }
       running.current = true;
+      again.current = () => void run(options, work);
 
       const { key, title } = options;
       // Where the operation stands, as its transactions move on.
@@ -166,7 +190,17 @@ export function TxProvider({ children }: { children: ReactNode }) {
           // Without the validators the scripts have no names: the hash stays.
         }
         const error = humanizeError(failure, words(), Date.now() + live.current.skew, { scripts });
+        const action = error.quiet ? null : errorActionOf(error.code);
+        const retry = again.current;
         toasts.update(toast, {
+          action:
+            action === null
+              ? undefined
+              : action === "retry"
+                ? retry === null
+                  ? undefined
+                  : { label: words().errorActions.retry, run: retry }
+                : { label: words().errorActions[action], run: () => handler.current?.(action) },
           kind: error.quiet ? "info" : "error",
           title: error.message,
           technical: error.technical,
@@ -204,8 +238,8 @@ export function TxProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ activity, busy, confirmed, run, gate }),
-    [activity, busy, confirmed, run, gate],
+    () => ({ activity, busy, confirmed, run, gate, setActionHandler }),
+    [activity, busy, confirmed, run, gate, setActionHandler],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

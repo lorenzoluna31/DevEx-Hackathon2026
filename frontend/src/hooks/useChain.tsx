@@ -41,6 +41,9 @@ export type ChainContext = {
   skew: number;
 };
 
+// Each variable is read by name: Vite inlines `import.meta.env.X` alone, while
+// the object itself would carry every VITE_* variable of the build into the
+// bundle (OS-05, guarded by lib/provider_env.test.ts).
 const settings = readProviderSettings({
   VITE_PROVIDER: import.meta.env.VITE_PROVIDER,
   VITE_PROVIDER_API_KEY: import.meta.env.VITE_PROVIDER_API_KEY,

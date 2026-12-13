@@ -31,7 +31,7 @@ devx-hackathon2026/
 ├── on-chain/                   # Aiken — validators / smart-contract logic (produces the blueprint)
 ├── off-chain/                  # MeshJS — transaction building & submission
 ├── devnet/                     # Yaci DevKit — local throwaway chain
-├── frontend/                   # Vite + React — the web app (wallet, merchant and security views)
+├── frontend/                   # Vite + React — the web app (home, subscriptions, activity, business)
 ├── blueprint/                  # CIP-57 Plutus blueprint (plutus.json lands here after on-chain build)
 ├── deployments/                # The account deployed on preprod (preprod.json)
 ├── docs/                       # design.md (the specification), security.md, DEVELOPMENT.md
@@ -75,7 +75,7 @@ A local throwaway chain for development and integration tests. Its `dev` is a **
 
 ### Frontend — Vite + React (`frontend/`, TypeScript)
 
-The web app: the user's wallet view, the merchant's collector and the security page, on preprod. It **consumes** `blueprint/plutus.json` through a Vite plugin (without the blueprint it starts and says that the validators are missing) and reads its provider key from `frontend/.env` (`frontend/.env.example` lists the two variables), not from the root `.env`. It imports the off-chain library as source, not as a package: the `@off-chain` alias of `frontend/vite.config.ts` and `frontend/tsconfig.json` points at `off-chain/src`, of which only the modules without Node are used. It signs with the person's CIP-30 wallet and submits through its provider. Its `Justfile` has `build`, `test` and `clean`, plus `dev`, `start` (what `just frontend` runs: install, check `frontend/.env`, build the blueprint if missing, then `dev`) and `e2e-preprod` (the whole flow in a headless Chrome with real transactions on preprod; it needs funded test wallets and is not part of `test`). Official docs: https://vite.dev, https://react.dev
+The web app: the user's home, subscriptions and activity, and the merchant's business page with its plans and links, on preprod. It **consumes** `blueprint/plutus.json` through a Vite plugin (without the blueprint it starts and says that the validators are missing) and reads its provider key from `frontend/.env` (`frontend/.env.example` lists the two variables), not from the root `.env`. It imports the off-chain library as source, not as a package: the `@off-chain` alias of `frontend/vite.config.ts` and `frontend/tsconfig.json` points at `off-chain/src`, of which only the modules without Node are used. It signs with the person's CIP-30 wallet and submits through its provider. Its `Justfile` has `build`, `test` and `clean`, plus `dev`, `start` (what `just frontend` runs: install, check `frontend/.env`, build the blueprint if missing, then `dev`) and `e2e-preprod` (the whole flow in a headless Chrome with real transactions on preprod; it needs funded test wallets and is not part of `test`). Official docs: https://vite.dev, https://react.dev
 
 ## Specification (`spec/`)
 

@@ -1,0 +1,69 @@
+# Builds every component and runs the tests that need no network and no key:
+# the on-chain checks, the off-chain unit tests (the end-to-end tests on a
+# devnet skip themselves: INDEXER_URL is blank in the tracked .env), the
+# frontend tests and its production build, and the check of the deployment on
+# preprod against the validators built from source. No secret is used.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # The compiler of on-chain/aiken.toml.
+      - name: Install Aiken v1.1.24
+        uses: aiken-lang/setup-aiken@v1
+        with:
+          version: v1.1.24
+
+      - name: Install Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            off-chain/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Install dependencies
+        run: |
+          npm ci --no-fund --no-audit --prefix off-chain
+          npm ci --no-fund --no-audit --prefix frontend
+
+      # Root `build`: the blueprint (aiken build), the off-chain library (tsc),
+      # the frontend's type check and production build (`npm run build`, with
+      # no frontend/.env: the app then says that it has no provider), and the
+      # check of deployments/preprod.json.
+      - name: Build
+        run: just build
+
+      - name: On-chain tests (aiken check)
+        run: just test-on-chain
+
+      - name: Off-chain unit tests
+        run: just test-off-chain
+
+      - name: Frontend tests
+        run: just test-frontend
+
+      - name: Verify the deployment on preprod (no network)
+        run: just verify-deployment
