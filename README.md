@@ -46,7 +46,7 @@ Each account gets its own instance of every script, so there is no single protoc
 ## How it's built
 
 - **Ours and theirs:** the Smart Wallet and Settings validators are IOG's [ContractsLibrary](https://github.com/input-output-hk/contracts-library) v0.2.0, used unmodified, with its Aiken helpers and MeshJS transaction parts. We built the `pull_permissions` and `owner_deposit` validators, the off-chain library and CLI, the web app and the collector. Other third-party code (the cardano-init scaffold, MeshJS, the Aiken stdlib, Yaci DevKit, Vite, React and more) is listed in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#third-party-code).
-- **Tests:** 232 on-chain (Aiken), 240 off-chain (Vitest), 38 end-to-end on a local devnet and 373 in the frontend.
+- **Tests:** 232 on-chain (Aiken), 244 off-chain (Vitest), 38 end-to-end on a local devnet and 386 in the frontend.
 - **Security:** a merchant holds a permission, not the money. [docs/security.md](docs/security.md) lists the attacks and what stops each one; [docs/audit.md](docs/audit.md) is our own internal review, not a third-party audit.
 - **Collector:** `just -f off-chain/Justfile collect` is the collector; [`collector.yml`](.github/workflows/collector.yml) runs it from GitHub Actions on a schedule or by hand.
 

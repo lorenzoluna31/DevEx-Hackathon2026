@@ -249,9 +249,9 @@ Subscribing takes three transactions, about four minutes on preprod ([design.md,
 | Layer | Tests | What they cover |
 |---|---|---|
 | On-chain (Aiken) | 232 | `pull_permissions` and `owner_deposit`: every rule and every invariant, one case per test. 21 are property tests, which brings it to 2,311 checks |
-| Off-chain, no network (Vitest) | 240 | The encoders against Aiken's bytes, the periods, every transaction of an account built in memory, with the compiled scripts run on each, and what the collector decides |
+| Off-chain, no network (Vitest) | 244 | The encoders against Aiken's bytes, the periods, every transaction of an account built in memory, with the compiled scripts run on each, and what the collector decides |
 | End to end, on a local devnet (Yaci DevKit) | 38 | The happy path, the battery of attacks, the known limitations and the collector, as real transactions on a real node |
-| Frontend (Vitest) | 373 | The app's operations on the same in-memory chain, the plan links, the steps of a subscription, the reading of a node's refusal, errors in plain words, and a check that no protocol word reaches the screen |
+| Frontend (Vitest) | 386 | The app's operations on the same in-memory chain, the plan links, the steps of a subscription, the reading of a node's refusal, errors in plain words, and a check that no protocol word reaches the screen |
 
 ```bash
 just build               # build the validators, the off-chain library and the web app
