@@ -7,6 +7,12 @@
 # A workflow of its own: a failed run here does not touch CI's badge or the
 # commits' checks, and two runs never overlap (concurrency, below).
 #
+# Every 5 minutes, the length of the demo plan's period. GitHub delays
+# scheduled runs, sometimes by 10 or 15 minutes, and skips some: a period no
+# run reaches in time is lost. That is the contract working, not a fault: a
+# merchant can never collect a period that is over, so a late collector cannot
+# take two at once. It can also be run by hand: gh workflow run collector.yml
+#
 # Secrets, set by the repository's owner: MNEMONIC_MERCHANT_B, the test key of
 # merchant B, which can charge B's permission and nothing else (the contract
 # holds the cap, the period and the payee); and DEMETER_API_KEY, the preprod
@@ -14,6 +20,8 @@
 name: Collector
 
 on:
+  schedule:
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
