@@ -73,6 +73,7 @@ import {
   demeterUrl,
   loadAccount,
   loadEnv,
+  MNEMONIC_VARIABLES,
   mnemonicOf,
   type Network,
   type OneSignEnv,
@@ -83,7 +84,17 @@ import {
   waitForTx,
   waitUntil,
 } from "./node.js";
+import {
+  type Charger,
+  chargePeriod,
+  collect as runCollector,
+  describeOutcome,
+  exitCodeOf,
+  maskSecrets,
+} from "./collect.js";
+import { explorerTxUrl } from "./deployment.js";
 import { NETWORK_IDS } from "./network.js";
+import type { PullTerms } from "./tx/pull.js";
 import type { WaitAddress } from "./wait.js";
 import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
 
@@ -99,6 +110,7 @@ import { balancesOf, ensureMnemonics, ROLES, testWallets } from "./wallets.js";
 //   npx tsx src/cli.ts deposit <tusdm> [ada]
 //   npx tsx src/cli.ts subscribe <b|c> <tusdm per period> <periodMs> [start]
 //   npx tsx src/cli.ts pull <b|c> <tusdm per period> <periodMs> [payee]
+//   npx tsx src/cli.ts collect [record] [--merchant b|c]   # charge if a period is due
 //   npx tsx src/cli.ts attack <double|over|elsewhere> [account file] [--merchant b|c]
 //   npx tsx src/cli.ts revoke <b|c>
 //   npx tsx src/cli.ts pay <address> <tusdm>
@@ -601,6 +613,36 @@ async function subscribe(args: string[]): Promise<void> {
   console.log("Subscribed: the merchant can charge with  just pull " + merchantName);
 }
 
+/**
+ * How `merchant` sends a charge of `instance`: signed with its key, and waited
+ * for until the wallet and `seenAt` list the transaction's outputs, so that
+ * the next read is not stale.
+ */
+function chargerOf(
+  session: Session,
+  instance: AccountInstance,
+  merchant: MeshWallet,
+  terms: PullTerms,
+  seenAt: WaitAddress[],
+): Charger {
+  return {
+    builder: session.builder,
+    terms,
+    minWindowMs: minPullWindowMs(session),
+    payer: () => payerOf(session.builder, merchant),
+    submit: (tx) => signAndSubmit(tx, [merchant]),
+    confirm: async (txHash) => {
+      await waitForTx(session.provider, txHash);
+      for (const address of [
+        { address: instance.wallet.address, asset: instance.wallet.unit },
+        ...seenAt,
+      ]) {
+        await waitForTx(session.provider, txHash, address);
+      }
+    },
+  };
+}
+
 async function pull(args: string[]): Promise<void> {
   const [merchantName, amount, periodMs, payeeText = ""] = args;
   if (amount === undefined || periodMs === undefined) {
@@ -614,26 +656,118 @@ async function pull(args: string[]): Promise<void> {
   // The terms of the plan the merchant sold, as `subscribe` writes them: paid
   // in tUSDM to the merchant's own address, unless another payee is given.
   // A permission that differs in any of them is not charged (TERMS_MISMATCH).
-  const token = await tusdmOf(session);
-  const tx = await buildPull(session.builder, {
-    state: await readState(session, instance),
-    payer: await payerOf(session.builder, merchant),
-    expected: {
-      payee: payeeText === "" ? address : payeeText,
-      asset: token,
-      amount: parseTusdm(amount),
-      periodMs: Number(periodMs),
+  const terms: PullTerms = {
+    payee: payeeText === "" ? address : payeeText,
+    asset: await tusdmOf(session),
+    amount: parseTusdm(amount),
+    periodMs: Number(periodMs),
+  };
+  const { tx } = await chargePeriod(
+    chargerOf(session, instance, merchant, terms, [address]),
+    await readState(session, instance),
+    {
+      onBuilt: (built) => {
+        console.log(
+          `Charged period ${built.period}: ${built.permission.amount} base units to ` +
+            `${built.permission.payee.slice(0, 24)}…`,
+        );
+        console.log(
+          `  fee ${formatAda(built.fee)}, collateral ${formatAda(built.collateral)} ` +
+            `(unsigned ${built.size} bytes)`,
+        );
+      },
+      onSubmitted: (txHash, built) =>
+        console.log(`  tx: ${txHash}  (${built.built.signedTx!.length / 2} bytes)`),
     },
-    minWindowMs: minPullWindowMs(session),
-  });
-  await send(
-    session,
-    `Charged period ${tx.period}: ${tx.permission.amount} base units to ${tx.permission.payee.slice(0, 24)}…`,
-    tx,
-    [merchant],
-    [{ address: instance.wallet.address, asset: instance.wallet.unit }, address],
   );
   console.log(`  execution units: ${tx.exUnits.mem} mem, ${tx.exUnits.steps} steps`);
+}
+
+// ------------------------------------------------------------ the collector
+
+/**
+ * The values no output of the CLI may show: the provider key and every
+ * mnemonic, as the environment holds them (`maskSecrets`).
+ */
+function secretValues(): string[] {
+  return ["DEMETER_API_KEY", ...Object.values(MNEMONIC_VARIABLES)]
+    .map((name) => (process.env[name] ?? "").trim())
+    .filter((value) => value !== "");
+}
+
+/**
+ * The collector: charge the current period of the merchant's permission on
+ * the account of a deployment record, if it is open, was not charged and the
+ * wallet holds its amount; else say when the next charge is due. The terms it
+ * charges are the ones the record keeps for the merchant's key. Run by
+ * .github/workflows/collector.yml every 5 minutes, for the demo account and
+ * merchant B; nothing it prints holds a key or a mnemonic.
+ *
+ * Exit code 0 when it did its job (charged, nothing due, balance too low, or
+ * another transaction charged the period first); 1 when it could not (the
+ * network failed twice, the node refused the charge, or the permission cannot
+ * be charged as it stands).
+ */
+async function collectCommand(args: string[]): Promise<void> {
+  const positional: string[] = [];
+  let merchantName = "b";
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--merchant") merchantName = args[++i] ?? "";
+    else if (arg.startsWith("--merchant=")) merchantName = arg.slice("--merchant=".length);
+    else positional.push(arg);
+  }
+  const [file = DEMO_RECORD] = positional;
+  const say = (line: string) => console.log(maskSecrets(line, secretValues()));
+
+  const session = await open();
+  const instance = accountFromFile(session, file);
+  const record = JSON.parse(readFileSync(file, "utf-8")) as Partial<Deployment>;
+  const role = merchantRole(merchantName);
+  let merchant: MeshWallet;
+  try {
+    merchant = await createWallet(session.provider, session.env.networkId, mnemonicOf(session.env, role));
+  } catch {
+    // The library's own words could quote the words it was given.
+    throw new Error(`${MNEMONIC_VARIABLES[role]} is not set, or is not a valid mnemonic.`);
+  }
+  const address = await merchant.getChangeAddress();
+  const puller = paymentKeyHash(address);
+  const sold = (record.permissions ?? []).find((p) => p.puller === puller);
+  if (sold === undefined) {
+    throw new Error(
+      `${file} records no permission for ${role}'s key ${puller}: ` +
+        `${MNEMONIC_VARIABLES[role]} is not the key of the merchant that sold one.`,
+    );
+  }
+  const terms: PullTerms = {
+    payee: sold.payee,
+    asset: sold.asset,
+    amount: BigInt(sold.amount),
+    periodMs: sold.periodMs,
+  };
+  const amountOf = (quantity: bigint): string =>
+    sold.asset.assetName === TUSDM_ASSET_NAME
+      ? `${formatTusdm(quantity)} tUSDM`
+      : `${quantity} of ${unitOf(sold.asset)}`;
+  say(
+    `Collector of ${role} (key ${puller}) on ${session.env.network}: ` +
+      `${amountOf(terms.amount)} every ${terms.periodMs / 1000} s from ${instance.wallet.address}`,
+  );
+
+  const outcome = await runCollector({
+    ...chargerOf(session, instance, merchant, terms, [address]),
+    minWindowMs: minPullWindowMs(session),
+    puller,
+    readState: () => readState(session, instance),
+    untilChain: (time) => waitUntil(session.provider, time),
+    log: say,
+    secrets: secretValues(),
+  });
+  const explorer = (txHash: string) =>
+    session.env.provider.kind === "yaci" ? txHash : explorerTxUrl(session.env.network, txHash);
+  for (const line of describeOutcome(outcome, amountOf, explorer)) say(line);
+  process.exitCode = exitCodeOf(outcome);
 }
 
 async function revoke(args: string[]): Promise<void> {
@@ -1104,6 +1238,8 @@ async function main(): Promise<void> {
       return subscribe(args);
     case "pull":
       return pull(args);
+    case "collect":
+      return collectCommand(args);
     case "revoke":
       return revoke(args);
     case "pay":
@@ -1125,23 +1261,29 @@ async function main(): Promise<void> {
     default:
       throw new Error(
         `Unknown command "${command}". Use: status | account-create | mint-tusdm | ` +
-          "deposit | subscribe | pull | revoke | pay | attack | close-account | wallets | balances | " +
+          "deposit | subscribe | pull | collect | revoke | pay | attack | close-account | wallets | balances | " +
           "send-ada | record-deployment | verify-deployment",
       );
   }
 }
 
-/** The node's or the provider's own words, when an error carries them. */
-function causeOf(err: unknown): string | undefined {
+/**
+ * The node's or the provider's own words, when an error carries them, with
+ * every secret masked before the text is cut short.
+ */
+function causeOf(err: unknown, secrets: readonly string[]): string | undefined {
   const cause = err instanceof Error ? err.cause : undefined;
   if (cause === undefined || cause === null) return undefined;
-  const text = cause instanceof Error ? cause.message : JSON.stringify(cause);
+  const text = maskSecrets(cause instanceof Error ? cause.message : JSON.stringify(cause), secrets);
   return text.length > 1500 ? `${text.slice(0, 1500)}…` : text;
 }
 
+// What reaches the terminal (or a public CI log) never holds a key or a
+// mnemonic, whatever an error carries.
 main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
-  const cause = causeOf(err);
+  const secrets = secretValues();
+  console.error(maskSecrets(err instanceof Error ? err.message : String(err), secrets));
+  const cause = causeOf(err, secrets);
   if (cause !== undefined) console.error(`  cause: ${cause}`);
   process.exit(1);
 });

@@ -90,6 +90,19 @@ subscribe merchant tusdm period start="0": _install _bundle
 pull merchant tusdm period payee="": _install _bundle
     npx --no-install tsx src/cli.ts pull {{merchant}} {{tusdm}} {{period}} {{payee}}
 
+# The collector: <merchant> charges the current period of its permission on
+# the account of a deployment record, when the period is open, was not charged
+# and the wallet holds the amount; otherwise it prints "nothing due until
+# <time>" or "balance too low". Never a period that is over, never twice: a
+# second run in the same period does nothing, and a charge another transaction
+# made first is detected. One retry after a network error, then exit 1. The
+# terms are the ones the record keeps for the merchant's key. It needs only
+# that merchant's mnemonic and DEMETER_API_KEY, and prints neither. Arguments:
+# [record] (default: ../deployments/preprod.json) [--merchant b|c] (default b).
+# .github/workflows/collector.yml runs it every 5 minutes.
+collect *args: _install _bundle
+    @npx --no-install tsx src/cli.ts collect {{args}}
+
 # The user revokes <merchant> (b or c): its permission is removed at once,
 # then it is proposed and applied out of the members.
 revoke merchant: _install _bundle
