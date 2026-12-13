@@ -53,8 +53,10 @@ export default function Playground() {
   const [slides, setSlides] = useState({ ok: 0, fail: 0 });
   const [busy, setBusy] = useState<"ok" | "fail" | null>(null);
   const [success, setSuccess] = useState<Success | null>(null);
+  const [shownBy, setShownBy] = useState<"ok" | "fail">("ok");
   const pretend = (which: "ok" | "fail", point: { x: number; y: number }) => {
     setBusy(which);
+    setShownBy(which);
     window.setTimeout(() => {
       setBusy(null);
       if (which === "ok") setSuccess({ title: t.success.sent("$20,00"), body: t.success.sentTo("addr_test1qz…7mk2"), tone: "ok", point });
@@ -147,7 +149,7 @@ export default function Playground() {
             success={success}
             onClose={() => {
               setSuccess(null);
-              setSlides((count) => ({ ok: count.ok + 1, fail: count.fail + 1 }));
+              setSlides((count) => ({ ...count, [shownBy]: count[shownBy] + 1 }));
             }}
           />
         </Section>

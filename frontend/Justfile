@@ -155,5 +155,12 @@ start: _install
 e2e-preprod *args: _install
     @node e2e/preprod.mjs {{args}}
 
+# The sidebar, the phone's pill and the slide to confirm in a headless Chrome,
+# against a development server it starts itself: no wallet, no network, about
+# fifteen seconds. Not part of `test`, which needs no browser. It needs Google
+# Chrome (CHROME_PATH names another Chromium).
+e2e-ui: _install
+    @node e2e/ui.mjs
+
 clean:
     @rm -rf node_modules dist
