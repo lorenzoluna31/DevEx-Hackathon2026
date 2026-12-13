@@ -29,9 +29,12 @@ technical word.
   the hero and the bars that run to the next charge. Blue alone marks the main
   action. Green, amber and red say how something stands and nothing else.
 - **Dark by default.** The light theme is the same tokens, one switch away.
-- **Motion answers an action** (a dialog opening, a toast, a card sliding into
-  the wallet, a balance counting to its new value) and lasts 150 to 250 ms.
-  Whoever asks for less motion (`prefers-reduced-motion`) gets none.
+- **Motion answers an action and follows the hand**: a sheet that comes up
+  under the finger, a card that flies to its subscription, a digit that rolls
+  to its new value, a circle that grows from where the slider was let go. Only
+  `transform`, `opacity` and `clip-path` move (and the sidebar's width, which
+  floats over the content and pushes nothing). Whoever asks for less motion
+  (`prefers-reduced-motion`) gets none. The list is under [Motion](#motion).
 
 ## Colour
 
@@ -108,9 +111,10 @@ Figures use `tabular-nums`. Labels are in sentence case.
 `components/home/LeatherWallet.tsx` and `leather.css`, drawn in CSS and SVG
 (no image; about 11 KB of CSS): a back panel and a front pocket in Cardano
 blue with a pink sheen at its edges, a grain, and a stitched seam. The front
-says "Saldo disponible", the balance (which counts to a new value, and can be
-hidden behind dots; the choice is kept in `onesign.balance.hidden`), the dollar
-it is in, and three buttons: "Cargar saldo", Enviar (⇄) and hide/show (👁).
+says "Saldo disponible", the balance (its dollars large and its cents small and
+grey; each digit rolls to a new value, and the whole can be hidden behind dots,
+the choice kept in `onesign.balance.hidden`), the dollar it is in, a light pill
+"Cargar saldo", a dark pill "Enviar" (↗), and hide/show (👁).
 
 The running subscriptions stand in the pocket as cards, the newest in front,
 three at most; with more, the front card says "+N". With none, one dashed card
@@ -132,30 +136,101 @@ number of subscriptions.
   when it is empty, always with the action that fills it; the outline of what
   is being read.
 - **Field** (`ui/Field.tsx`): the label always above the field, and under it
-  what is wrong with the value, or a hint.
+  what is wrong with the value, or a hint. In an amount, each digit typed
+  rises into place: the input keeps its caret, its selection and what screen
+  readers read, its own text unseen, and the same text is drawn over it with
+  digits of one width, so that both fall in the same place.
 - **Disclosure and Detail** (`ui/Disclosure.tsx`, `ui/Detail.tsx`): "Más
   detalles", where each identifier is whole, with a copy button.
 - **Modal and Toasts** (`components/`): a dialog is the browser's own
-  `<dialog>` (focus kept inside, Escape closes); a toast says what happened,
-  stays while a transaction is on its way, and carries the button of an error
-  ("Cargar saldo", "Conectar wallet", "Reintentar").
+  `<dialog>` (focus kept inside, Escape closes). On a phone it is a sheet that
+  rises from the bottom with a grip on top, and the page behind steps back: it
+  darkens, shrinks to 0.96 and rounds its corners (`components/modal.css`). A
+  toast says what happened, stays while a transaction is on its way, and
+  carries the button of an error ("Cargar saldo", "Conectar wallet",
+  "Reintentar").
+- **Slide to confirm** (`ui/SlideToConfirm.tsx`, its rules in `lib/slide.ts`,
+  `ui/confirm.css`): before anything is signed in Enviar, Suscribirme and
+  Cancelar suscripción. The knob follows the finger and confirms past 85% of
+  the track; let go earlier, it springs back. It is a `slider` for the
+  keyboard (Enter, Space or End confirm; the arrows move it a quarter), and a
+  "Confirmar" button, unseen until it has the focus, is there for screen
+  readers. After the slide, the dialog stays open and the slider says how the
+  transaction stands ("Confirmando…", the phases of `TxProgress`). If it
+  fails, there is no circle: the error is the usual one, and the slider comes
+  back to its start.
+- **Success screen** (`ui/SuccessOverlay.tsx`): only once the chain confirmed.
+  A circle grows from where the slider was let go until it fills the screen,
+  then "✓ $20,00 enviados", "✓ Te suscribiste a Demo API Pro", "✓ $20,00
+  cargados" in the success green, or "✓ Suscripción cancelada" in the brand's
+  calm blue (a cancellation is not a celebration); "Tocá para cerrar", Escape
+  too. It is a modal dialog of its own, above any other.
+- **Rolling digits** (`ui/RollingDigits.tsx`): a figure whose digits are
+  columns of 0 to 9 that slide to the new value; only the digits that change
+  move. A balance counts its columns from the right (60 → 160 leaves the 6 and
+  the 0 still); what is typed counts them from the left, so the digit typed at
+  the end is the new one, and rises. Drawn for the eye: screen readers read
+  the figure in words.
+- **"Pagás por mes"** (`components/home/MonthlyCard.tsx`): under the wallet,
+  what the running subscriptions cost, with the faces of up to three merchants
+  and "+N"; it opens Suscripciones. When every running plan charges once a day
+  or less often, the total is for a month of 30 days ("Pagás por mes"). A plan
+  that charges more often than daily (the demo's, every 5 minutes) would make
+  a monthly figure huge and false: then the span is the longest period among
+  the plans, and each plan counts what it charges in that span ("Pagás cada 5
+  minutos $20,00"). Only plans in test dollars are added up
+  (`recurringCost` in `lib/subscriptions.ts`).
+- **The activity sheet** (`components/home/ActivitySheet.tsx`, `sheet.css`):
+  on a phone, the home's latest movements sit on a light sheet at the bottom of
+  the page, in light colours in both themes. Its grip, a tap or a drag upwards
+  opens it over the whole screen, where the page behind stops scrolling; a
+  drag down, Escape or the grip closes it. It filters by Todo, Entradas and
+  Salidas and searches by name. Each movement has a dot that says how it
+  stands (green done, amber on its way, red failed) in words for screen
+  readers too. On a desktop it is a panel with a link to Actividad.
+- **Enviar** (`components/app/SendParts.tsx`, `send.css`): two steps. Whom:
+  the people the account paid lately, each a round badge a tap away, or an
+  address. How much: the recipient with "Cambiar", the dollar, the amount set
+  large as "$0", and on a phone a keypad of its own (digits, the language's
+  separator, delete) that writes into it while the phone's keyboard stays
+  away; on a desktop the keyboard types it. Once the payment is on its way the
+  amount turns green.
 - **The merchant's badge** (`MerchantBadge` in `pages/SubscriptionsPage.tsx`):
-  a circle with the initial of the plan's name, in the merchant's colours. No
-  logo of a third party is used.
+  a circle with the initials of the plan's name (the first letters of its
+  first and last words), in the merchant's colours. An address gets the same
+  circle, with its last two characters. No logo of a third party is used.
 - **The QR code** (`components/app/QrCode.tsx`): a plan's link as an SVG path
   on a white tile, so that it scans in both themes.
 
 ## Layout
 
-- **Phone:** the testnet band, a top bar with the mark, the theme, the account
-  and the wallet, and the four tabs in a bar along the bottom, each a full tab.
-- **Desktop:** the same band, a top bar with the mark, the four tabs, the
-  network's state on wide screens, the language, the theme, the account and
-  the wallet.
+- **Desktop (1024 px and up):** the content sits on a panel with rounded
+  corners, over the brand's gradient with a few faint specks. On its left, a
+  sidebar of frosted glass: 76 px wide, the mark and the four tabs as icons in
+  translucent circles. It opens to 236 px, over the content, with each tab's
+  name: for a mouse that rests on it 120 ms (one that crosses it on its way
+  does not open it), closing 300 ms after the mouse leaves; for the keyboard as
+  soon as the focus is inside, closing when it leaves; with Escape it closes
+  whatever opened it; on a tablet, a tap on the mark opens it. The current tab
+  is a pill of the panel's own colour that leaves the sidebar and joins the
+  panel, with inverted corners, like the tab of a folder; it slides to the tab
+  that is chosen. The top bar keeps the language, the theme, the account and
+  the wallet (`components/app/Sidebar.tsx`, `nav.css`, the rules in
+  `lib/sidebar.ts`).
+- **Phone and tablet (below 1024 px):** the testnet band, a top bar with the
+  mark, the theme, the account and the wallet, and the four tabs as icons in a
+  dark pill that floats at the bottom, the current one in a white circle that
+  slides to the tab that is chosen. Each is 64 px wide and has its name for
+  screen readers.
+- **Changes of page** are view transitions: the next tab slides in from the
+  right, an earlier one from the left; a wallet card that is pressed flies to
+  its place in Suscripciones while the rest fades. Where the browser has no
+  view transitions, the new page fades in.
 - **Inicio:** the hero for whoever has no account yet; then "Hola", the wallet,
-  three tiles (Suscribirme, Actividad, Mi negocio), and beside them on a
-  desktop what was paid this month, the next charge and "¿En qué se va tu
-  plata?".
+  "Pagás por mes", three tiles (Suscribirme, Actividad, Mi negocio), what was
+  paid this month, the next charge, "¿En qué se va tu plata?" and the activity
+  sheet; on a desktop the figures and the activity sit in a column beside the
+  wallet.
 - **Suscripciones:** one card per subscription, in a grid of up to two
   columns.
 - **Mi negocio:** "Mis planes" with "Nuevo plan", then "Mis clientes" with
@@ -163,13 +238,48 @@ number of subscriptions.
 - **The link of a plan:** one card: the merchant, the price set large, the two
   promises, one button.
 
+## Motion
+
+What moves, and how. The curves are of two kinds: a quick settle,
+`cubic-bezier(0.2, 0, 0, 1)`, and a spring with a hint of overshoot for what
+the hand moved or let go.
+
+| What | What moves | Time | Curve |
+|---|---|---|---|
+| The sidebar opens and closes | its width; the names fade in one after the other | 200 ms (names 160 ms, 25 ms apart) | ease-out |
+| The pill of the current tab (sidebar, phone) | `transform` | 320 ms | spring `cubic-bezier(0.34, 1.32, 0.52, 1)` |
+| A change of page | the old page out and the new one in, 40 px aside, fading | 250 ms | quick settle |
+| A wallet card that becomes its subscription | the card, from its place to the other (view transition) | 400 ms | quick settle |
+| A figure that changes | each digit's column | 300 ms | quick settle |
+| A digit typed into an amount | `opacity`, and up from 0.35 em | 180 ms | quick settle |
+| The activity sheet opens / closes | `transform` (measured, then played from where it was); a drag follows the finger | 460 / 340 ms | spring `cubic-bezier(0.32, 1.25, 0.5, 1)` |
+| A dialog on a phone | the sheet up from below; the page behind to 0.96 with rounded corners (`clip-path`) | 320 / 300 ms | quick settle |
+| The slider | knob and fill follow the finger; let go early, back | 420 ms | spring `cubic-bezier(0.34, 1.4, 0.5, 1)` |
+| The success screen | a circle (`clip-path`) from where it was let go; then the check, the title, the body and "Tocá para cerrar" | 450 ms; 330, 400, 460 and 700 ms after | quick settle (the check, a spring) |
+| A key of the keypad | shrinks to 0.94 while pressed | 120 ms | quick settle |
+
+With `prefers-reduced-motion`, none of this moves: the sidebar, the sheets and
+the pages change at once, figures show their new value, and the success
+screen simply appears. No animation library is used: CSS, the View
+Transitions API where there is one, and a few lines of pointer handling.
+
+**Performance.** Checked in Chrome with the CPU slowed four times: the activity
+sheet, a dialog rising on a phone, the keypad's digits, the sidebar, the slider
+and the success screen keep 60 frames a second; a change of page has one long
+frame at its start, of about 80 ms at that slowness, while the new page is
+drawn.
+
 ## Accessibility
 
 Every control has an accessible name; the wallet's cards are buttons; the
-tabs say which one is current (`aria-current`); a link skips to the content;
-focus is always visible (a 2 px ring in `brand-ink`); dialogs keep the focus
-and give it back. Everything works from the keyboard. Contrast is computed as
-above, in both themes.
+tabs say which one is current (`aria-current`), in the sidebar and in the
+phone's pill; a link skips to the content; focus is always visible (a 2 px ring
+in `brand-ink`, on the glass too); dialogs keep the focus and give it back.
+Everything works from the keyboard: the sidebar opens with the focus and
+closes with Escape, the slider confirms with Enter, the activity sheet opens
+from its grip and closes with Escape. A dot of state always has its word.
+Contrast is computed as above, in both themes, and for the slider and the
+success screens too.
 
 ## The mark
 
