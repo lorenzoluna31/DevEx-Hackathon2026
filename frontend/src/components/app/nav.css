@@ -11,8 +11,8 @@
 
 .app {
   --sb-left: 12px;
-  --sb-w: 76px;
-  --sb-w-open: 236px;
+  --sb-w: 64px;
+  --sb-w-open: 184px;
   --sb-ease: cubic-bezier(0.2, 0, 0, 1);
   /* A slide that settles with a hint of overshoot, as a spring would. */
   --sb-spring: cubic-bezier(0.34, 1.32, 0.52, 1);
@@ -115,10 +115,10 @@
 
 @media (min-width: 1024px) {
   .sb {
-    --sb-pad: 13px;
-    --sb-item: 48px;
-    --sb-gap: 8px;
-    --sb-r: 18px;
+    --sb-pad: 11px;
+    --sb-item: 40px;
+    --sb-gap: 6px;
+    --sb-r: 14px;
     position: fixed;
     z-index: 40;
     top: 12px;
@@ -127,8 +127,8 @@
     display: flex;
     flex-direction: column;
     width: var(--sb-w);
-    padding: 14px var(--sb-pad);
-    border-radius: 30px;
+    padding: 12px var(--sb-pad);
+    border-radius: 26px;
     color: #fff;
     /* Glass: a dark tint over whatever is behind, blurred. Dark enough that
        white reads on it at 4.5:1 even over the light theme's panel. */
@@ -155,16 +155,16 @@
 .sb-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 48px;
+  gap: 10px;
+  height: var(--sb-item);
 }
 
 .sb-logo {
   flex: none;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: var(--sb-item);
+  height: var(--sb-item);
   border-radius: 999px;
   cursor: pointer;
   background: rgb(255 255 255 / 0.12);
@@ -184,7 +184,7 @@
 }
 
 .sb-brand {
-  font-size: 1.0625rem;
+  font-size: 1rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -201,7 +201,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sb-gap);
-  margin: 26px 0 0;
+  margin: 20px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -211,12 +211,12 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   height: var(--sb-item);
   /* The label is clipped by the pill while the width opens. */
   overflow: hidden;
   border-radius: 999px;
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   font-weight: 650;
   color: rgb(255 255 255 / 0.84);
   background: rgb(255 255 255 / 0.08);
@@ -246,8 +246,8 @@
   height: var(--sb-item);
 }
 .sb-icon > svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 /* The focus ring stays visible on the glass and on the pill. */

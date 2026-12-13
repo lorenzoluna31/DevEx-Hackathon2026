@@ -101,7 +101,7 @@ export function Sidebar({ route }: { route: Route }) {
           aria-expanded={state.open}
           onClick={() => dispatch({ type: "toggle" })}
         >
-          <LogoMark className="size-7" />
+          <LogoMark className="size-6" />
         </button>
         <span className="sb-brand" aria-hidden>
           {t.common.appName}
