@@ -163,6 +163,18 @@ export const en: Messages = {
         amountLabel: "How much do you want to add?",
         noDollars: "Your wallet has no test dollars yet.",
       },
+      ada: {
+        title: "To start you need test ADA (it's free)",
+        body: "Creating your account uses a little test ADA, the currency of the test network. Your wallet has none yet: ask for it, free, at Cardano's official faucet.",
+        steps: [
+          "Copy your address.",
+          "Open the faucet, choose Preprod and paste your address.",
+          "Come back here: when the ADA arrives, we move on by ourselves.",
+        ],
+        copy: "Copy my address",
+        open: "Open the faucet",
+        waiting: "Waiting for your test ADA…",
+      },
     },
     confirmations: (count: number) =>
       count === 1
@@ -177,6 +189,9 @@ export const en: Messages = {
   home: {
     hello: "Hello",
     helloSub: "This is what is happening with your money.",
+    demoNote: "You're looking at the sample account",
+    backToMine: "Back to my account",
+    startsAtZero: "Your account starts at zero. Follow these steps to create it.",
     walletLabel: (balance: string, count: number) =>
       `Your account: balance ${balance}, ${count === 1 ? "1 subscription" : `${count} subscriptions`}`,
     hiddenBalance: "balance hidden",
@@ -350,6 +365,8 @@ export const en: Messages = {
     title: "Activity",
     empty: "There are no movements in your account yet.",
     emptyAction: "Add money",
+    noAccount:
+      "Every movement of your account will show here: what you add, what you're charged and what you send. Start by creating your account.",
     latest: (count: number) => `Your latest ${count} movements.`,
     error: "We could not read your movements.",
     kinds: {
@@ -605,7 +622,7 @@ export const en: Messages = {
     walletShort: (missing: string | null) =>
       missing === null ? "Your wallet does not have enough for this." : `Your wallet is ${missing} short for this.`,
     noCollateral:
-      "Your wallet needs about 5 free test ADA as a network guarantee. Get test ADA and try again.",
+      "Your wallet needs about 5 free test ADA as a network guarantee. Get test ADA and try again. In Lace it is turned on in its settings, in the option that sets those 5 ADA aside.",
     wouldBeRefused: "This movement cannot be made, so we did not ask you to confirm it.",
     wouldBeRefusedBy: (who: string) => `${who} does not allow this movement, so we did not ask you to confirm it.`,
     stateChanged: "Your account or your wallet just changed. Try again.",

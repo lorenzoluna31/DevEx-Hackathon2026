@@ -6,7 +6,7 @@ import { useToasts } from "@/components/Toasts";
 import { WalletDialog } from "@/components/WalletDialog";
 import { explorerAddressUrl } from "@/config/network";
 import { useChain } from "@/hooks/useChain";
-import { showAsMine, useMyAccount } from "@/hooks/useMyAccount";
+import { backToMine, seeDemo, showAsMine, useMyAccount } from "@/hooks/useMyAccount";
 import { useSavedAccounts } from "@/hooks/useSavedAccounts";
 import { useTx } from "@/hooks/useTx";
 import { useT } from "@/i18n";
@@ -156,7 +156,7 @@ function AccountDialog({ open, onClose, onImport }: { open: boolean; onClose(): 
   const t = useT();
   const tx = useTx();
   const toasts = useToasts();
-  const { record, account, owned, isDemo } = useMyAccount();
+  const { record, account, owned, isDemo, wallet, peekingDemo } = useMyAccount();
   const [confirm, setConfirm] = useState<"remove" | "close" | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -223,12 +223,23 @@ function AccountDialog({ open, onClose, onImport }: { open: boolean; onClose(): 
                 variant="ghost"
                 block
                 onClick={() => {
-                  const demo = demoAccount();
-                  if (demo !== null) showAsMine(demo);
+                  seeDemo(wallet?.address ?? null);
                   onClose();
                 }}
               >
                 {t.account.useDemo}
+              </Button>
+            )}
+            {peekingDemo && (
+              <Button
+                variant="ghost"
+                block
+                onClick={() => {
+                  backToMine();
+                  onClose();
+                }}
+              >
+                {t.home.backToMine}
               </Button>
             )}
           </section>

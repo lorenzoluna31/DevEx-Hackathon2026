@@ -4,6 +4,7 @@ import { ActivityRow, EntryDetail, StatusRows } from "@/components/activity/rows
 import { useDialogs } from "@/components/app/Dialogs";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { useT } from "@/i18n";
+import { navigate } from "@/lib/router";
 import type { HistoryEntry } from "@/types";
 import { Button } from "@/ui/Button";
 import { Empty, SkeletonRows } from "@/ui/Card";
@@ -13,14 +14,24 @@ import { SURFACE } from "@/ui/tokens";
 export function ActivityPage() {
   const t = useT();
   const dialogs = useDialogs();
-  const { history, record } = useMyAccount();
+  const { history, record, empty } = useMyAccount();
   const [open, setOpen] = useState<HistoryEntry | null>(null);
 
   return (
     <div className="flex flex-col gap-5">
       <h1 className="text-title text-ink">{t.activity.title}</h1>
       <section className={SURFACE} aria-label={t.activity.title}>
-        {record === null || history.status === "idle" ? (
+        {empty ? (
+          <Empty
+            action={
+              <Button variant="primary" onClick={() => navigate("start")}>
+                {t.onboarding.steps.create.button}
+              </Button>
+            }
+          >
+            {t.activity.noAccount}
+          </Empty>
+        ) : record === null || history.status === "idle" ? (
           <Empty
             action={
               <Button variant="primary" onClick={() => dialogs.open("topUp")}>

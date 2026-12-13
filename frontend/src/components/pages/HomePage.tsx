@@ -2,6 +2,7 @@ import { Activity, ArrowRight, Download, Link2, Store } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useDialogs } from "@/components/app/Dialogs";
+import { Onboarding } from "@/components/app/Onboarding";
 import { CountUpMoney } from "@/components/CountUpMoney";
 import { ActivitySheet } from "@/components/home/ActivitySheet";
 import { cardColorFor } from "@/components/home/walletColors";
@@ -9,11 +10,12 @@ import { LeatherWallet, type WalletCard } from "@/components/home/LeatherWallet"
 import { MonthlyCard } from "@/components/home/MonthlyCard";
 import { useFormat } from "@/hooks/useFormat";
 import { useHiddenBalance } from "@/hooks/useHiddenBalance";
-import { useMyAccount } from "@/hooks/useMyAccount";
+import { backToMine, seeDemo, useMyAccount } from "@/hooks/useMyAccount";
 import { useNow } from "@/hooks/useNow";
 import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
 import { downloadBackup, useBackedUp } from "@/lib/backup";
+import { demoAccount } from "@/lib/demo";
 import { DOLLARS, TTEST_TOKEN } from "@/lib/onesign";
 import { go, navigate } from "@/lib/router";
 import { monthStart, paidSince, spendByMerchant, subscriptionsOf } from "@/lib/subscriptions";
@@ -134,7 +136,7 @@ export function HomePage() {
   const dialogs = useDialogs();
   const now = useNow();
   const [hidden, toggleHidden] = useHiddenBalance();
-  const { record, account, query, owned, isDemo, history } = useMyAccount();
+  const { record, account, query, owned, isDemo, history, wallet, peekingDemo, empty } = useMyAccount();
   // While the wallet of the last visit comes back, the page waits for it
   // rather than greet a visitor for an instant.
   const { restoring } = useWallet();
@@ -157,7 +159,10 @@ export function HomePage() {
     .filter((x): x is { s: (typeof running)[number]; at: number } => x.at !== null)
     .sort((a, b) => a.at - b.at)[0];
   const paid = paidSince(entries, monthStart(now));
-  const showWelcome = !owned && !restoring;
+  // A connected wallet with no account here gets its own view, at zero, with
+  // the steps to an account instead of the welcome.
+  const showWelcome = !owned && !restoring && !empty;
+  const linkButton = `font-semibold text-brand-ink underline-offset-2 hover:underline ${FOCUS}`;
   const loading = restoring || query.status === "loading" || (record !== null && query.status === "idle");
 
   return (
@@ -169,11 +174,37 @@ export function HomePage() {
           <div>
             <p className="text-heading text-ink">{t.home.hello}</p>
             <p className="text-small text-ink-3">
-              {isDemo ? `${t.home.helloSub} · ${t.account.useDemo}` : t.home.helloSub}
+              {isDemo ? (
+                <>
+                  {t.home.demoNote}
+                  {peekingDemo && (
+                    <>
+                      {" · "}
+                      <button type="button" className={linkButton} onClick={backToMine}>
+                        {t.home.backToMine}
+                      </button>
+                    </>
+                  )}
+                </>
+              ) : empty ? (
+                <>
+                  {t.home.startsAtZero}
+                  {demoAccount() !== null && (
+                    <>
+                      {" · "}
+                      <button type="button" className={linkButton} onClick={() => seeDemo(wallet?.address ?? null)}>
+                        {t.account.useDemo}
+                      </button>
+                    </>
+                  )}
+                </>
+              ) : (
+                t.home.helloSub
+              )}
             </p>
           </div>
 
-          {record === null ? (
+          {record === null && !empty ? (
             <div className={`p-6 ${SURFACE}`}>
               <h2 className="text-heading text-ink">{t.home.noAccount.title}</h2>
               <p className="mt-1 text-body text-ink-2">{t.home.noAccount.body}</p>
@@ -198,9 +229,9 @@ export function HomePage() {
               hideLabel={t.home.hide}
               showLabel={t.home.show}
               topUpLabel={t.home.topUp}
-              onTopUp={() => dialogs.open("topUp")}
+              onTopUp={() => (empty ? navigate("start") : dialogs.open("topUp"))}
               sendLabel={t.home.send}
-              onSend={() => dialogs.open("send")}
+              onSend={() => (empty ? navigate("start") : dialogs.open("send"))}
               cards={cards}
               onCardClick={(id) => navigate("subscriptions", { focus: id }, { shared: true })}
               emptyCardLabel={t.home.emptyCard}
@@ -210,6 +241,8 @@ export function HomePage() {
               logo={<LogoMark className="size-[22px]" />}
             />
           )}
+
+          {empty && <Onboarding need={null} />}
 
           {record !== null && !loading && <MonthlyCard subscriptions={subscriptions} hidden={hidden} />}
 

@@ -5,6 +5,7 @@ import { useDialogs } from "@/components/app/Dialogs";
 import { QrCode } from "@/components/app/QrCode";
 import { Modal } from "@/components/Modal";
 import { useToasts } from "@/components/Toasts";
+import { PLANS } from "@/config/plans";
 import { useAccount } from "@/hooks/useAccount";
 import { useChain } from "@/hooks/useChain";
 import { useFormat } from "@/hooks/useFormat";
@@ -18,6 +19,7 @@ import { accountsStore } from "@/lib/accounts";
 import { charge, minPullWindowMs } from "@/lib/actions";
 import { business, plansOf, type StoredPlan, useBusiness } from "@/lib/business";
 import { demoAccount } from "@/lib/demo";
+import { listsDemoCustomer } from "@/lib/myAccount";
 import { permissionMatchesPlan } from "@/lib/flows";
 import { parseAmount } from "@/lib/format";
 import { assetOfUnit, chargeStatus, DOLLARS, tokenOf, TTEST_TOKEN } from "@/lib/onesign";
@@ -426,12 +428,18 @@ export function BusinessPage() {
       .map((address) => saved.accounts.find((record) => record.address === address))
       .filter((record): record is AccountRecord => record !== undefined)
       .map((record) => ({ record, removable: true }));
+    // A wallet of its own sees its own customers, not the sample's.
     const demo = demoAccount();
-    if (demo !== null && !listed.some(({ record }) => record.address === demo.address)) {
+    const demoMerchants = PLANS.map((plan) => plan.merchantKeyHash);
+    if (
+      demo !== null &&
+      listsDemoCustomer(wallet?.keyHashes ?? null, demoMerchants) &&
+      !listed.some(({ record }) => record.address === demo.address)
+    ) {
       listed.push({ record: demo, removable: false });
     }
     return listed;
-  }, [store.customers, saved.accounts]);
+  }, [store.customers, saved.accounts, wallet]);
 
   return (
     <div className="flex flex-col gap-6">

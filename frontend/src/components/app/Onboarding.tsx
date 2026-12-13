@@ -1,10 +1,10 @@
-import { Check, Download } from "lucide-react";
+import { Check, Copy, Download, ExternalLink, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useToasts } from "@/components/Toasts";
 import { TxProgress } from "@/components/TxProgress";
 import { WalletChooser, WrongNetwork } from "@/components/WalletDialog";
-import { FAUCET_ENABLED } from "@/config/network";
+import { ADA_FAUCET_URL, FAUCET_ENABLED } from "@/config/network";
 import { useFormat } from "@/hooks/useFormat";
 import { showAsMine, useMyAccount } from "@/hooks/useMyAccount";
 import { useTx } from "@/hooks/useTx";
@@ -14,14 +14,15 @@ import { pendingAccount } from "@/lib/accounts";
 import { createAccount, deposit, faucet } from "@/lib/actions";
 import { downloadBackup, useBackedUp } from "@/lib/backup";
 import { parseAmount } from "@/lib/format";
+import { needsTestAda } from "@/lib/myAccount";
 import { instanceOf, tokenOf, TTEST_TOKEN, tusdmToken } from "@/lib/onesign";
 import type { PendingAccount } from "@/types";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Notice, Reason } from "@/ui/Notice";
-import { SURFACE } from "@/ui/tokens";
+import { FOCUS, SURFACE } from "@/ui/tokens";
 
-export type OnboardingStep = "connect" | "create" | "backup" | "fund" | "done";
+export type OnboardingStep = "connect" | "ada" | "create" | "backup" | "fund" | "done";
 
 /** Where a person stands on the way to an account with money in it. */
 export function useOnboardingStep(need: { unit: string; amount: bigint } | null): OnboardingStep {
@@ -29,7 +30,12 @@ export function useOnboardingStep(need: { unit: string; amount: bigint } | null)
   const { owned, record, account } = useMyAccount();
   const backedUp = useBackedUp(record?.address ?? null);
   if (walletState.status !== "connected" || walletState.wrongNetwork) return "connect";
-  if (!owned || record === null) return "create";
+  if (!owned || record === null) {
+    // A new wallet holds no ADA and cannot pay for an account: test ADA
+    // first, unless an account was left half made, which goes on as it is.
+    const resuming = walletState.wallet.keyHashes.includes(pendingAccount.get()?.owner ?? "");
+    return needsTestAda(walletState.wallet.lovelace) && !resuming ? "ada" : "create";
+  }
   if (!backedUp) return "backup";
   if (account === null) return "fund";
   const unit = need?.unit ?? null;
@@ -39,7 +45,7 @@ export function useOnboardingStep(need: { unit: string; amount: bigint } | null)
   return held >= (need?.amount ?? 1n) ? "done" : "fund";
 }
 
-const NUMBER: Record<Exclude<OnboardingStep, "done">, number> = { connect: 1, create: 2, backup: 2, fund: 3 };
+const NUMBER: Record<Exclude<OnboardingStep, "done">, number> = { connect: 1, ada: 2, create: 2, backup: 2, fund: 3 };
 
 /**
  * The three steps to an account: connect the wallet, create the account (and
@@ -80,6 +86,7 @@ export function Onboarding({
         </div>
       </div>
       {step === "connect" && <ConnectStep />}
+      {step === "ada" && <AdaStep />}
       {step === "create" && <CreateStep />}
       {step === "backup" && <BackupStep />}
       {step === "fund" && <FundStep need={need} onSkip={onSkipFund} />}
@@ -103,6 +110,77 @@ function ConnectStep() {
     <div className="flex flex-col gap-4">
       <StepHeading title={t.onboarding.steps.connect.title} body={t.onboarding.steps.connect.body} />
       {wallet.status === "connected" && wallet.wrongNetwork ? <WrongNetwork /> : <WalletChooser />}
+    </div>
+  );
+}
+
+/** How often the wallet is read again while it waits for test ADA, in ms. */
+const ADA_POLL_MS = 8_000;
+
+/**
+ * Before the account: a wallet with no test ADA gets some from Cardano's
+ * faucet. The wallet is read again every few seconds, so the step gives way
+ * to "Create your account" by itself once the ADA is there.
+ */
+function AdaStep() {
+  const t = useT();
+  const toasts = useToasts();
+  const walletState = useWallet();
+  const { refresh } = walletState;
+  const words = t.onboarding.steps.ada;
+  const address = walletState.status === "connected" ? walletState.wallet.address : "";
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void refresh();
+    }, ADA_POLL_MS);
+    // Back from the faucet's tab, look at once.
+    const now = () => void refresh();
+    window.addEventListener("focus", now);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", now);
+    };
+  }, [refresh]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(address);
+      toasts.push({ kind: "success", title: t.common.copied });
+    } catch {
+      toasts.push({ kind: "error", title: t.wallet.copyFailed });
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <StepHeading title={words.title} body={words.body} />
+      <ol className="flex list-decimal flex-col gap-1 pl-5 text-body text-ink-2">
+        {words.steps.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ol>
+      <p className="break-all rounded-control border border-line bg-sunken px-3 py-2 font-mono text-small text-ink-2">
+        {address}
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Button variant="primary" size="lg" block icon={<Copy />} onClick={copy}>
+          {words.copy}
+        </Button>
+        <a
+          href={ADA_FAUCET_URL}
+          target="_blank"
+          rel="noreferrer"
+          className={`flex h-12 items-center justify-center gap-2 rounded-control border border-line-strong bg-surface text-body font-semibold text-ink transition-colors duration-150 hover:border-brand-ink hover:bg-brand-soft ${FOCUS}`}
+        >
+          {words.open}
+          <ExternalLink aria-hidden className="size-4 text-ink-3" />
+        </a>
+      </div>
+      <p role="status" className="flex items-center gap-2 text-small text-ink-3">
+        <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+        {words.waiting}
+      </p>
     </div>
   );
 }

@@ -11,6 +11,9 @@ export const NETWORK = "preprod";
 /** The network id of preprod: every address the app shows is a test address. */
 export const NETWORK_ID = 0;
 
+/** Cardano's official faucet of test ADA, where the person chooses Preprod. */
+export const ADA_FAUCET_URL = "https://docs.cardano.org/cardano-testnets/tools/faucet";
+
 /** How often an account is read again from the chain, in ms. */
 export const REFRESH_MS = 20_000;
 

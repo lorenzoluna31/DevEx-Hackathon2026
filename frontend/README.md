@@ -39,7 +39,7 @@ the validators are missing.
 | `npm run build` | Type-check, then a production build in `dist/`, with its Content Security Policy |
 | `just build-public` | A production build for serving to the public: it refuses to build while a provider key is set, since Vite would write it into the page (OS-05) |
 | `just e2e-preprod` | The whole flow in a headless Chrome, with real transactions on preprod (see [Tests](#tests)) |
-| `just e2e-ui` | The splash, the sidebar, the changes of tab, the phone's pill, the activity sheet and the slide to confirm in a headless Chrome, against a development server it starts itself; no wallet and no transaction |
+| `just e2e-ui` | The splash, the sidebar, the changes of tab, the phone's pill, the activity sheet and the slide to confirm in a headless Chrome, against a development server it starts itself; then a pretend wallet with no account (`e2e/own-wallet.mjs`), which starts at zero, is sent to the faucet, follows a change of wallet and moves on once its test ADA is there; no real wallet and no transaction |
 | `node e2e/screenshots.mjs` | The screenshots of `docs/screenshots`, from a running development server; it signs nothing. `--only <name>` takes some of them; `--motion` records instead the GIF of the home's motion on a phone (it needs ffmpeg) |
 | `node scripts/icons.mjs` | The app's icons and its social preview image, drawn from the logo |
 
@@ -99,9 +99,14 @@ extensions' own interfaces (Lace, Eternl) were not driven by automated tests.
 ### Accounts
 
 An account is defined by six public values (`AccountParams` in the off-chain
-library). A browser that has kept none shows the demo account, the one deployed
-on preprod and recorded in `deployments/preprod.json`, and the connected
-wallet's own account as soon as it has one. Accounts are kept in the browser's
+library). With no wallet connected the app shows the demo account, the one
+deployed on preprod and recorded in `deployments/preprod.json`, marked as the
+sample account. A connected wallet sees its own account, and a wallet with
+none here starts at zero: no balance, subscriptions, movements or customers of
+the demo, and the onboarding in place on the home page. "See the sample
+account" shows the demo's for as long as the person wants, with "Back to my
+account"; a change of wallet in the extension moves the view, without a
+reload (`src/lib/myAccount.ts`, `chooseRecord`). Accounts are kept in the browser's
 local storage; no key is ever stored. The onboarding has the person save a copy
 of the account as a file ("Guardá esta copia: sin ella no podés manejar tu
 cuenta desde otro navegador."), and the account menu exports and imports it,
@@ -149,7 +154,12 @@ Two more pages are reached from links:
   opens in place and comes back to the subscription.
 - **Empezar** (`/start`): the onboarding alone. Three steps with a progress
   bar: connect the wallet, create the account (two confirmations), add money
-  (it gets test money first when the wallet has none, in the same click).
+  (it gets test money first when the wallet has none, in the same click). A
+  wallet with less than 10 test ADA is first asked for some, which creating an
+  account takes: its address to copy, and Cardano's faucet, where it chooses
+  Preprod. The wallet is read again every few seconds, and the step gives way
+  to creating the account once the ADA is there. A wallet on mainnet is asked
+  to switch to Preprod.
 
 Always on top: "Red de prueba: el dinero no es real" and "Conseguir saldo de
 prueba", which mints 100 tTEST to the wallet (preprod only, under a native

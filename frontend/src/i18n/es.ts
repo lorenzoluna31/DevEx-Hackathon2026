@@ -170,6 +170,18 @@ export const es = {
         amountLabel: "¿Cuánto querés cargar?",
         noDollars: "Tu wallet todavía no tiene dólares de prueba.",
       },
+      ada: {
+        title: "Para empezar necesitás ADA de prueba (es gratis)",
+        body: "Crear tu cuenta usa un poco de ADA de prueba, la moneda de la red de prueba. Tu wallet todavía no tiene: pedila gratis en el faucet oficial de Cardano.",
+        steps: [
+          "Copiá tu dirección.",
+          "Abrí el faucet, elegí Preprod y pegá tu dirección.",
+          "Volvé acá: cuando llegue el ADA, seguimos solos.",
+        ],
+        copy: "Copiar mi dirección",
+        open: "Abrir el faucet",
+        waiting: "Esperando tu ADA de prueba…",
+      },
     },
     confirmations: (count: number) =>
       count === 1
@@ -184,6 +196,9 @@ export const es = {
   home: {
     hello: "Hola",
     helloSub: "Esto es lo que pasa con tu plata.",
+    demoNote: "Estás viendo la cuenta de ejemplo",
+    backToMine: "Volver a mi cuenta",
+    startsAtZero: "Tu cuenta empieza en cero. Seguí estos pasos para crearla.",
     walletLabel: (balance: string, count: number) =>
       `Tu cuenta: saldo ${balance}, ${count === 1 ? "1 suscripción" : `${count} suscripciones`}`,
     hiddenBalance: "saldo oculto",
@@ -360,6 +375,8 @@ export const es = {
     title: "Actividad",
     empty: "Todavía no hay movimientos en tu cuenta.",
     emptyAction: "Cargar saldo",
+    noAccount:
+      "Acá vas a ver cada movimiento de tu cuenta: lo que cargás, lo que te cobran y lo que enviás. Empezá creando tu cuenta.",
     latest: (count: number) => `Tus últimos ${count} movimientos.`,
     error: "No pudimos leer tus movimientos.",
     kinds: {
@@ -626,7 +643,7 @@ export const es = {
         ? "A tu wallet no le alcanza para esto."
         : `A tu wallet le faltan ${missing} para esto.`,
     noCollateral:
-      "Tu wallet necesita unos 5 ADA de prueba libres como garantía de red. Conseguí ADA de prueba y probá de nuevo.",
+      "Tu wallet necesita unos 5 ADA de prueba libres como garantía de red. Conseguí ADA de prueba y probá de nuevo. En Lace se activa en su configuración, en la opción que aparta esos 5 ADA.",
     wouldBeRefused: "Este movimiento no se puede hacer, así que no te pedimos confirmarlo.",
     wouldBeRefusedBy: (who: string) => `${who} no permite este movimiento, así que no te pedimos confirmarlo.`,
     stateChanged: "Tu cuenta o tu wallet cambiaron recién. Probá de nuevo.",
