@@ -1,0 +1,65 @@
+# The demo's collector: merchant B charges the current period of the demo
+# account on preprod (deployments/preprod.json) if it is open and was not
+# charged yet; otherwise the run says when the next charge is due. The whole
+# job is `just -f off-chain/Justfile collect`: see that recipe for what it
+# does when a run meets another charge, or the network fails.
+#
+# A workflow of its own: a failed run here does not touch CI's badge or the
+# commits' checks, and two runs never overlap (concurrency, below).
+#
+# Secrets, set by the repository's owner: MNEMONIC_MERCHANT_B, the test key of
+# merchant B, which can charge B's permission and nothing else (the contract
+# holds the cap, the period and the payee); and DEMETER_API_KEY, the preprod
+# provider key. The collector prints neither.
+name: Collector
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collector
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # The compiler of on-chain/aiken.toml: a charge is built with the
+      # validators of the blueprint, which is not in git.
+      - name: Install Aiken v1.1.24
+        uses: aiken-lang/setup-aiken@v1
+        with:
+          version: v1.1.24
+
+      - name: Install Node 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          # The same files as CI's, so that the two share one npm cache.
+          cache-dependency-path: |
+            off-chain/package-lock.json
+            frontend/package-lock.json
+
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Install the off-chain dependencies
+        run: npm ci --no-fund --no-audit --prefix off-chain
+
+      - name: Build the blueprint (aiken build)
+        run: just build-on-chain
+
+      - name: Collect
+        env:
+          MNEMONIC_MERCHANT_B: ${{ secrets.MNEMONIC_MERCHANT_B }}
+          DEMETER_API_KEY: ${{ secrets.DEMETER_API_KEY }}
+        run: just -f off-chain/Justfile collect
