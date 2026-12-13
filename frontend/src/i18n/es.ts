@@ -441,6 +441,9 @@ export const es = {
       addPlaceholder: "https://…/business?customer=…",
       addHelp: "La app le da este link a tu cliente apenas se suscribe.",
       added: "Cliente agregado",
+      invalid: "Eso no es un link de cliente de OneSign.",
+      conflict:
+        "Ya tenés guardada una cuenta con esta dirección y otros datos. No se reemplazó: pedile el link de nuevo a tu cliente.",
       notInPlan: "Este cliente no está en ninguno de tus planes.",
       noSubscription: "Esta cuenta no tiene una suscripción tuya.",
       charge: (amount: string) => `Cobrar ahora · ${amount}`,

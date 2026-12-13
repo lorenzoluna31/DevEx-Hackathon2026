@@ -67,6 +67,8 @@ describe("a plan's link", () => {
     expect(planProblem({ ...plan, merchantKeyHash: "ab" })).toBe("merchant");
     expect(planProblem({ ...plan, payee: DEPLOYED.wallet.address.replace("addr_test1", "addr1") })).toBe("payee");
     expect(planProblem({ ...plan, payee: "not an address" })).toBe("payee");
+    // A script's address, such as a OneSign account's: the charges would be lost (OS-01).
+    expect(planProblem({ ...plan, payee: DEPLOYED.wallet.address })).toBe("payee");
   });
 
   it("refuses a name that is empty, too long, or carries characters that hide", () => {

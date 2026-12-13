@@ -14,7 +14,7 @@ import { useSavedAccounts } from "@/hooks/useSavedAccounts";
 import { useTx } from "@/hooks/useTx";
 import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
-import { accountsStore } from "@/lib/accounts";
+import { accountsStore, replacesAnother } from "@/lib/accounts";
 import { charge, minPullWindowMs } from "@/lib/actions";
 import { business, plansOf, type StoredPlan, useBusiness } from "@/lib/business";
 import { demoAccount } from "@/lib/demo";
@@ -220,9 +220,16 @@ function AddCustomerDialog({ open, onClose }: { open: boolean; onClose(): void }
   const [text, setText] = useState("");
   const code = codeFrom(text, "customer");
   const record = code === null ? null : decodeCustomer(code);
-  const problem = text.trim() !== "" && record === null ? t.paste.invalid : null;
+  const problem =
+    text.trim() === ""
+      ? null
+      : record === null
+        ? t.business.customers.invalid
+        : replacesAnother(accountsStore.get(), record)
+          ? t.business.customers.conflict
+          : null;
   const submit = () => {
-    if (record === null) return;
+    if (record === null || problem !== null) return;
     accountsStore.save(record);
     business.addCustomer(record.address);
     toasts.push({ kind: "success", title: t.business.customers.added });
@@ -412,7 +419,12 @@ export function BusinessPage() {
     const record = decodeCustomer(customerCode);
     dropQuery("customer");
     if (record === null) {
-      toasts.push({ kind: "error", title: t.paste.invalid });
+      toasts.push({ kind: "error", title: t.business.customers.invalid });
+      return;
+    }
+    // A link does not overwrite an account kept here with other parameters (OS-22).
+    if (replacesAnother(accountsStore.get(), record)) {
+      toasts.push({ kind: "error", title: t.business.customers.conflict });
       return;
     }
     accountsStore.save(record);
