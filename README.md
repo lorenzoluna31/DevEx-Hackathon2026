@@ -8,7 +8,7 @@ OneSign is direct debit between people and merchants on Cardano: each merchant g
 
 ## What it does
 
-You pay a service USD 5 a month. It can never take more than that, or charge twice in the same month, and you cancel with one tap. You load money into your OneSign account, a single one for all your subscriptions, and you can spend it yourself whenever you want. Each merchant charges on its own, and our validator refuses anything over its cap, a second charge in the same period, or a payment to another address.
+You pay a service USD 5 a month. It can never take more than that, or charge twice in the same month, and you cancel with one tap. You load money into your OneSign account, a single one for all your subscriptions, and you can spend it yourself whenever you want. Each merchant charges on its own, and our validator refuses anything over its cap, a second charge in the same period, or a payment to another address. Every charge is a real preprod transaction, for example [this one](https://preprod.cexplorer.io/tx/9fed02535711b3cc5c85147d1e311d7987b51fcfb032b9a30415e6b2f75eb987).
 
 ## Try it
 
