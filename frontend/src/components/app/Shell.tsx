@@ -1,4 +1,4 @@
-import { Activity, Droplets, Home, Repeat, Store, UserRound, Wallet } from "lucide-react";
+import { Droplets, UserRound, Wallet } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { LanguageToggle, NetworkStatus, ThemeToggle } from "@/components/ShellControls";
@@ -20,20 +20,9 @@ import { Notice } from "@/ui/Notice";
 import { FOCUS } from "@/ui/tokens";
 
 import { useDialogs } from "./Dialogs";
-
-const TABS = [
-  { route: "home", Icon: Home },
-  { route: "subscriptions", Icon: Repeat },
-  { route: "activity", Icon: Activity },
-  { route: "business", Icon: Store },
-] as const satisfies readonly { route: Route; Icon: unknown }[];
-
-/** The page a tab stands for: the link page belongs to the subscriptions. */
-function tabOf(route: Route): Route {
-  if (route === "subscribe") return "subscriptions";
-  if (route === "start") return "home";
-  return route;
-}
+import { MobileNav } from "./MobileNav";
+import "./nav.css";
+import { Sidebar } from "./Sidebar";
 
 /** "Conseguir saldo de prueba": $100 of tTEST to the connected wallet. */
 export function FaucetButton({ size = "sm", variant = "secondary" }: { size?: "sm" | "md" | "lg"; variant?: "secondary" | "primary" | "ghost" }) {
@@ -74,7 +63,7 @@ export function FaucetButton({ size = "sm", variant = "secondary" }: { size?: "s
 function TestnetBand() {
   const t = useT();
   return (
-    <div className="border-b border-warn-line bg-warn-soft">
+    <div className="app-band border-b border-warn-line bg-warn-soft">
       <div className="mx-auto flex w-full max-w-[1100px] flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2 sm:px-6">
         <p className="text-small font-semibold text-warn">{t.testnet.banner}</p>
         <FaucetButton variant="ghost" size="sm" />
@@ -116,32 +105,17 @@ function WalletButton() {
   );
 }
 
-function TopBar({ route }: { route: Route }) {
+function TopBar() {
   const t = useT();
   const dialogs = useDialogs();
   const { record } = useMyAccount();
-  const active = tabOf(route);
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-md lg:static lg:border-b-0 lg:bg-transparent lg:backdrop-blur-none">
       <div className="mx-auto flex h-16 w-full max-w-[1100px] items-center gap-3 px-4 sm:px-6">
-        <a href="/" onClick={go("home")} className={`rounded-md ${FOCUS}`} aria-label={t.nav.home}>
+        {/* On a desktop the mark is at the top of the sidebar. */}
+        <a href="/" onClick={go("home")} className={`rounded-md lg:hidden ${FOCUS}`} aria-label={t.nav.home}>
           <Logo />
         </a>
-        <nav aria-label={t.nav.label} className="ml-6 hidden items-center gap-1 lg:flex">
-          {TABS.map(({ route: tab }) => (
-            <a
-              key={tab}
-              href={tab === "home" ? "/" : `/${tab}`}
-              onClick={go(tab)}
-              aria-current={active === tab ? "page" : undefined}
-              className={`whitespace-nowrap rounded-full px-3.5 py-2 text-small font-semibold transition-colors duration-150 ${FOCUS} ${
-                active === tab ? "bg-brand-soft text-brand-ink" : "text-ink-2 hover:bg-sunken hover:text-ink"
-              }`}
-            >
-              {t.nav[tab]}
-            </a>
-          ))}
-        </nav>
         <div className="ml-auto flex items-center gap-2">
           <div className="hidden 2xl:block">
             <NetworkStatus />
@@ -159,42 +133,6 @@ function TopBar({ route }: { route: Route }) {
         </div>
       </div>
     </header>
-  );
-}
-
-function BottomTabs({ route }: { route: Route }) {
-  const t = useT();
-  const active = tabOf(route);
-  return (
-    <nav
-      aria-label={t.nav.label}
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
-    >
-      <ul className="mx-auto grid max-w-md grid-cols-4">
-        {TABS.map(({ route: tab, Icon }) => {
-          const current = active === tab;
-          return (
-            <li key={tab}>
-              <a
-                href={tab === "home" ? "/" : `/${tab}`}
-                onClick={go(tab)}
-                aria-current={current ? "page" : undefined}
-                className={`flex h-16 flex-col items-center justify-center gap-1 text-caption font-semibold transition-colors duration-150 ${FOCUS} ${
-                  current ? "text-brand-ink" : "text-ink-3 hover:text-ink"
-                }`}
-              >
-                <span
-                  className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-150 ${current ? "bg-brand-soft" : ""}`}
-                >
-                  <Icon aria-hidden className="size-5" />
-                </span>
-                {t.nav[tab]}
-              </a>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
   );
 }
 
@@ -219,20 +157,27 @@ function Problems() {
 export function Shell({ route, children }: { route: Route; children: ReactNode }) {
   const t = useT();
   return (
-    <div className="min-h-dvh bg-canvas">
+    <div className="app">
       <a
         href="#main"
         className={`sr-only z-50 rounded-control bg-surface px-3 py-2 text-small font-semibold text-ink focus:not-sr-only focus:fixed focus:left-3 focus:top-3 ${FOCUS}`}
       >
         {t.nav.skip}
       </a>
-      <TestnetBand />
-      <TopBar route={route} />
-      <main id="main" className="mx-auto w-full max-w-[1100px] px-4 pb-32 pt-5 sm:px-6 lg:pb-16 lg:pt-8">
-        <Problems />
-        {children}
-      </main>
-      <BottomTabs route={route} />
+      <div className="app-frame" aria-hidden />
+      <Sidebar route={route} />
+      <div className="app-panel">
+        <TestnetBand />
+        <TopBar />
+        <main
+          id="main"
+          className="mx-auto w-full max-w-[1100px] px-4 pb-[calc(7.5rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:pb-16 lg:pt-2"
+        >
+          <Problems />
+          {children}
+        </main>
+      </div>
+      <MobileNav route={route} />
     </div>
   );
 }

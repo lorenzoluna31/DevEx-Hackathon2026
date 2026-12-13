@@ -1,0 +1,388 @@
+/* The frame of the app and its navigation (Shell.tsx, Sidebar.tsx,
+   MobileNav.tsx).
+
+   On a desktop (1024 px and wider) the page is a panel in the colour of the
+   canvas, laid over the brand's gradient, with a column of frosted glass at
+   its left: the sidebar. On a phone the panel is the whole screen and the
+   navigation is a dark glass pill that floats at the bottom.
+
+   Only transform, opacity and the sidebar's width move. The sidebar may
+   animate its width because it floats over the content and pushes nothing. */
+
+.app {
+  --sb-left: 12px;
+  --sb-w: 76px;
+  --sb-w-open: 236px;
+  --sb-ease: cubic-bezier(0.2, 0, 0, 1);
+  /* A slide that settles with a hint of overshoot, as a spring would. */
+  --sb-spring: cubic-bezier(0.34, 1.32, 0.52, 1);
+  position: relative;
+  min-height: 100dvh;
+  background: var(--color-canvas);
+}
+
+/* --- The brand's gradient behind the panel, with a few faint specks. --- */
+
+.app-frame {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .app {
+    background: transparent;
+  }
+
+  .app-frame {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(70% 60% at 0% 0%, rgb(0 51 173 / 0.6), transparent 70%),
+      radial-gradient(60% 55% at 100% 100%, rgb(190 24 93 / 0.42), transparent 70%),
+      radial-gradient(40% 40% at 0% 100%, rgb(190 24 93 / 0.28), transparent 70%),
+      linear-gradient(165deg, #071338 0%, #050a1d 55%, #14061c 100%);
+  }
+
+  [data-theme="light"] .app-frame,
+  :root:not([data-theme]) .app-frame {
+    background:
+      radial-gradient(70% 60% at 0% 0%, rgb(61 108 240 / 0.7), transparent 70%),
+      radial-gradient(60% 55% at 100% 100%, rgb(224 86 154 / 0.55), transparent 70%),
+      radial-gradient(40% 40% at 0% 100%, rgb(190 24 93 / 0.4), transparent 70%),
+      linear-gradient(165deg, #0b2a8f 0%, #0a1f6b 55%, #4a1250 100%);
+  }
+
+  .app-frame::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    opacity: 0.75;
+    background-image:
+      radial-gradient(1.4px 1.4px at 3% 14%, rgb(255 255 255 / 0.7), transparent 70%),
+      radial-gradient(1px 1px at 5.5% 31%, rgb(255 255 255 / 0.55), transparent 70%),
+      radial-gradient(1.2px 1.2px at 2.2% 52%, rgb(255 255 255 / 0.6), transparent 70%),
+      radial-gradient(1px 1px at 6.4% 67%, rgb(255 255 255 / 0.45), transparent 70%),
+      radial-gradient(1.3px 1.3px at 3.6% 84%, rgb(255 255 255 / 0.6), transparent 70%),
+      radial-gradient(1px 1px at 9% 8%, rgb(255 255 255 / 0.4), transparent 70%),
+      radial-gradient(1.1px 1.1px at 8.2% 93%, rgb(255 255 255 / 0.5), transparent 70%),
+      radial-gradient(1px 1px at 48% 0.8%, rgb(255 255 255 / 0.5), transparent 70%),
+      radial-gradient(1px 1px at 76% 99.2%, rgb(255 255 255 / 0.45), transparent 70%),
+      radial-gradient(1.2px 1.2px at 99.3% 40%, rgb(255 255 255 / 0.5), transparent 70%);
+    animation: app-specks 7s ease-in-out infinite alternate;
+  }
+
+  @keyframes app-specks {
+    from {
+      opacity: 0.45;
+    }
+    to {
+      opacity: 0.85;
+    }
+  }
+
+  /* The panel the content sits on: its left edge is the collapsed sidebar's
+     right edge, whether the sidebar is open or not. */
+  .app-panel {
+    position: relative;
+    z-index: 1;
+    margin: 12px 12px 12px calc(var(--sb-left) + var(--sb-w));
+    min-height: calc(100dvh - 24px);
+    border-radius: 28px;
+    background: var(--color-canvas);
+    box-shadow: 0 24px 60px -30px rgb(0 0 0 / 0.55);
+  }
+
+  .app-panel > .app-band {
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+  }
+}
+
+/* --- The sidebar (desktop). --- */
+
+.sb {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .sb {
+    --sb-pad: 13px;
+    --sb-item: 48px;
+    --sb-gap: 8px;
+    --sb-r: 18px;
+    position: fixed;
+    z-index: 40;
+    top: 12px;
+    bottom: 12px;
+    left: var(--sb-left);
+    display: flex;
+    flex-direction: column;
+    width: var(--sb-w);
+    padding: 14px var(--sb-pad);
+    border-radius: 30px;
+    color: #fff;
+    /* Glass: a dark tint over whatever is behind, blurred. Dark enough that
+       white reads on it at 4.5:1 even over the light theme's panel. */
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.03) 40%, rgb(255 255 255 / 0.05)),
+      rgb(9 16 46 / 0.62);
+    -webkit-backdrop-filter: blur(22px) saturate(1.5);
+    backdrop-filter: blur(22px) saturate(1.5);
+    border: 1px solid rgb(255 255 255 / 0.16);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      0 24px 48px -24px rgb(0 0 0 / 0.65);
+    transition:
+      width 200ms ease-out,
+      background-color 200ms ease-out;
+  }
+
+  .sb[data-open="true"] {
+    width: var(--sb-w-open);
+    background-color: rgb(9 16 46 / 0.8);
+  }
+}
+
+.sb-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+}
+
+.sb-logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  cursor: pointer;
+  background: rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(255 255 255 / 0.22);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18);
+  transition: background-color 150ms var(--sb-ease);
+}
+.sb-logo:hover {
+  background-color: rgb(255 255 255 / 0.18);
+}
+
+.sb-brand,
+.sb-label {
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 90ms ease-out;
+}
+
+.sb-brand {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.sb[data-open="true"] .sb-brand,
+.sb[data-open="true"] .sb-label {
+  opacity: 1;
+  /* After the width has mostly opened, one item after the other. */
+  transition: opacity 160ms ease-out calc(70ms + var(--i, 0) * 25ms);
+}
+
+.sb-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sb-gap);
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sb-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--sb-item);
+  /* The label is clipped by the pill while the width opens. */
+  overflow: hidden;
+  border-radius: 999px;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  color: rgb(255 255 255 / 0.84);
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  transition:
+    background-color 150ms var(--sb-ease),
+    color 150ms var(--sb-ease),
+    box-shadow 150ms var(--sb-ease);
+}
+
+.sb-item:hover {
+  color: #fff;
+  background-color: rgb(255 255 255 / 0.15);
+}
+
+.sb-item[aria-current="page"] {
+  color: var(--color-ink);
+  background: transparent;
+  box-shadow: none;
+}
+
+.sb-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--sb-item);
+  height: var(--sb-item);
+}
+.sb-icon > svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* The focus ring stays visible on the glass and on the pill. */
+.sb-item:focus-visible,
+.sb-logo:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.sb-item[aria-current="page"]:focus-visible {
+  outline-color: var(--color-brand-ink);
+  outline-offset: -4px;
+}
+
+/* The pill of the section you are in: from the left of its item to the
+   sidebar's outer edge (over its border), where it meets the panel. Its two
+   inverted corners are squares of the panel's colour with a quarter circle
+   cut out of them. */
+.sb-active {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  right: calc(-1 * var(--sb-pad) - 1px);
+  height: var(--sb-item);
+  border-radius: 999px 0 0 999px;
+  background: var(--color-canvas);
+  transform: translateY(calc(var(--active, 0) * (var(--sb-item) + var(--sb-gap))));
+  transition: transform 320ms var(--sb-spring);
+}
+
+.sb-active::before,
+.sb-active::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  width: var(--sb-r);
+  height: var(--sb-r);
+}
+.sb-active::before {
+  bottom: 100%;
+  background: radial-gradient(circle at 0 0, transparent calc(var(--sb-r) - 0.5px), var(--color-canvas) var(--sb-r));
+}
+.sb-active::after {
+  top: 100%;
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--sb-r) - 0.5px), var(--color-canvas) var(--sb-r));
+}
+
+/* --- The pill at the bottom of a phone. --- */
+
+.mnav {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  translate: -50% 0;
+  padding: 6px;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0.02)),
+    rgb(12 16 32 / 0.8);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 16px 36px -12px rgb(0 0 0 / 0.55);
+}
+
+@media (min-width: 1024px) {
+  .mnav {
+    display: none;
+  }
+}
+
+.mnav-list {
+  --mnav-item: 64px;
+  position: relative;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mnav-item {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--mnav-item);
+  height: 48px;
+  border-radius: 999px;
+  color: rgb(255 255 255 / 0.76);
+  transition: color 150ms ease-out;
+}
+.mnav-item > svg {
+  width: 22px;
+  height: 22px;
+}
+.mnav-item:hover {
+  color: #fff;
+}
+.mnav-item[aria-current="page"] {
+  color: #0b1020;
+}
+.mnav-item:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.mnav-item[aria-current="page"]:focus-visible {
+  outline-color: #0033ad;
+  outline-offset: -4px;
+}
+
+.mnav-active {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  width: var(--mnav-item);
+  height: 48px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  transform: translateX(calc(var(--active, 0) * var(--mnav-item)));
+  transition: transform 320ms var(--sb-spring);
+}
+
+/* Whoever asks for less motion gets none: the sidebar opens and closes at
+   once, and the pills jump. */
+@media (prefers-reduced-motion: reduce) {
+  .sb,
+  .sb-brand,
+  .sb-label,
+  .sb[data-open="true"] .sb-brand,
+  .sb[data-open="true"] .sb-label,
+  .sb-item,
+  .sb-active,
+  .mnav-item,
+  .mnav-active {
+    transition: none;
+  }
+  .app-frame::after {
+    animation: none;
+  }
+}
