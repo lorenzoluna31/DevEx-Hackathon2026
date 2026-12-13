@@ -12,6 +12,7 @@ import {
   CREATING_KEY,
   parsePendingAccount,
   pendingAccount,
+  replacesAnother,
   STORAGE_KEY,
 } from "./accounts";
 import { DEMO_ADDRESS, demoAccount } from "./demo";
@@ -192,3 +193,12 @@ describe("an account left halfway", () => {
   });
 });
 
+
+describe("replacing a kept account (OS-22)", () => {
+  it("tells another account's parameters, at the same address, from the same account", () => {
+    const saved = { accounts: [record], selected: { wallet: null, merchant: null } };
+    expect(replacesAnother(saved, record)).toBe(false);
+    expect(replacesAnother(saved, other)).toBe(false);
+    expect(replacesAnother(saved, { ...record, params: { ...record.params, maxPermissions: 4 } })).toBe(true);
+  });
+});
