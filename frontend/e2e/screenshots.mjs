@@ -3,6 +3,7 @@
 // wallets this script injects refuse every signature.
 //
 //   node e2e/screenshots.mjs [--url http://localhost:5173] [--out ../docs/screenshots] [--only name]
+//   node e2e/screenshots.mjs --motion [--url …] [--out …]
 //
 // Each view is taken in the dark and the light theme, at 375 px (a phone) and
 // at 1280 px (a desktop), as WebP:
@@ -20,12 +21,21 @@
 //                made-up address (nothing is sent)
 //   activity-sheet  the activity sheet, opened over a phone's screen
 //
+// With --motion it records instead the motion of the home on a phone, as
+// motion-375.gif (12 frames a second, under 2 MB): the activity sheet up and
+// down, a card of the wallet flying to its subscription, the pill bringing the
+// home back, and "Enviar" with its keypad, ending with the slider let go before
+// its end, so that nothing is sent. Chrome records it and ffmpeg, which has to
+// be installed, makes the GIF.
+//
 // What stands in for a wallet is the CIP-30 provider of e2e/preprod.mjs, cut
 // down to reading: addresses, balance and UTxOs, answered in Node by a
 // MeshWallet made from a mnemonic of ../off-chain/.env (MNEMONIC_USER and
 // MNEMONIC_MERCHANT_B). The mnemonics never leave this process.
 
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
@@ -42,6 +52,7 @@ const { values: flags } = parseArgs({
     out: { type: "string", default: resolve(frontend, "..", "docs", "screenshots") },
     // Only the screenshots whose name starts so: "activity-sheet", "home".
     only: { type: "string", default: "" },
+    motion: { type: "boolean", default: false },
   },
 });
 const base = flags.url.replace(/\/+$/, "");
@@ -127,6 +138,102 @@ const wallets = {
 };
 
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: true });
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+// A made-up wallet address of the test network, nobody's: the recipient of
+// "Enviar" in the screenshot and the GIF, which send nothing.
+const NOBODY = "addr_test1vq9nq4t6nlzwjr3ntp7693lvzym9hq99eth3gw27sw5vmusd7f3r7";
+
+/** --motion: the GIF of the home's motion on a phone. */
+async function recordMotion(file) {
+  const page = await browser.newPage();
+  await page.exposeFunction("__onesignShotWallet", async (method, args) => {
+    try {
+      return { ok: true, value: await wallets.owner(method, args) };
+    } catch (error) {
+      return { ok: false, error: error?.code !== undefined ? error : { code: -1, info: String(error) } };
+    }
+  });
+  await page.evaluateOnNewDocument(inject);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem("onesign.theme", "dark");
+    localStorage.setItem("onesign.locale", "es");
+    localStorage.setItem("onesign.wallet", "test");
+  });
+  await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
+  await page.setViewport({ width: 375, height: 812, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.goto(`${base}/`, { waitUntil: "networkidle2", timeout: 60_000 });
+  await page.waitForFunction(
+    () => document.body.innerText.includes("Saldo disponible") && document.querySelector(".sheet-handle") !== null,
+    { timeout: 45_000 },
+  );
+  // Let the balances and the history of the chain land.
+  await wait(4_000);
+  const click = (selector) => page.evaluate((wanted) => document.querySelector(wanted).click(), selector);
+  const video = resolve(tmpdir(), `onesign-motion-${process.pid}.webm`);
+  const recorder = await page.screencast({ path: video, fps: 30, quality: 20 });
+  await wait(1_100);
+  // The activity sheet, up over the screen and down.
+  await click(".sheet-handle");
+  await wait(1_500);
+  await page.keyboard.press("Escape");
+  await wait(1_100);
+  // A card of the wallet flies to its subscription; the pill brings the home back.
+  await click(".lw-card");
+  await wait(1_700);
+  await click('nav.mnav a[href="/"]');
+  await wait(1_400);
+  // "Enviar": whom, then how much, with the keypad.
+  await click(".lw-pill--dark");
+  await wait(900);
+  await page.focus("dialog[open] input");
+  await page.keyboard.type(NOBODY);
+  await wait(500);
+  await page.evaluate(() =>
+    [...document.querySelectorAll("dialog[open] button")].find((each) => each.textContent === "Continuar").click(),
+  );
+  await wait(1_000);
+  for (const key of ["2", "0", ",", "5"]) {
+    await page.evaluate((wanted) => [...document.querySelectorAll(".keypad-key")].find((each) => each.textContent === wanted).click(), key);
+    await wait(330);
+  }
+  await wait(700);
+  // The slider, let go before its end: it springs back, and nothing is sent.
+  const knob = await page.evaluate(() => {
+    const box = document.querySelector("dialog[open] .slide-knob").getBoundingClientRect();
+    const track = document.querySelector("dialog[open] .slide").getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, width: track.width };
+  });
+  await page.mouse.move(knob.x, knob.y);
+  await page.mouse.down();
+  await page.mouse.move(knob.x + knob.width * 0.55, knob.y, { steps: 18 });
+  await wait(250);
+  await page.mouse.up();
+  await wait(1_300);
+  await page.keyboard.press("Escape");
+  await wait(1_000);
+  await recorder.stop();
+  const frames = "fps=12,scale=330:-1:flags=lanczos";
+  const made = spawnSync(
+    "ffmpeg",
+    ["-v", "error", "-y", "-i", video, "-lavfi",
+      `${frames},split[a][b];[a]palettegen=max_colors=112:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`,
+      "-loop", "0", file],
+    { stdio: "inherit" },
+  );
+  rmSync(video, { force: true });
+  if (made.status !== 0) throw new Error("ffmpeg could not make the GIF");
+  console.log(`${file}: ${Math.round(statSync(file).size / 1024)} KB`);
+}
+
+if (flags.motion) {
+  try {
+    await recordMotion(resolve(out, "motion-375.gif"));
+  } finally {
+    await browser.close();
+  }
+  process.exit(0);
+}
+
 const taken = [];
 try {
   // The link of a plan that is not the visitor's: merchant C's demo plan.
@@ -152,9 +259,6 @@ try {
     { tag: "375", width: 375, height: 812, mobile: true },
     { tag: "desktop", width: 1280, height: 860, mobile: false },
   ];
-  // A made-up wallet address of the test network, nobody's: the recipient of
-  // the "Enviar" screenshot, which sends nothing.
-  const NOBODY = "addr_test1vq9nq4t6nlzwjr3ntp7693lvzym9hq99eth3gw27sw5vmusd7f3r7";
   const home = { path: "/", wallet: "owner", ready: "Saldo disponible" };
   const states = [
     { ...home, name: "sidebar-closed", size: "desktop", act: async (page) => page.mouse.move(900, 500) },
