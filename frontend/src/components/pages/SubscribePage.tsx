@@ -7,6 +7,7 @@ import { TxProgress } from "@/components/TxProgress";
 import { useFormat } from "@/hooks/useFormat";
 import { useMyAccount } from "@/hooks/useMyAccount";
 import { useTx } from "@/hooks/useTx";
+import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
 import { subscribe } from "@/lib/actions";
 import { business } from "@/lib/business";
@@ -28,6 +29,7 @@ export function SubscribePage() {
   const t = useT();
   const tx = useTx();
   const toasts = useToasts();
+  const { testWalletConnected } = useWallet();
   const format = useFormat();
   const code = useQuery("plan");
   const plan = code === null ? null : decodePlan(code);
@@ -205,7 +207,8 @@ export function SubscribePage() {
           <div className="flex flex-col gap-2">
             {!showOnboarding && step === "done" && !running && blocker === null && (
               <p className="text-small font-medium text-ink-2">
-                {t.onboarding.confirmations(account?.members.includes(plan.merchantKeyHash) === true ? 1 : 3)}
+                {/* The test wallet signs the whole operation once it is slid (lib/consent.ts). */}
+                {t.onboarding.confirmations(testWalletConnected || account?.members.includes(plan.merchantKeyHash) === true ? 1 : 3)}
               </p>
             )}
             {running && stage !== null && (

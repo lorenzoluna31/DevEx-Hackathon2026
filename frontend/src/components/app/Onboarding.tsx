@@ -197,6 +197,9 @@ function CreateStep() {
   const resume = kept !== null && keyHashes.includes(kept.owner) ? kept : null;
   const running = tx.activity?.key === "create";
   const gate = tx.gate();
+  // An extension asks once for each of the two transactions; the test wallet
+  // asks once for the operation (lib/consent.ts).
+  const confirmations = wallet.testWalletConnected ? 1 : 2;
 
   const keep = (pending: PendingAccount | null) => {
     pendingAccount.set(pending);
@@ -223,7 +226,7 @@ function CreateStep() {
     <div className="flex flex-col gap-4">
       <StepHeading title={words.title} body={words.body} />
       {resume !== null && !running && <Notice kind="info">{words.resume}</Notice>}
-      <p className="text-small font-medium text-ink-2">{t.onboarding.confirmations(2)}</p>
+      <p className="text-small font-medium text-ink-2">{t.onboarding.confirmations(confirmations)}</p>
       {running && tx.activity !== null && <TxProgress activity={tx.activity} />}
       {failure !== null && <Notice kind="error">{failure}</Notice>}
       <div className="flex flex-col gap-2">
