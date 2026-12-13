@@ -8,6 +8,7 @@ import {
   formatCountdown,
   formatDateTime,
   formatSignedAmount,
+  initialsOf,
   parseAmount,
   shorten,
 } from "./format";
@@ -145,5 +146,20 @@ describe("clockSkew", () => {
 
   it("follows the chain when the local clock is far ahead of it", () => {
     expect(clockSkew(local - 600_000, local)).toBe(-600_000);
+  });
+});
+
+describe("initialsOf", () => {
+  it("takes the first letters of the first and last words", () => {
+    expect(initialsOf("Demo API Pro")).toBe("DP");
+    expect(initialsOf("Demo Analytics")).toBe("DA");
+    expect(initialsOf("nube de fotos")).toBe("NF");
+    expect(initialsOf("Comercio 7BC9")).toBe("C7");
+  });
+
+  it("takes one letter of a one-word name, and a mark of an empty one", () => {
+    expect(initialsOf("  Gimnasio ")).toBe("G");
+    expect(initialsOf("Ñandú")).toBe("Ñ");
+    expect(initialsOf("   ")).toBe("?");
   });
 });

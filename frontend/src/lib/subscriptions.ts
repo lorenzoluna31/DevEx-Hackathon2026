@@ -106,3 +106,34 @@ export function monthStart(now: number): number {
   const date = new Date(now);
   return new Date(date.getFullYear(), date.getMonth(), 1).getTime();
 }
+
+const DAY_MS = 86_400_000;
+/** The month of the plans: thirty days, as `config/plans.ts` counts it. */
+export const MONTH_MS = 30 * DAY_MS;
+
+/**
+ * What the running subscriptions cost together over one span, in base units
+ * of dollars: over a month when every plan charges once a day or less often;
+ * otherwise over the longest period among them, so that plans charging every
+ * few minutes (the demo's) do not add up to a monthly figure nobody pays. Null
+ * when no subscription in dollars is running.
+ */
+export function recurringCost(
+  subscriptions: readonly { state: SubscriptionState; permission: Pick<PermissionView, "amount" | "periodMs" | "token"> }[],
+): { spanMs: number; total: bigint } | null {
+  const running = subscriptions.filter(
+    (each) =>
+      each.state !== "ended" &&
+      each.permission.periodMs > 0 &&
+      (each.permission.token.kind === "usdm" || each.permission.token.kind === "test"),
+  );
+  if (running.length === 0) return null;
+  const spanMs = running.every((each) => each.permission.periodMs >= DAY_MS)
+    ? MONTH_MS
+    : Math.max(...running.map((each) => each.permission.periodMs));
+  const total = running.reduce(
+    (sum, each) => sum + (each.permission.amount * BigInt(spanMs)) / BigInt(each.permission.periodMs),
+    0n,
+  );
+  return { spanMs, total };
+}

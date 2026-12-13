@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useDialogs } from "@/components/app/Dialogs";
 import { cardColorFor } from "@/components/home/walletColors";
 import { LeatherWallet, type WalletCard } from "@/components/home/LeatherWallet";
+import { MonthlyCard } from "@/components/home/MonthlyCard";
 import { useFormat } from "@/hooks/useFormat";
 import { useHiddenBalance } from "@/hooks/useHiddenBalance";
 import { useMyAccount } from "@/hooks/useMyAccount";
@@ -203,6 +204,8 @@ export function HomePage() {
               logo={<LogoMark className="size-[22px]" />}
             />
           )}
+
+          {record !== null && !loading && <MonthlyCard subscriptions={subscriptions} hidden={hidden} />}
 
           {owned && record !== null && !backedUp && (
             <Notice

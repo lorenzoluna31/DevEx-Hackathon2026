@@ -2,9 +2,11 @@ import { useState, type ReactNode } from "react";
 
 import { QrCode } from "@/components/app/QrCode";
 import { LeatherWallet, type LeatherWalletProps, type WalletCard } from "@/components/home/LeatherWallet";
+import { MonthlyCard } from "@/components/home/MonthlyCard";
 import { MerchantBadge } from "@/components/pages/SubscriptionsPage";
 import { useHiddenBalance } from "@/hooks/useHiddenBalance";
 import { useT } from "@/i18n";
+import { TTEST_TOKEN } from "@/lib/onesign";
 import { Button } from "@/ui/Button";
 import { LogoMark } from "@/ui/Logo";
 import { Notice } from "@/ui/Notice";
@@ -21,6 +23,15 @@ const SAMPLE: WalletCard[] = [
   { id: "diario-digital", name: "Diario Digital", caption: "$5,00 por mes", seed: "diario" },
   { id: "gimnasio", name: "Gimnasio Centro", caption: "$25,00 por mes", seed: "gimnasio" },
 ];
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+/** The running subscriptions of the "Pagás por mes" samples. */
+const monthly = (plans: [string, number, number][]) =>
+  plans.map(([puller, dollars, periodMs]) => ({
+    state: "active" as const,
+    permission: { puller, amount: BigInt(dollars * 1_000_000), periodMs, token: TTEST_TOKEN },
+  }));
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -80,6 +91,25 @@ export default function Playground() {
               −7,25
             </Button>
           </div>
+        </Section>
+        <Section title="Pagás por mes">
+          <MonthlyCard
+            hidden={hidden}
+            subscriptions={monthly([
+              ["musica", 8, 30 * DAY],
+              ["nube", 3, 7 * DAY],
+              ["diario", 5, 30 * DAY],
+              ["gimnasio", 25, 30 * DAY],
+              ["peliculas", 6, 30 * DAY],
+            ])}
+          />
+          <MonthlyCard
+            hidden={hidden}
+            subscriptions={monthly([
+              ["7bc99ed4", 20, 5 * MINUTE],
+              ["fc6fbdee", 10, MINUTE],
+            ])}
+          />
         </Section>
         <Section title="QR">
           <div className={`flex items-center gap-4 p-4 ${SURFACE}`}>

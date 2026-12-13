@@ -187,3 +187,16 @@ export function clockSkew(blockTime: number, localNow: number, tolerance = 3 * M
   const behind = localNow - blockTime;
   return behind >= 0 && behind <= tolerance ? 0 : blockTime - localNow;
 }
+
+/**
+ * The initials of a name for a round badge: the first letters of its first
+ * and last words ("Demo API Pro" is "DP", "Demo Analytics" is "DA"), or the
+ * first letter of a one-word name.
+ */
+export function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter((word) => word.length > 0);
+  if (words.length === 0) return "?";
+  const first = [...words[0]!][0]!;
+  const last = words.length > 1 ? [...words[words.length - 1]!][0]! : "";
+  return (first + last).toLocaleUpperCase();
+}

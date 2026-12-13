@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { sampleAccount, sampleHistory, T0 } from "@/dev/fixtures";
 
-import { monthStart, paidSince, spendByMerchant, subscriptionsOf } from "./subscriptions";
+import { MONTH_MS, monthStart, paidSince, recurringCost, spendByMerchant, subscriptionsOf } from "./subscriptions";
 
 // Subscriptions as the person sees them: what each merchant charged, when it
 // charges next, and how far the present period has gone.
@@ -65,5 +65,44 @@ describe("what was paid", () => {
     const start = new Date(monthStart(T0));
     expect([start.getDate(), start.getHours(), start.getMinutes()]).toEqual([1, 0, 0]);
     expect(monthStart(T0)).toBeLessThanOrEqual(T0);
+  });
+});
+
+describe("what the running subscriptions cost", () => {
+  const MINUTE = 60_000;
+  const DAY = 24 * 60 * MINUTE;
+  const dollars = sampleAccount(T0).permissions[0]!.token;
+  const plan = (amount: bigint, periodMs: number, state: "active" | "ended" = "active") => ({
+    state,
+    permission: { amount, periodMs, token: dollars },
+  });
+
+  it("is nothing when no subscription runs", () => {
+    expect(recurringCost([])).toBeNull();
+    expect(recurringCost([plan(5_000_000n, 30 * DAY, "ended")])).toBeNull();
+  });
+
+  it("adds monthly plans over a month, and brings weekly ones to a month", () => {
+    expect(recurringCost([plan(8_000_000n, 30 * DAY), plan(5_000_000n, 30 * DAY)])).toEqual({
+      spanMs: MONTH_MS,
+      total: 13_000_000n,
+    });
+    // Three dollars a week is thirty days' worth of weeks.
+    expect(recurringCost([plan(3_000_000n, 7 * DAY)])?.total).toBe((3_000_000n * 30n) / 7n);
+  });
+
+  it("uses the longest period when a plan charges more often than daily", () => {
+    // The demo: twenty dollars every five minutes and ten every minute.
+    expect(recurringCost([plan(20_000_000n, 5 * MINUTE), plan(10_000_000n, MINUTE)])).toEqual({
+      spanMs: 5 * MINUTE,
+      total: 70_000_000n,
+    });
+  });
+
+  it("leaves out what ended and what is not in dollars", () => {
+    const ada = { ...dollars, kind: "ada" as const, unit: "lovelace" };
+    expect(
+      recurringCost([plan(8_000_000n, 30 * DAY), plan(9_000_000n, 30 * DAY, "ended"), { state: "active", permission: { amount: 1n, periodMs: DAY, token: ada } }]),
+    ).toEqual({ spanMs: MONTH_MS, total: 8_000_000n });
   });
 });

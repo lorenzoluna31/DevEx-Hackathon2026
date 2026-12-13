@@ -10,6 +10,7 @@ import { useNow } from "@/hooks/useNow";
 import { useTx } from "@/hooks/useTx";
 import { useT } from "@/i18n";
 import { revoke, subscribe } from "@/lib/actions";
+import { initialsOf } from "@/lib/format";
 import { useQuery } from "@/lib/router";
 import { leftovers, type Subscription, subscriptionsOf } from "@/lib/subscriptions";
 import { Button } from "@/ui/Button";
@@ -23,6 +24,7 @@ import { FOCUS, PROSE, SURFACE } from "@/ui/tokens";
 /** The round initial of a merchant, in the colour of its card in the wallet. */
 export function MerchantBadge({ keyHash, name, size = "size-11" }: { keyHash: string; name: string; size?: string }) {
   const color = cardColorFor(keyHash);
+  const initials = initialsOf(name);
   return (
     <span
       aria-hidden
@@ -43,11 +45,11 @@ export function MerchantBadge({ keyHash, name, size = "size-11" }: { keyHash: st
           textAnchor="middle"
           dominantBaseline="middle"
           fill={color.ink}
-          fontSize="17"
+          fontSize={initials.length > 1 ? "14" : "17"}
           fontWeight="700"
           fontFamily="inherit"
         >
-          {(name.trim()[0] ?? "?").toUpperCase()}
+          {initials}
         </text>
       </svg>
     </span>
