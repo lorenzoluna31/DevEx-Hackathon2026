@@ -157,12 +157,14 @@ e2e-preprod *args: _install
 
 # The sidebar, the phone's pill and the slide to confirm in a headless Chrome,
 # against a development server it starts itself, then a pretend wallet of
-# one's own that starts at zero (e2e/own-wallet.mjs): no real wallet and no
-# transaction, under a minute. Not part of `test`, which needs no browser. It
+# one's own that starts at zero (e2e/own-wallet.mjs), then the test wallet of
+# the page with no extension (e2e/test-wallet.mjs): no real wallet and no
+# transaction, about a minute. Not part of `test`, which needs no browser. It
 # needs Google Chrome (CHROME_PATH names another Chromium).
 e2e-ui: _install
     @node e2e/ui.mjs
     @node e2e/own-wallet.mjs
+    @node e2e/test-wallet.mjs
 
 clean:
     @rm -rf node_modules dist
