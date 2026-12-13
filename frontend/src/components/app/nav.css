@@ -27,6 +27,13 @@
   display: none;
 }
 
+/* The page that comes in slides 40 px aside ("changes of page" below): the
+   panel clips it, so that it never widens the screen, which on a phone would
+   shift the pill. `clip`, unlike `hidden`, leaves the top bar sticky. */
+.app-panel {
+  overflow-x: clip;
+}
+
 @media (min-width: 1024px) {
   .app {
     background: transparent;
@@ -389,76 +396,42 @@
 
 /* ------------------------------------------------- changes of page */
 
-/* A change of page is a view transition (`navigate` in lib/router.ts): the
-   sidebar, the header and the pill stay; the page itself slides, the next tab
-   from the right and an earlier one from the left, in 250 ms; a wallet card
-   that was pressed flies to its place among the subscriptions in 400 ms while
-   the rest fades. Only transform and opacity move. */
-/* Named only while a change of page runs: a name makes the page a stacking
-   context of its own, and the activity sheet, opened over the screen from
-   inside it, would then go under the top bar. */
-html[data-nav-way] .page {
-  view-transition-name: page;
+/* A change of tab (`navigate` in lib/router.ts) moves only the page that
+   comes in: the next tab from the right and an earlier one from the left,
+   40 px aside and fading in, in 250 ms. The page that goes, goes at once. The
+   page moves in its place, under the sidebar, the top bar and the pill, which
+   stay still. (As a view transition, both pages were one picture drawn above
+   the whole screen, the sidebar and the top bar included, the one fading over
+   the other.) `html[data-nav-way]` says the way while the page comes in. */
+html[data-nav-way="forward"] .page-enter {
+  animation: page-in-right 250ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+html[data-nav-way="back"] .page-enter {
+  animation: page-in-left 250ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+html[data-nav-way="fade"] .page-enter,
+html[data-nav-way="shared"] .page-enter {
+  animation: page-fade 200ms ease-out both;
+}
+
+/* The one view transition: a wallet card that was pressed flies to its place
+   among the subscriptions in 400 ms. Under it the screen changes at once, and
+   the next page fades in as above. Where there are no view transitions, only
+   the page fades in. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
 }
 
-::view-transition-group(page) {
-  animation-duration: 250ms;
-}
-
-::view-transition-old(page),
-::view-transition-new(page) {
-  animation-duration: 250ms;
-  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
-  animation-fill-mode: both;
-}
-
-html[data-nav-way="forward"]::view-transition-old(page) {
-  animation-name: page-out-left;
-}
-
-html[data-nav-way="forward"]::view-transition-new(page) {
-  animation-name: page-in-right;
-}
-
-html[data-nav-way="back"]::view-transition-old(page) {
-  animation-name: page-out-right;
-}
-
-html[data-nav-way="back"]::view-transition-new(page) {
-  animation-name: page-in-left;
-}
-
-html[data-nav-way="shared"]::view-transition-group(subscription) {
+::view-transition-group(subscription) {
   animation-duration: 400ms;
   animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
 
-html[data-nav-way="shared"]::view-transition-old(page),
-html[data-nav-way="shared"]::view-transition-new(page) {
-  animation-duration: 300ms;
-}
-
-@keyframes page-out-left {
-  to {
-    opacity: 0;
-    transform: translateX(-40px);
-  }
-}
-
 @keyframes page-in-right {
   from {
-    opacity: 0;
-    transform: translateX(40px);
-  }
-}
-
-@keyframes page-out-right {
-  to {
     opacity: 0;
     transform: translateX(40px);
   }
@@ -471,13 +444,6 @@ html[data-nav-way="shared"]::view-transition-new(page) {
   }
 }
 
-/* Where there are no view transitions, the new page fades in. */
-@supports not (view-transition-name: page) {
-  .page-enter {
-    animation: page-fade 180ms ease-out both;
-  }
-}
-
 @keyframes page-fade {
   from {
     opacity: 0;
@@ -485,6 +451,9 @@ html[data-nav-way="shared"]::view-transition-new(page) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html[data-nav-way] .page-enter {
+    animation: none;
+  }
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {

@@ -63,10 +63,10 @@ function notify(): void {
 const TAB_ORDER: Partial<Record<Route, number>> = { home: 0, subscriptions: 1, activity: 2, business: 3 };
 
 /**
- * How a change of page moves, for `motion.css`'s view transitions: the next
- * tab slides in from the right and an earlier one from the left; anything
- * else fades; `shared` is an element that goes from one page to the other
- * (a wallet card that becomes its subscription), with the rest fading.
+ * How a change of page moves (`nav.css`): the next tab slides in from the
+ * right and an earlier one from the left; anything else fades in; `shared` is
+ * an element that goes from one page to the other (a wallet card that becomes
+ * its subscription), with the rest fading in.
  */
 export function wayOf(from: Route, to: Route, shared: boolean): "forward" | "back" | "fade" | "shared" {
   if (shared) return "shared";
@@ -80,19 +80,44 @@ type ViewTransitionDocument = Document & {
   startViewTransition?(update: () => void): { finished: Promise<void> };
 };
 
-/** Run a change of page inside a view transition, where there are and motion is welcome. */
+/** The latest change of page: the mark of an earlier one is no longer its own. */
+let latest = 0;
+
+/**
+ * Change the page, with motion where it is welcome. Only the page that comes
+ * in moves, in its place under the navigation, as `html[data-nav-way]` tells
+ * `nav.css`; the mark goes once the page has come in. A wallet card that flies
+ * to its subscription is the one view transition, where there are.
+ */
 function moving(update: () => void, way: ReturnType<typeof wayOf>): void {
-  const doc = document as ViewTransitionDocument;
-  if (doc.startViewTransition === undefined || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     update();
     return;
   }
   const root = document.documentElement;
+  const mine = ++latest;
   root.dataset.navWay = way;
-  const transition = doc.startViewTransition(() => flushSync(update));
-  void transition.finished.finally(() => {
-    if (root.dataset.navWay === way) delete root.dataset.navWay;
-  });
+  const unmark = () => {
+    if (mine === latest) delete root.dataset.navWay;
+  };
+  const doc = document as ViewTransitionDocument;
+  if (way === "shared" && doc.startViewTransition !== undefined) {
+    void doc.startViewTransition(() => flushSync(update)).finished.finally(unmark);
+    return;
+  }
+  update();
+  // The page comes in within 250 ms of its first frame: its end, or two
+  // seconds at most, takes the mark away.
+  const ended = (event: AnimationEvent) => {
+    if (event.target instanceof Element && event.target.classList.contains("page-enter")) done();
+  };
+  const done = () => {
+    document.removeEventListener("animationend", ended);
+    window.clearTimeout(timer);
+    unmark();
+  };
+  document.addEventListener("animationend", ended);
+  const timer = window.setTimeout(done, 2_000);
 }
 
 /**

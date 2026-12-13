@@ -6,10 +6,12 @@
 //   node e2e/ui.mjs
 //
 // It checks that the sidebar opens with the keyboard's focus and closes with
-// Escape, opens for a mouse that rests on it and closes once it leaves; that
-// a phone has the floating pill, and an activity sheet that opens over the
-// whole screen, top bar included; and that the slider confirms with Enter,
-// does not confirm when let go early, and shows the success screen.
+// Escape, opens for a mouse that rests on it and closes once it leaves; that a
+// change of tab moves only the page that comes in, under the navigation, and
+// within the screen's width; that a phone has the floating pill, and an
+// activity sheet that opens over the whole screen, top bar included; and that
+// the slider confirms with Enter, does not confirm when let go early, and
+// shows the success screen.
 
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -101,6 +103,23 @@ try {
     const current = await desk.evaluate(() => document.querySelector('nav.sb [aria-current="page"]')?.getAttribute("href"));
     expect(current === "/", `aria-current is on ${current}`);
   });
+
+  // A view transition drew both pages as one picture above the whole screen,
+  // the open sidebar included: a change of tab now moves the page itself.
+  await check("a change of tab moves only the page that comes in, with no picture over the sidebar", async () => {
+    const seen = await desk.evaluate(async () => {
+      document.querySelector('nav.sb a[href="/subscriptions"]').click();
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const names = document.getAnimations().map((each) => each.animationName ?? "");
+      return {
+        way: document.documentElement.dataset.navWay ?? null,
+        coming: names.includes("page-in-right"),
+        picture: names.some((name) => name.startsWith("-ua-view-transition")),
+      };
+    });
+    expect(seen.way === "forward" && seen.coming && !seen.picture, JSON.stringify(seen));
+    await desk.waitForFunction(() => document.documentElement.dataset.navWay === undefined, { timeout: 3_000 });
+  });
   await desk.close();
 
   const phone = await open("/", { width: 375, height: 812, mobile: true });
@@ -126,6 +145,19 @@ try {
     expect(covered === null, `its head is under ${covered}`);
     await phone.keyboard.press("Escape");
     await phone.waitForFunction(() => document.querySelector(".sheet[data-expanded]") === null, { timeout: 3_000 });
+  });
+
+  await check("on a phone the page that comes in stays within the screen's width", async () => {
+    const widths = await phone.evaluate(async () => {
+      document.querySelector('nav.mnav a[href="/activity"]').click();
+      const seen = [];
+      for (let frame = 0; frame < 12; frame += 1) {
+        await new Promise((done) => requestAnimationFrame(done));
+        seen.push(document.documentElement.scrollWidth);
+      }
+      return seen;
+    });
+    expect(widths.every((width) => width <= 375), `the page was ${Math.max(...widths)} px wide`);
   });
   await phone.close();
 
