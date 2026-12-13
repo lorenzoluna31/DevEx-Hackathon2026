@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { sampleAccount, sampleHistory, T0 } from "@/dev/fixtures";
 
-import { MONTH_MS, monthStart, paidSince, recurringCost, spendByMerchant, subscriptionsOf } from "./subscriptions";
+import {
+  lastChargeOf,
+  MONTH_MS,
+  monthStart,
+  paidSince,
+  recurringCost,
+  spendByMerchant,
+  subscriptionsOf,
+} from "./subscriptions";
 
 // Subscriptions as the person sees them: what each merchant charged, when it
 // charges next, and how far the present period has gone.
@@ -38,6 +46,26 @@ describe("subscriptionsOf", () => {
       expect(each.paidTotal).toBe(charged);
     }
     expect(subscriptions.some((each) => each.paidTotal > 0n)).toBe(true);
+  });
+});
+
+describe("the last charge of a merchant", () => {
+  const history = sampleHistory(T0);
+
+  it("is the latest of its charges, in any order of the history", () => {
+    const charges = history.filter((entry) => entry.kind === "charge" && entry.puller !== null);
+    expect(charges.length).toBeGreaterThan(0);
+    for (const puller of new Set(charges.map((entry) => entry.puller!))) {
+      const latest = Math.max(...charges.filter((entry) => entry.puller === puller).map((entry) => entry.time));
+      expect(lastChargeOf(history, puller)?.time).toBe(latest);
+      expect(lastChargeOf([...history].reverse(), puller)?.time).toBe(latest);
+      expect(lastChargeOf(history, puller)?.kind).toBe("charge");
+    }
+  });
+
+  it("is null for a merchant that charged nothing, or an empty history", () => {
+    expect(lastChargeOf(history, "00".repeat(28))).toBeNull();
+    expect(lastChargeOf([], "00".repeat(28))).toBeNull();
   });
 });
 

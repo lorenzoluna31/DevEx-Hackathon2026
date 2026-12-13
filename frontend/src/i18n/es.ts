@@ -197,6 +197,8 @@ export const es = {
     hello: "Hola",
     helloSub: "Esto es lo que pasa con tu plata.",
     demoNote: "Estás viendo la cuenta de ejemplo",
+    /** On the sample account: its merchant charges it by itself, as a real one would. */
+    demoAutoCharge: (name: string, per: string) => `${name} cobra automáticamente ${per}`,
     backToMine: "Volver a mi cuenta",
     startsAtZero: "Tu cuenta empieza en cero. Seguí estos pasos para crearla.",
     walletLabel: (balance: string, count: number) =>
@@ -258,6 +260,9 @@ export const es = {
     emptyAction: "Pegar link de un comercio",
     nextCharge: "Próximo cobro",
     paidTotal: "Pagado en total",
+    /** On the sample account, the merchant that charges it by itself. */
+    autoCharge: (per: string) => `Cobra automáticamente ${per}`,
+    lastCharge: (ago: string) => `último cobro ${ago}`,
     since: "Desde",
     untilNext: "Hasta el próximo cobro",
     cancel: "Cancelar suscripción",

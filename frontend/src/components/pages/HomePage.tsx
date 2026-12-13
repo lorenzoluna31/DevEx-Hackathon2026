@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { useDialogs } from "@/components/app/Dialogs";
 import { Onboarding } from "@/components/app/Onboarding";
+import { AutoCharge } from "@/components/AutoCharge";
 import { CountUpMoney } from "@/components/CountUpMoney";
 import { ActivitySheet } from "@/components/home/ActivitySheet";
 import { cardColorFor } from "@/components/home/walletColors";
@@ -15,7 +16,7 @@ import { useNow } from "@/hooks/useNow";
 import { useWallet } from "@/hooks/useWallet";
 import { useT } from "@/i18n";
 import { downloadBackup, useBackedUp } from "@/lib/backup";
-import { demoAccount } from "@/lib/demo";
+import { DEMO_COLLECTED, demoAccount } from "@/lib/demo";
 import { DOLLARS, TTEST_TOKEN } from "@/lib/onesign";
 import { go, navigate } from "@/lib/router";
 import { monthStart, paidSince, spendByMerchant, subscriptionsOf } from "@/lib/subscriptions";
@@ -159,6 +160,8 @@ export function HomePage() {
     .filter((x): x is { s: (typeof running)[number]; at: number } => x.at !== null)
     .sort((a, b) => a.at - b.at)[0];
   const paid = paidSince(entries, monthStart(now));
+  // On the sample account, the plan a collector charges by itself.
+  const collected = running.find((s) => s.state === "active" && DEMO_COLLECTED.includes(s.permission.puller));
   // A connected wallet with no account here gets its own view, at zero, with
   // the steps to an account instead of the welcome.
   const showWelcome = !owned && !restoring && !empty;
@@ -202,6 +205,16 @@ export function HomePage() {
                 t.home.helloSub
               )}
             </p>
+            {isDemo && collected !== undefined && (
+              <AutoCharge
+                permission={collected.permission}
+                text={t.home.demoAutoCharge(
+                  format.merchant(collected.permission.puller),
+                  format.per(collected.permission.periodMs),
+                )}
+                className="mt-0.5"
+              />
+            )}
           </div>
 
           {record === null && !empty ? (

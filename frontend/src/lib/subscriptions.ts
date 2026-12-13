@@ -71,6 +71,16 @@ export function leftovers(account: AccountView): string[] {
   return leftoverMembers(account);
 }
 
+/** The latest charge of a merchant in the history read, or null when there is none. */
+export function lastChargeOf(history: readonly HistoryEntry[], puller: string): HistoryEntry | null {
+  let last: HistoryEntry | null = null;
+  for (const entry of history) {
+    if (entry.kind !== "charge" || entry.puller !== puller) continue;
+    if (last === null || entry.time > last.time) last = entry;
+  }
+  return last;
+}
+
 /** What the account paid this calendar month, in base units of dollars, by charges. */
 export function paidSince(history: readonly HistoryEntry[], since: number): bigint {
   return history

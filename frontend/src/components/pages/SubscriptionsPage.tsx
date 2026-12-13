@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useDialogs } from "@/components/app/Dialogs";
+import { AutoCharge } from "@/components/AutoCharge";
 import { cardColorFor } from "@/components/home/walletColors";
 import { Modal } from "@/components/Modal";
 import { TxProgress } from "@/components/TxProgress";
@@ -243,6 +244,9 @@ function SubscriptionCard({
             <div className="brand-gradient h-full rounded-full transition-[width] duration-200" style={{ width: `${Math.max(progress * 100, 3)}%` }} />
           </div>
         </div>
+      )}
+      {state === "active" && (
+        <AutoCharge permission={permission} text={t.subscriptions.autoCharge(format.per(permission.periodMs))} />
       )}
       {state === "upcoming" && <p className="text-small text-ink-2">{t.subscriptions.startsAt(format.when(permission.start, now))}</p>}
       {state === "activating" && (

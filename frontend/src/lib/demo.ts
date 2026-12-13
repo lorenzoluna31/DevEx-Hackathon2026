@@ -30,3 +30,11 @@ export function demoAccount(): AccountRecord | null {
 
 /** The address of the demo account as recorded, whether or not it is derived. */
 export const DEMO_ADDRESS: string = DEPLOYED.wallet.address;
+
+/**
+ * The merchants (key hashes) whose plan a collector charges on the demo
+ * account, every 5 minutes: `.github/workflows/collector.yml` runs
+ * `just collect`, which charges the plans of the record, merchant B's alone.
+ * On any other account the same merchant charges only when it chooses to.
+ */
+export const DEMO_COLLECTED: readonly string[] = DEPLOYED.permissions.map((permission) => permission.puller);
