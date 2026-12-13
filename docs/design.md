@@ -939,7 +939,10 @@ These do not change any rule, but the off-chain code has to respect them.
   `WalletConfig` has two fields.
 - **Never close the Settings before the wallet.** Every wallet `Spend` and the
   deregistration of `pull_permissions` read it; without it the funds are
-  stranded (**[A]** `settings/spend.ak:106-112`).
+  stranded (**[A]** `settings/spend.ak:106-112`). A close that stops between
+  its two transactions (the wallet closed, its Settings not) is finished by
+  closing the Settings alone, and only once no wallet is found on chain: the
+  web app's account dialog offers it for an account the chain no longer has.
 - **A merchant can charge on its own only after `apply`.** Until the merchant
   is in `members`, the wallet's floor rejects a transaction signed by the
   merchant alone (a co-signature from an existing member would satisfy the

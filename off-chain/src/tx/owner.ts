@@ -358,7 +358,7 @@ export type RevokeInput =
 
 export type RevokeTx = UnsignedTx & {
   /** The permission that was removed (undefined when revoking an unreadable entry by index). */
-  permission: PermissionState;
+  permission: PermissionState | undefined;
 };
 
 /**
@@ -397,7 +397,7 @@ export async function buildRevoke(
     continuation: walletOutput(state, state.value, walletDatumOf(state, permissions)),
   });
   const tx = await buildUnsigned(builder, parts, input.payer);
-  return { ...tx, permission: permission as PermissionState };
+  return { ...tx, permission };
 }
 
 // --------------------------------------------------------------- owner pay

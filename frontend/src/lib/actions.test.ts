@@ -294,6 +294,13 @@ describe.runIf(hasBundledBlueprint())("the operations, on a chain in memory", ()
     expect(held()).toBe(80n * ONE_TUSDM);
   });
 
+  it("charges the permission chosen, not the first one of the wallet's keys", async () => {
+    // A key with no permission on the account: the chosen one is looked for, not another.
+    await expect(
+      charge(sessionOf(merchant).session, record, () => now, sold(), "ab".repeat(28)),
+    ).rejects.toSatisfy((error) => isOneSignError(error, "NO_PERMISSION"));
+  });
+
   it("refuses a charge by a wallet that holds no permission", async () => {
     await expect(charge(sessionOf(thirdParty).session, record, () => now, sold())).rejects.toSatisfy(
       (error) => isOneSignError(error, "NO_PERMISSION"),
