@@ -1,7 +1,8 @@
-import { ArrowLeftRight, Eye, EyeOff, Plus } from "lucide-react";
+import { ArrowUpRight, Eye, EyeOff, Plus } from "lucide-react";
 import { type CSSProperties, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
-import { AnimatedAmount } from "./AnimatedAmount";
+import { RollingDigits, splitDollars } from "@/ui/RollingDigits";
+
 import { stackColors } from "./walletColors";
 import "./leather.css";
 
@@ -31,9 +32,12 @@ export type LeatherWalletProps = {
   /** Accessible name of the whole wallet, e.g. "Tu cuenta: saldo $60,00, 2 suscripciones". */
   label: string;
   balanceLabel: string;
-  /** In whole dollars, e.g. 60 (animated when it changes). */
+  /** In whole dollars, e.g. 60: its digits roll when it changes. */
   balance: number;
+  /** The balance in words for screen readers, e.g. "$60,00". */
   formatBalance(value: number): string;
+  /** The BCP 47 tag the balance is written with: "es-AR", the default, writes 1.234,50. */
+  locale?: string;
   /** Small tag next to the amount, e.g. "USDM de prueba". */
   unitTag?: string;
   /** Show "••••" instead of the amount. */
@@ -70,6 +74,7 @@ export function LeatherWallet(props: LeatherWalletProps) {
     balanceLabel,
     balance,
     formatBalance,
+    locale = "es-AR",
     unitTag,
     hidden,
     onToggleHidden,
@@ -94,6 +99,7 @@ export function LeatherWallet(props: LeatherWalletProps) {
   const pocket = useBoxSize(pocketRef);
   const back = useBoxSize(backRef);
 
+  const amount = splitDollars(balance, locale);
   const visible = cards.slice(0, MAX_VISIBLE);
   const hiddenCount = cards.length - visible.length;
   const colors = stackColors(visible.map((card) => card.seed ?? card.id));
@@ -189,32 +195,11 @@ export function LeatherWallet(props: LeatherWalletProps) {
             )}
 
             <div className="lw-content">
-              <p className="lw-label">{balanceLabel}</p>
-              <p className="lw-amount-line">
-                {hidden ? (
-                  <span className="lw-amount lw-amount--hidden" aria-hidden>
-                    <span className="lw-dots">••••</span>
-                  </span>
-                ) : (
-                  <AnimatedAmount className="lw-amount" value={balance} format={formatBalance} />
-                )}
-                {unitTag !== undefined && <span className="lw-unit">{unitTag}</span>}
-              </p>
-              <div className="lw-actions">
-                <button type="button" className="lw-pill" onClick={onTopUp}>
-                  <Plus aria-hidden className="lw-icon" strokeWidth={2.25} />
-                  {topUpLabel}
-                </button>
-                <span className="lw-spacer" />
-                <button type="button" className="lw-round" aria-label={sendLabel} onClick={onSend}>
-                  <ArrowLeftRight aria-hidden className="lw-icon" strokeWidth={2} />
-                  <span className="lw-tip" aria-hidden>
-                    {sendLabel}
-                  </span>
-                </button>
+              <div className="lw-label-row">
+                <p className="lw-label">{balanceLabel}</p>
                 <button
                   type="button"
-                  className="lw-round"
+                  className="lw-round lw-round--small"
                   aria-label={hideLabel}
                   aria-pressed={hidden}
                   onClick={onToggleHidden}
@@ -224,9 +209,37 @@ export function LeatherWallet(props: LeatherWalletProps) {
                   ) : (
                     <EyeOff aria-hidden className="lw-icon" strokeWidth={2} />
                   )}
-                  <span className="lw-tip lw-tip--end" aria-hidden>
+                  <span className="lw-tip lw-tip--end lw-tip--below" aria-hidden>
                     {hidden ? showLabel : hideLabel}
                   </span>
+                </button>
+              </div>
+              <p className="lw-amount-line">
+                {hidden ? (
+                  <span className="lw-amount lw-amount--hidden" aria-hidden>
+                    <span className="lw-dots">••••</span>
+                  </span>
+                ) : (
+                  <span className="lw-amount">
+                    {/* The whole dollars large, the cents small and grey. */}
+                    <span aria-hidden>
+                      <span className="lw-currency">$</span>
+                      <RollingDigits text={amount.whole} />
+                      <RollingDigits text={amount.cents} className="lw-cents" />
+                    </span>
+                    <span className="sr-only">{formatBalance(balance)}</span>
+                  </span>
+                )}
+                {unitTag !== undefined && <span className="lw-unit">{unitTag}</span>}
+              </p>
+              <div className="lw-actions">
+                <button type="button" className="lw-pill lw-pill--light" onClick={onTopUp}>
+                  <Plus aria-hidden className="lw-icon" strokeWidth={2.4} />
+                  {topUpLabel}
+                </button>
+                <button type="button" className="lw-pill lw-pill--dark" onClick={onSend}>
+                  <ArrowUpRight aria-hidden className="lw-icon" strokeWidth={2.2} />
+                  {sendLabel}
                 </button>
               </div>
             </div>

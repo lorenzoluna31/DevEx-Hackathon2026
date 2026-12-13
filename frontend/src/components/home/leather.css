@@ -316,6 +316,15 @@
   padding: 28px 24px 22px;
 }
 
+.lw-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  /* The eye button is taller than the label: keep the amount where it was. */
+  margin: -9px -6px -9px 0;
+}
+
 .lw-label {
   margin: 0;
   font-size: 0.8125rem;
@@ -334,13 +343,27 @@
 }
 
 .lw-amount {
-  font-size: clamp(2.5rem, 12.5cqw, 3.25rem);
+  font-size: clamp(2.6rem, 13.5cqw, 3.5rem);
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: -0.035em;
   font-variant-numeric: tabular-nums;
   color: #fff;
   text-shadow: 0 1px 1px rgb(0 10 50 / 0.35);
+}
+
+.lw-currency {
+  margin-right: 0.06em;
+}
+
+/* The cents: half the size, grey, on the same baseline as the dollars. */
+.lw-cents {
+  margin-left: 0.04em;
+  font-size: 0.5em;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: rgb(214 224 255 / 0.72);
+  text-shadow: none;
 }
 
 /* The dots keep the line's height, at a size that reads as a mask. */
@@ -360,13 +383,10 @@
 
 .lw-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: 18px;
-}
-
-.lw-spacer {
-  flex: 1;
 }
 
 .lw-pill,
@@ -397,15 +417,44 @@
   white-space: nowrap;
 }
 
+/* The main action: a light pill, the brand's blue on white. */
+.lw-pill--light {
+  color: #0033ad;
+  background: #fff;
+  border-color: transparent;
+  box-shadow:
+    inset 0 -1px 0 rgb(0 20 80 / 0.12),
+    0 4px 12px -2px rgb(0 8 40 / 0.45);
+}
+
+/* The action next to it: a dark pill, white on the shadow of the leather. */
+.lw-pill--dark {
+  background: rgb(2 8 36 / 0.42);
+  border-color: rgb(255 255 255 / 0.16);
+}
+
 .lw-round {
   width: 44px;
   flex-shrink: 0;
+}
+
+.lw-round--small {
+  width: 40px;
+  height: 40px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: none;
 }
 
 @media (hover: hover) {
   .lw-pill:hover,
   .lw-round:hover {
     background-color: rgb(255 255 255 / 0.1);
+  }
+  .lw-pill--light:hover {
+    background: #e8eeff;
+  }
+  .lw-pill--dark:hover {
+    background: rgb(2 8 36 / 0.6);
   }
 }
 .lw-pill:active,
@@ -445,6 +494,12 @@
   right: 0;
   translate: none;
 }
+/* The eye sits at the top of the pocket, whose outline clips what rises
+   above it: its tip opens downwards. */
+.lw-tip--below {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
 @media (hover: hover) {
   .lw-round:hover .lw-tip {
     opacity: 1;
@@ -454,10 +509,14 @@
   opacity: 1;
 }
 
-/* Fingers get taller strips to aim at. */
+/* Fingers get taller strips to aim at, and a full-size eye button. */
 @media (pointer: coarse) {
   .lw-body {
     --strip: 44px;
+  }
+  .lw-round--small {
+    width: 44px;
+    height: 44px;
   }
 }
 

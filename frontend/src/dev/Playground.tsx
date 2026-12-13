@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { QrCode } from "@/components/app/QrCode";
 import { LeatherWallet, type LeatherWalletProps, type WalletCard } from "@/components/home/LeatherWallet";
@@ -34,12 +34,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export default function Playground() {
   const t = useT();
   const [hidden, toggle] = useHiddenBalance();
+  // The third wallet's balance moves, to watch its digits roll.
+  const [moving, setMoving] = useState(1234.5);
   const number = new Intl.NumberFormat(t.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const wallet = (balance: number, cards: WalletCard[]): LeatherWalletProps => ({
     label: t.home.walletLabel(`$${number.format(balance)}`, cards.length),
     balanceLabel: t.home.balanceLabel,
     balance,
     formatBalance: (value) => `$${number.format(value)}`,
+    locale: t.locale,
     unitTag: t.money.dollars,
     hidden,
     onToggleHidden: toggle,
@@ -68,7 +71,15 @@ export default function Playground() {
           <LeatherWallet {...wallet(60, SAMPLE.slice(0, 2))} />
         </Section>
         <Section title="5">
-          <LeatherWallet {...wallet(1234.5, SAMPLE)} />
+          <LeatherWallet {...wallet(moving, SAMPLE)} />
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setMoving((value) => value + 20)}>
+              +20
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setMoving((value) => Math.max(0, value - 7.25))}>
+              −7,25
+            </Button>
+          </div>
         </Section>
         <Section title="QR">
           <div className={`flex items-center gap-4 p-4 ${SURFACE}`}>

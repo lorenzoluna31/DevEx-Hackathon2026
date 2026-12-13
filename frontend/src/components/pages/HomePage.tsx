@@ -184,6 +184,7 @@ export function HomePage() {
               formatBalance={(value) =>
                 `$${new Intl.NumberFormat(t.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value)}`
               }
+              locale={t.locale}
               unitTag={t.money.dollars}
               hidden={hidden}
               onToggleHidden={toggleHidden}
