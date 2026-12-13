@@ -583,8 +583,14 @@ them.
   screen; tapping one flies it to its place in Suscripciones, the app's one
   view transition (where a browser has none, the next page fades in). A
   change of tab moves only the page that comes in, under the navigation.
+- **The app opens with its mark.** A splash, the mark alone on the canvas,
+  from the first paint until the app has drawn itself and the wallet of the
+  last visit is back (600 ms to 1.5 s), so the first page is the right one;
+  then the balance and the other figures of the home count up from zero, once
+  per visit. With reduced motion, neither: the app and its figures at once.
 - **Not run.** The browser test on preprod (`e2e-preprod`) presses
-  "Continuar" between the two steps of Enviar now, and has not been run since:
+  "Continuar" between the two steps of Enviar now, and waits for the splash
+  to go after opening a page, and has not been run since:
   the demo account is only charged by B and topped up by the user. The slider
   and the success screens are checked by `just -f frontend/Justfile e2e-ui`
   on the development page; Enviar's two steps and its keypad were tried in a
@@ -1431,7 +1437,9 @@ A provider's key is left out of every technical detail.
   `pull_permissions`, next to a charge of the same state that passes.
 - **In a browser, without a wallet** (`just -f frontend/Justfile e2e-ui`, not
   part of `just test`: it needs Chrome). Against a development server the
-  script starts itself, it checks that the sidebar opens with the keyboard's
+  script starts itself, it checks that the splash shows the mark from the
+  first paint and fades once the app is drawn (with reduced motion, goes
+  without fading), that the sidebar opens with the keyboard's
   focus and for a mouse that rests on it and closes with Escape, that a change
   of tab moves only the page that comes in, with no picture over the sidebar
   and within a phone's width, that a phone has the floating pill and an

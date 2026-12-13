@@ -39,7 +39,7 @@ the validators are missing.
 | `npm run build` | Type-check, then a production build in `dist/`, with its Content Security Policy |
 | `just build-public` | A production build for serving to the public: it refuses to build while a provider key is set, since Vite would write it into the page (OS-05) |
 | `just e2e-preprod` | The whole flow in a headless Chrome, with real transactions on preprod (see [Tests](#tests)) |
-| `just e2e-ui` | The sidebar, the changes of tab, the phone's pill, the activity sheet and the slide to confirm in a headless Chrome, against a development server it starts itself; no wallet and no transaction |
+| `just e2e-ui` | The splash, the sidebar, the changes of tab, the phone's pill, the activity sheet and the slide to confirm in a headless Chrome, against a development server it starts itself; no wallet and no transaction |
 | `node e2e/screenshots.mjs` | The screenshots of `docs/screenshots`, from a running development server; it signs nothing. `--only <name>` takes some of them; `--motion` records instead the GIF of the home's motion on a phone (it needs ffmpeg) |
 | `node scripts/icons.mjs` | The app's icons and its social preview image, drawn from the logo |
 
@@ -223,6 +223,8 @@ public/        the font, the icons, the manifest
 - **The browser checks of the interface** (`just e2e-ui`, not part of
   `test`, which needs no browser): in a headless Chrome, against a development
   server the script starts itself, with no wallet and no transaction. The
+  splash shows the mark from the first paint and fades once the app is drawn,
+  without fading for whoever asks for less motion; the
   sidebar opens with the keyboard's focus and closes with Escape, and opens
   for a mouse that rests on it; a change of tab moves only the page that comes
   in, with no picture drawn over the sidebar, and within a phone's width; a

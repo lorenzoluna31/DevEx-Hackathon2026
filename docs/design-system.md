@@ -171,6 +171,18 @@ number of subscriptions.
   the 0 still); what is typed counts them from the left, so the digit typed at
   the end is the new one, and rises. Drawn for the eye: screen readers read
   the figure in words.
+- **Splash** (`frontend/index.html`, `lib/reveal.ts`): the mark alone, 56 px,
+  on the canvas of the theme, from the first paint, before any script. It
+  stays at least 600 ms from the start of the page and at most 1.5 s: until
+  the app has drawn itself and the wallet of the last visit is back, so the
+  first page shown is the right one. Meanwhile the home and the top bar show
+  their skeleton, never the page of a visitor for an instant.
+- **Figures that count up** (`ui/useCountUp.ts`, `components/CountUpMoney.tsx`):
+  the first time after the app opens, the balance, "Pagás por mes", "Pagaste
+  este mes", the amounts of "¿En qué se va tu plata?" and the balance of the
+  top bar start at 0 and run up to what they are. Each figure counts once per
+  visit, from when it first has a value (one whose data is still on its way
+  waits at 0), and screen readers are given the amount itself while it counts.
 - **"Pagás por mes"** (`components/home/MonthlyCard.tsx`): under the wallet,
   what the running subscriptions cost, with the faces of up to three merchants
   and "+N"; it opens Suscripciones. When every running plan charges once a day
@@ -251,6 +263,8 @@ the hand moved or let go.
 
 | What | What moves | Time | Curve |
 |---|---|---|---|
+| The splash comes in / goes | the mark, up 6 px from 0.9; then the whole splash fades while the mark grows to 1.08 | 420 / 340 ms | quick settle / ease-in |
+| A figure counts up from zero | the number itself, fast at first and slowing into place (ease-out quart) | 1100 ms | — |
 | The sidebar opens and closes | its width; the names fade in one after the other | 200 ms (names 160 ms, 25 ms apart) | ease-out |
 | The pill of the current tab (sidebar, phone) | `transform` | 320 ms | spring `cubic-bezier(0.34, 1.32, 0.52, 1)` |
 | A change of tab | the page that comes in, from 40 px aside and fading in; the one that goes, at once | 250 ms | quick settle |
@@ -263,15 +277,19 @@ the hand moved or let go.
 | The success screen | a circle (`clip-path`) from where it was let go; then the check, the title, the body and "Tocá para cerrar" | 450 ms; 330, 400, 460 and 700 ms after | quick settle (the check, a spring) |
 | A key of the keypad | shrinks to 0.94 while pressed | 120 ms | quick settle |
 
-With `prefers-reduced-motion`, none of this moves: the sidebar, the sheets and
-the pages change at once, figures show their new value, and the success
-screen simply appears. No animation library is used: CSS, the View
+With `prefers-reduced-motion`, none of this moves: the splash goes as soon as
+the app is there, the sidebar, the sheets and the pages change at once,
+figures show their value without counting, and the success screen simply
+appears. No animation library is used: CSS, the View
 Transitions API where there is one, and a few lines of pointer handling.
 
 **Performance.** Checked in Chrome with the CPU slowed four times: the activity
 sheet, a dialog rising on a phone, the keypad's digits, the sidebar, the slider
 and the success screen keep 60 frames a second; a change of tab keeps 56 to
 61, with one frame of up to 50 ms at its start while the new page is drawn.
+The splash moves only `transform` and `opacity`, so its mark comes in
+smoothly while the app's script is still loading; the figures that count up
+keep a frame every 16 ms, on a phone too.
 
 ## Accessibility
 
